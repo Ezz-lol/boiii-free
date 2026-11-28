@@ -155,7 +155,6 @@ function on_player_spawned()
 	self endon("disconnect");
 
 	self thread unstick_spawn();
-	self AllowJump(false);
 	self apply_rank();
 	if (!isdefined(self.num_perks))
 		self.num_perks = 0;
@@ -383,7 +382,19 @@ function sprint_think()
 
 function check_stuck()
 {
-	if (self BotUnderManualControl() || self BotGoalReached() || self laststand::player_is_in_laststand() || self IsMeleeing() || self has_threat(level.zm_bot_melee_range))
+	if (self BotUnderManualControl())
+	{
+		if (!isdefined(self.bot.traversal_time))
+			self.bot.traversal_time = GetTime();
+		else if (GetTime() - self.bot.traversal_time > 4000)
+		{
+			self.bot.traversal_time = undefined;
+			self thread stuck_resolution();
+		}
+		return;
+	}
+	self.bot.traversal_time = undefined;
+	if (self BotGoalReached() || self laststand::player_is_in_laststand() || self IsMeleeing() || self has_threat(level.zm_bot_melee_range))
 		return;
 	if (self GetVelocity() == (0, 0, 0))
 	{
@@ -427,6 +438,8 @@ function check_stuck_position()
 function stuck_resolution(direction)
 {
 	self clear_stuck();
+	if (self BotUnderManualControl())
+		self BotReleaseManualControl();
 	goal = self BotGetGoalPosition();
 	if (!isdefined(direction) && isdefined(goal) && DistanceSquared(goal, self.origin) > 64 * 64)
 		self give_up_on(goal);
@@ -537,7 +550,7 @@ function give_up_on(point)
 		self.bot.given_up_points = [];
 	}
 	key = int(point[0]) + "_" + int(point[1]) + "_" + int(point[2]);
-	self.bot.given_up[key] = GetTime() + 15000;
+	self.bot.given_up[key] = GetTime() + 30000;
 	self.bot.given_up_points[key] = point;
 }
 
@@ -885,7 +898,7 @@ function revive()
 		if (!(self.bot.revive_target === player && self.bot.revive_state == "revive") && !self can_reach(player.origin))
 			continue;
 		reviver = self reviver_of(player);
-		if (isdefined(reviver) && reviver.bot.revive_state != "revive" && Distance(self.origin, player.origin) + 150 < Distance(reviver.origin, player.origin))
+		if (isdefined(reviver) && reviver.bot.revive_state != "revive" && Distance(self.origin, player.origin) + 48 < Distance(reviver.origin, player.origin))
 			reviver = undefined;
 		if (isdefined(reviver))
 		{
