@@ -192,6 +192,43 @@ function on_player_spawned()
 	self thread think_loop();
 	self thread task_loop();
 	self thread update_loop();
+	self thread debug_loop();
+}
+
+function debug_loop()
+{
+	self endon("zm_bot_spawned");
+	self endon("disconnect");
+	level endon("end_game");
+	for (;;)
+	{
+		if (GetDvarInt("zm_bot_debug") != 1)
+		{
+			wait 1;
+			continue;
+		}
+		color = (0, 1, 0);
+		if (self.bot.task != "none")
+			color = (1, 1, 0);
+		if (self has_threat())
+			color = (1, 0, 0);
+		goal = self BotGetGoalPosition();
+		if (isdefined(goal))
+		{
+			Line(self.origin + (0, 0, 10), goal + (0, 0, 10), color, 1, 0, 1);
+			DebugStar(goal, 1, color);
+		}
+		Print3D(self.origin + (0, 0, 80), self.bot.task, color, 1, 0.4, 1);
+		if (isdefined(self.bot.given_up_points))
+		{
+			foreach (key, point in self.bot.given_up_points)
+			{
+				if (GetTime() < self.bot.given_up[key])
+					DebugStar(point, 1, (1, 0, 0));
+			}
+		}
+		WAIT_SERVER_FRAME;
+	}
 }
 
 function apply_rank()
@@ -495,8 +532,13 @@ function path_ok(point)
 function give_up_on(point)
 {
 	if (!isdefined(self.bot.given_up) || self.bot.given_up.size > 32)
+	{
 		self.bot.given_up = [];
-	self.bot.given_up[int(point[0]) + "_" + int(point[1]) + "_" + int(point[2])] = GetTime() + 15000;
+		self.bot.given_up_points = [];
+	}
+	key = int(point[0]) + "_" + int(point[1]) + "_" + int(point[2]);
+	self.bot.given_up[key] = GetTime() + 15000;
+	self.bot.given_up_points[key] = point;
 }
 
 function can_see(target, from)

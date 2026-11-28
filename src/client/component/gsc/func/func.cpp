@@ -208,6 +208,15 @@ void apply_set_dvar_hook() {
   improvement to ensure these decompiled scripts can be used without having to
   manually wrap all assertions in devblocks.
 */
+void apply_debug_draw_patches() {
+  auto &functions = *game::scr::builtin::table::common_functions;
+  for (game::scr::builtin::BuiltinFunctionDef *def :
+       {&functions.Line, &functions.Box, &functions.Circle,
+        &functions.DebugStar, &functions.Sphere, &functions.Print3D}) {
+    def->type.devblockOnly = false;
+  }
+}
+
 void apply_assertion_patches() {
   game::scr::builtin::table::bg::util_functions->AssertMsg.type.devblockOnly =
       false;
@@ -245,6 +254,7 @@ struct component final : generic_component {
                                CScr_GetMethod_SearchCustom);
 
     apply_assertion_patches();
+    apply_debug_draw_patches();
     apply_bgb_hooks();
     apply_set_dvar_hook();
 
