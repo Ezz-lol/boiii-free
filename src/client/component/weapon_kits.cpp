@@ -5,10 +5,12 @@
 #include "weapon_kits.hpp"
 
 #include "com.hpp"
+#include "scheduler.hpp"
 
 #include <game/utils.hpp>
 
 #include <utils/hook.hpp>
+#include <utils/string.hpp>
 
 namespace weapon_kits {
 namespace {
@@ -58,7 +60,55 @@ struct patched_table {
 };
 
 std::atomic_bool server_support{true};
+std::atomic_bool joined_remote{false};
 std::atomic_bool in_frontend{true};
+
+int32_t default_server_kits() { return game::is_server() ? 0 : 1; }
+
+std::optional<int32_t> command_line_value(const std::string_view &name) {
+  int32_t count = 0;
+  LPWSTR *const argv = CommandLineToArgvW(GetCommandLineW(), &count);
+  if (argv == nullptr) {
+    return std::nullopt;
+  }
+  std::optional<int32_t> value;
+  for (int32_t i = 1; i + 2 < count; ++i) {
+    if (_wcsicmp(argv[i], L"+set") == 0 &&
+        _stricmp(utils::string::convert(argv[i + 1]).c_str(),
+                 std::string(name).c_str()) == 0) {
+      value = _wtoi(argv[i + 2]);
+    }
+  }
+  LocalFree(reinterpret_cast<void *>(argv));
+  return value;
+}
+
+int32_t server_kits_setting() {
+  game::EngineDependentDvarMut dvar = game::get_dvar("sv_weaponkits");
+  if (dvar) {
+    if (dvar.type() == game::dvarType_t::INT) {
+      return dvar.get_int();
+    }
+    if (const std::optional<std::string_view> text = dvar.get_string()) {
+      return std::string(*text) == "1" ? 1 : 0;
+    }
+  }
+  return command_line_value("sv_weaponkits").value_or(default_server_kits());
+}
+
+bool hosting() {
+  using namespace game::lobby;
+  if (game::is_server()) {
+    return true;
+  }
+  if (joined_remote) {
+    return false;
+  }
+  if (client::LobbyClient_IsActive(LobbyType::GAME)) {
+    return client::LobbyClient_IsHost(LobbyType::GAME);
+  }
+  return true;
+}
 
 std::mutex patch_mutex;
 std::unordered_map<const StringTable *,
@@ -295,11 +345,8 @@ void bg_unlockables_load_items_stub(const game::eModes mode) {
   if (mode == game::eModes::ZOMBIES) {
     std::scoped_lock lock(patch_mutex);
     StringTable *zm = find_table(ZM_STATS_TABLE);
-    if (server_support) {
-      patch_zombies_stats_table(zm, find_table(MP_STATS_TABLE), in_frontend);
-    } else {
-      restore_values(zm);
-    }
+    patch_zombies_stats_table(zm, find_table(MP_STATS_TABLE),
+                              in_frontend || full_in_game());
   }
   bg_unlockables_load_items_hook.invoke(mode);
 }
@@ -481,10 +528,16 @@ void replace_build_kit_method(game::scr::builtin::BuiltinMethodDef &method,
 }
 } // namespace
 
-void set_server_support(const bool supported) {
-  if (server_support.exchange(supported) != supported) {
-    game::bg::BG_UnlockablesLoadItems(game::eModes::ZOMBIES);
+bool full_in_game() {
+  if (hosting()) {
+    return server_kits_setting() == 1;
   }
+  return server_support;
+}
+
+void set_server_support(const bool supported) {
+  joined_remote = true;
+  server_support = supported;
 }
 
 void on_asset_linked(const game::db::xasset::XAssetEntry *entry) {
@@ -504,16 +557,27 @@ public:
                                      cg_register_weapon_stub);
     }
     com::on_level_preload([](const char *level) {
-      const bool frontend = std::string_view(level) == "core_frontend";
-      if (in_frontend.exchange(frontend) != frontend) {
-        game::bg::BG_UnlockablesLoadItems(game::eModes::ZOMBIES);
-      }
+      in_frontend = std::string_view(level) == "core_frontend";
+      game::bg::BG_UnlockablesLoadItems(game::eModes::ZOMBIES);
     });
     com::on_level_unload([](const char *level) {
       if (std::string_view(level) != "core_frontend") {
-        set_server_support(true);
+        joined_remote = false;
       }
     });
+    scheduler::once(
+        [] {
+          game::register_dvar_int(
+              "sv_weaponkits", default_server_kits(), 0, 1,
+              game::dvarFlags_e::ARCHIVE,
+              "Use weapon kits in hosted zombies games; clients without "
+              "weapon kits support cannot join while enabled");
+          if (const std::optional<int32_t> value =
+                  command_line_value("sv_weaponkits")) {
+            game::set_dvar_int("sv_weaponkits", *value, false);
+          }
+        },
+        scheduler::pipeline::main);
     bg_unlockables_load_items_hook.create(
         game::bg::BG_UnlockablesLoadItems.get(),
         bg_unlockables_load_items_stub);

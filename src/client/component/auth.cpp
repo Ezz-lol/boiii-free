@@ -8,6 +8,7 @@
 #include "party.hpp"
 #include "profile_infos.hpp"
 #include "scheduler.hpp"
+#include "weapon_kits.hpp"
 
 #include <game/utils.hpp>
 
@@ -267,7 +268,12 @@ std::string serialize_connect_data(game::ControllerIndex_t controllerIndex,
       .value_or(profile_infos::profile_info{})
       .serialize(buffer);
 
-  buffer.write_string(data);
+  std::string connect_string(data);
+  const size_t info_end = connect_string.rfind('"');
+  if (info_end != std::string::npos && info_end > connect_string.find('"')) {
+    connect_string.insert(info_end, "\\weaponkits\\1");
+  }
+  buffer.write_string(connect_string);
 
   return buffer.move_buffer();
 }
@@ -539,6 +545,14 @@ void dispatch_connect_packet(const game::net::netadr_t &target,
 
   if (name.empty() || std::ranges::any_of(name, is_invalid_char)) {
     network::send(target, "error", "Bad name");
+    return;
+  }
+
+  if (weapon_kits::full_in_game() && info_string.get("weaponkits") != "1") {
+    network::send(target, "error",
+                  "This game uses weapon kits. Update BOIII to join, or ask "
+                  "the host to turn weapon kits off.",
+                  '\n');
     return;
   }
 

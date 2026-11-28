@@ -105,6 +105,23 @@ DataSources.GameSettingsFlyoutButtonsCustom = DataSourceHelpers.ListSetup(
           end,
         })
       end
+      local kitsEnabled = Engine.DvarInt(nil, "sv_weaponkits") == 1
+      local kitsLabel = "WEAPON KITS: OFF"
+      if kitsEnabled then
+        kitsLabel = "WEAPON KITS: ON"
+      end
+      table.insert(buttonDefinitions, {
+        optionDisplay = kitsLabel,
+        customId = "btnWeaponKits",
+        action = function(menu, element, controller)
+          if kitsEnabled then
+            Engine.SetDvar("sv_weaponkits", 0)
+          else
+            Engine.SetDvar("sv_weaponkits", 1)
+          end
+          menu.Options:updateDataSource()
+        end,
+      })
     end
     -- if CoD.isPC and IsServerBrowserEnabled() then
     -- table.insert( buttonDefinitions, {

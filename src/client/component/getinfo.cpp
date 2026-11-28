@@ -10,6 +10,7 @@
 #include "network.hpp"
 #include "network_password.hpp"
 #include "scheduler.hpp"
+#include "weapon_kits.hpp"
 #include "workshop/workshop.hpp"
 
 #include <utils/info_string.hpp>
@@ -128,7 +129,7 @@ struct component final : generic_component {
       info.set("modName", workshop::get_mod_resized_name());
       info.set("modId", workshop::get_mod_publisher_id());
       info.set("modStack", mod_stack::serialize());
-      info.set("weaponkits", "1");
+      info.set("weaponkits", weapon_kits::full_in_game() ? "1" : "0");
       info.set("rounds_played",
                std::to_string(*game::level::level_rounds_played));
       info.set("shortversion", SHORTVERSION);
