@@ -46,8 +46,8 @@ bool is_beta() {
         utils::flags::has_flag("dedicated") ||
         (!utils::io::file_exists("BlackOps3.exe") &&
          utils::io::file_exists("BlackOps3_UnrankedDedicatedServer.exe"));
-    if (utils::flags::has_flag("beta") && dedicated) {
-      return true;
+    if (dedicated) {
+      return utils::flags::has_flag("beta");
     }
     const std::optional<std::string> selected =
         utils::properties::load("selectedVersion");

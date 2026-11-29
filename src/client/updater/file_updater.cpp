@@ -28,8 +28,8 @@ namespace {
 bool is_dedicated_server();
 
 std::string get_selected_version() {
-  if (utils::flags::has_flag("beta") && is_dedicated_server()) {
-    return "beta";
+  if (is_dedicated_server()) {
+    return utils::flags::has_flag("beta") ? "beta" : "latest";
   }
 
   const std::optional<std::string> val =
