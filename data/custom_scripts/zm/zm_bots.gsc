@@ -53,6 +53,8 @@ function start()
 			existing++;
 	}
 	count = min(GetDvarInt("zm_bots") - existing, GetDvarInt("com_maxclients") - GetPlayers().size);
+	if (GetDvarInt("zm_bots_solo") == 1)
+		count = 0;
 	if (count > 0)
 		callback::remove_on_connect(&zm_gametype::onPlayerConnect_check_for_hotjoin);
 	bots = [];

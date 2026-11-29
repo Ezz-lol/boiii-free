@@ -174,6 +174,14 @@ local function swapButtons(result, first, second)
   end
 end
 
+if CoD.LobbyButtons.ZM_SOLO_GAME then
+  local soloAction = CoD.LobbyButtons.ZM_SOLO_GAME.action
+  CoD.LobbyButtons.ZM_SOLO_GAME.action = function(...)
+    Engine.SetDvar("zm_bots_solo", 1)
+    return soloAction(...)
+  end
+end
+
 local addButtonsForTarget = CoD.LobbyMenus.AddButtonsForTarget
 CoD.LobbyMenus.AddButtonsForTarget = function(controller, id)
   local result = addButtonsForTarget(controller, id)
@@ -181,6 +189,7 @@ CoD.LobbyMenus.AddButtonsForTarget = function(controller, id)
   if not result or (id ~= targets.UI_ZMLOBBYONLINECUSTOMGAME.id and id ~= targets.UI_ZMLOBBYLANGAME.id) then
     return result
   end
+  Engine.SetDvar("zm_bots_solo", 0)
   swapButtons(
     result,
     CoD.LobbyButtons.ZM_CHANGE_RANKED_SETTTINGS.stringRef,

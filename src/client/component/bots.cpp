@@ -179,6 +179,9 @@ struct component final : generic_component {
                                   game::dvarFlags_e::ARCHIVE,
                                   "Zombies bot difficulty: 0 recruit, 1 "
                                   "regular, 2 hardened, 3 veteran");
+          game::register_dvar_int("zm_bots_solo", 0, 0, 1,
+                                  game::dvarFlags_e::NONE,
+                                  "Zombies solo game, no bots are added");
           game::register_dvar_int("zm_bot_debug", 0, 0, 1,
                                   game::dvarFlags_e::NONE,
                                   "Draw zombies bot goals and tasks");
