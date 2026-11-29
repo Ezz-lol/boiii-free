@@ -86,6 +86,38 @@ function zombies_near(center, radius)
 	return zombies;
 }
 
+function is_boss(entity)
+{
+	if (!isdefined(entity) || !isdefined(entity.archetype))
+		return false;
+	switch (entity.archetype)
+	{
+		case "margwa":
+		case "raz":
+		case "mechz":
+		case "thrasher":
+		case "keeper":
+		case "apothicon_fury":
+			return true;
+	}
+	return false;
+}
+
+function boss_near(radius)
+{
+	return boss_near_point(self.origin, radius);
+}
+
+function boss_near_point(point, radius)
+{
+	foreach (zombie in zombies_near(point, radius))
+	{
+		if (is_boss(zombie))
+			return zombie;
+	}
+	return undefined;
+}
+
 function centroid(entities)
 {
 	center = (0, 0, 0);
@@ -925,6 +957,8 @@ function revive()
 	guard = undefined;
 	foreach (player in self downed_players())
 	{
+		if (isdefined(boss_near_point(player.origin, 350)))
+			continue;
 		if (!(self.bot.revive_target === player && self.bot.revive_state == "revive") && !self can_reach(player.origin))
 			continue;
 		reviver = self reviver_of(player);
@@ -968,6 +1002,14 @@ function revive_player(player)
 	{
 		self.bot.revive_state = "reach";
 		self distract_from(player);
+		blocker = self path_blocker();
+		if (isdefined(blocker))
+		{
+			self.bot.revive_progress = GetTime();
+			if (self.bot.threat.entity !== blocker)
+				self set_threat(blocker);
+			self thread engage_threat();
+		}
 		d = Distance(player.origin, self.origin);
 		if (self.bot.revive_player !== player || d < self.bot.revive_best - 32)
 		{
@@ -985,7 +1027,8 @@ function revive_player(player)
 			return;
 		}
 		self BotSetGoal(player.origin);
-		self sprint_to_goal();
+		if (!isdefined(blocker))
+			self sprint_to_goal();
 		return;
 	}
 	self.bot.revive_state = "revive";
@@ -2089,6 +2132,12 @@ function update_threat_goal()
 	}
 	if (self BotGoalSet() && self.bot.strafing && (!IS_TRUE(self.bot.threat.is_new) || !IS_TRUE(self.bot.threat.visible)))
 		return;
+	if (is_boss(self.bot.threat.entity) && Distance2DSquared(self.origin, self.bot.threat.last_position) < 650 * 650)
+	{
+		self.bot.strafing = 1;
+		self kite_move(self.bot.threat.last_position);
+		return;
+	}
 	radius = self threat_goal_radius();
 	if (Distance2DSquared(self.origin, self.bot.threat.last_position) < radius * radius)
 	{
@@ -2401,14 +2450,18 @@ function should_escape()
 {
 	if (!enabled("zm_bot_escape") || self laststand::player_is_in_laststand() || self zm_utility::has_powerup_weapon())
 		return false;
+	if (isdefined(self boss_near(300)))
+		return true;
 	if (isdefined(self.bot.escape_cooldown) && GetTime() < self.bot.escape_cooldown)
 		return false;
 	if (self teammate_down() && !self last_standing())
 		return false;
-	close = self zombies_near(self.origin, 220).size;
-	if (close >= 3 || self zombies_near(self.origin, 400).size >= 6)
+	if (isdefined(self boss_near(450)))
 		return true;
-	return close >= 1 && self.health < self.maxhealth * 0.5;
+	close = self zombies_near(self.origin, 220).size;
+	if (close >= 5 || self zombies_near(self.origin, 400).size >= 10)
+		return true;
+	return close >= 3 && self.health < self.maxhealth * 0.35;
 }
 
 function path_clear(target, zombies)
@@ -2426,12 +2479,34 @@ function path_clear(target, zombies)
 
 function teammate_down()
 {
-	return enabled("zm_bot_revive") && self downed_players().size > 0;
+	if (!enabled("zm_bot_revive"))
+		return false;
+	foreach (player in self downed_players())
+	{
+		if (!isdefined(boss_near_point(player.origin, 350)))
+			return true;
+	}
+	return false;
+}
+
+function path_blocker()
+{
+	goal = self BotGetGoalPosition();
+	if (!isdefined(goal))
+		return undefined;
+	forward = VectorNormalize((goal[0] - self.origin[0], goal[1] - self.origin[1], 0));
+	foreach (zombie in self zombies_near(self.origin, 220))
+	{
+		direction = VectorNormalize((zombie.origin[0] - self.origin[0], zombie.origin[1] - self.origin[1], 0));
+		if (VectorDot(direction, forward) > 0.75 && self can_see(zombie))
+			return zombie;
+	}
+	return undefined;
 }
 
 function escape_think()
 {
-	if (self escaping() && self teammate_down() && !self last_standing())
+	if (self escaping() && self teammate_down() && !self last_standing() && !isdefined(self boss_near(300)))
 		self.bot.escape_until = GetTime();
 	if (self escaping())
 	{
@@ -2439,7 +2514,16 @@ function escape_think()
 			self.bot.escape_until = GetTime();
 		else
 		{
-			self sprint_to_goal();
+			blocker = self path_blocker();
+			if (isdefined(blocker))
+			{
+				self end_sprint_to_goal();
+				if (self.bot.threat.entity !== blocker)
+					self set_threat(blocker);
+				self thread engage_threat();
+			}
+			else
+				self sprint_to_goal();
 			return true;
 		}
 	}
@@ -2451,7 +2535,11 @@ function escape_think()
 	if (!self should_escape())
 		return false;
 	zombies = self zombies_near(self.origin, 1200);
-	center = centroid(self zombies_near(self.origin, 500));
+	boss = self boss_near(450);
+	if (isdefined(boss))
+		center = boss.origin;
+	else
+		center = centroid(self zombies_near(self.origin, 500));
 	away = VectorNormalize((self.origin[0] - center[0], self.origin[1] - center[1], 0));
 	query = PositionQuery_Source_Navigation(self.origin, 500, 1100, 128, 64, self);
 	best = undefined;
@@ -2464,6 +2552,19 @@ function escape_think()
 		point.score = Distance2D(point.origin, center) + dot * 300 + RandomFloatRange(0, 80);
 		if (!isdefined(best) || point.score > best.score)
 			best = point;
+	}
+	if (!isdefined(best))
+	{
+		foreach (point in query.data)
+		{
+			direction = VectorNormalize((point.origin[0] - self.origin[0], point.origin[1] - self.origin[1], 0));
+			dot = VectorDot(direction, away);
+			if (dot < -0.2 || self zombies_near(point.origin, 150).size || !self path_ok(point.origin))
+				continue;
+			point.score = Distance2D(point.origin, center) + dot * 300;
+			if (!isdefined(best) || point.score > best.score)
+				best = point;
+		}
 	}
 	if (!isdefined(best))
 		return false;
@@ -2517,12 +2618,15 @@ function training()
 	return enabled("zm_bot_training") && level.round_number >= 12 && self.bot.task == "none" && self zombies_near(self.origin, 450).size >= 3;
 }
 
-function kite_move()
+function kite_move(center)
 {
-	zombies = self zombies_near(self.origin, 600);
-	if (!zombies.size)
-		return;
-	center = centroid(zombies);
+	if (!isdefined(center))
+	{
+		zombies = self zombies_near(self.origin, 600);
+		if (!zombies.size)
+			return;
+		center = centroid(zombies);
+	}
 	away = VectorNormalize((self.origin[0] - center[0], self.origin[1] - center[1], 0));
 	query = PositionQuery_Source_Navigation(self.origin, 200, 450, 72, 48, self);
 	best = undefined;
