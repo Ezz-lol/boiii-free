@@ -193,7 +193,7 @@ struct component final : generic_component {
                 "zm_bot_wallbuys", "zm_bot_perks", "zm_bot_pap",
                 "zm_bot_windows", "zm_bot_powerups", "zm_bot_gums",
                 "zm_bot_wunderfizz", "zm_bot_shield", "zm_bot_power",
-                "zm_bot_grenades"}) {
+                "zm_bot_grenades", "zm_bot_escape", "zm_bot_training"}) {
             game::register_dvar_int(feature, 1, 0, 1,
                                     game::dvarFlags_e::ARCHIVE,
                                     "Zombies bot feature toggle");

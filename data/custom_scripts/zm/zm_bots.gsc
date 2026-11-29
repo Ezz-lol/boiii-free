@@ -75,6 +75,25 @@ function start()
 	level thread track_doors();
 }
 
+function zombies_near(center, radius)
+{
+	zombies = [];
+	foreach (zombie in GetAITeamArray(level.zombie_team))
+	{
+		if (IsAlive(zombie) && DistanceSquared(center, zombie.origin) <= radius * radius)
+			zombies[zombies.size] = zombie;
+	}
+	return zombies;
+}
+
+function centroid(entities)
+{
+	center = (0, 0, 0);
+	foreach (entity in entities)
+		center += entity.origin;
+	return center / entities.size;
+}
+
 function all_connected(bots)
 {
 	foreach (bot in bots)
@@ -282,6 +301,13 @@ function think_loop()
 	for (;;)
 	{
 		self release_buttons();
+		if (isdefined(self.bot.grenade_target))
+		{
+			if (self IsThrowingGrenade())
+				self throw_grenade(self.bot.grenade_target);
+			else if (GetTime() > self.bot.grenade_until)
+				self.bot.grenade_target = undefined;
+		}
 		self check_stuck();
 		self sprint_think();
 		self thread combat_think();
@@ -620,7 +646,7 @@ function interact(point, focus, trigger, hold_use)
 
 function movement_think()
 {
-	if (self.bot.task != "none")
+	if (self.bot.task != "none" || self escaping())
 		return;
 	switch (self.bot.mode)
 	{
@@ -813,6 +839,8 @@ function get_leader()
 
 function task_think()
 {
+	if (self escaping())
+		return;
 	far = false;
 	if (self.bot.mode == MODE_FOLLOW)
 	{
@@ -939,6 +967,7 @@ function revive_player(player)
 	if (Distance(player.origin, self.origin) > 72 || !BulletTracePassed(self GetEye(), player GetCentroid(), false, self, player))
 	{
 		self.bot.revive_state = "reach";
+		self distract_from(player);
 		d = Distance(player.origin, self.origin);
 		if (self.bot.revive_player !== player || d < self.bot.revive_best - 32)
 		{
@@ -1831,12 +1860,14 @@ function weakest_weapon(candidate)
 
 function needs_equipment(weapon)
 {
-	return (zm_utility::is_lethal_grenade(weapon) && self zm_utility::get_player_lethal_grenade() == level.weaponnone) || (zm_utility::is_tactical_grenade(weapon) && self zm_utility::get_player_tactical_grenade() == level.weaponnone) || (zm_utility::is_placeable_mine(weapon) && self zm_utility::get_player_placeable_mine() == level.weaponnone) || (zm_utility::is_hero_weapon(weapon) && self zm_utility::get_player_hero_weapon() == level.weaponnone);
+	return (zm_utility::is_lethal_grenade(weapon) && self zm_utility::get_player_lethal_grenade() == level.weaponnone) || zm_utility::is_tactical_grenade(weapon) || (zm_utility::is_placeable_mine(weapon) && self zm_utility::get_player_placeable_mine() == level.weaponnone) || (zm_utility::is_hero_weapon(weapon) && self zm_utility::get_player_hero_weapon() == level.weaponnone);
 }
 
 function combat_think()
 {
 	self update_threat_list();
+	if (self escape_think())
+		return;
 	if (self has_threat())
 	{
 		if (self threat_alive())
@@ -2062,7 +2093,10 @@ function update_threat_goal()
 	if (Distance2DSquared(self.origin, self.bot.threat.last_position) < radius * radius)
 	{
 		self.bot.strafing = 1;
-		self combat_strafe();
+		if (self training())
+			self kite_move();
+		else
+			self combat_strafe();
 		return;
 	}
 	self.bot.strafing = 0;
@@ -2346,6 +2380,169 @@ function throw_grenade(target, weapon)
 		return;
 	}
 	self BotSetLookAnglesFromPoint(target + (0, 0, Distance(self.origin, target) / 7));
+}
+
+function escaping()
+{
+	return isdefined(self.bot.escape_until) && GetTime() < self.bot.escape_until;
+}
+
+function last_standing()
+{
+	foreach (player in GetPlayers())
+	{
+		if (player != self && player.sessionstate == "playing" && !player laststand::player_is_in_laststand())
+			return false;
+	}
+	return true;
+}
+
+function should_escape()
+{
+	if (!enabled("zm_bot_escape") || self laststand::player_is_in_laststand() || self zm_utility::has_powerup_weapon())
+		return false;
+	if (isdefined(self.bot.escape_cooldown) && GetTime() < self.bot.escape_cooldown)
+		return false;
+	if (self teammate_down() && !self last_standing())
+		return false;
+	close = self zombies_near(self.origin, 220).size;
+	if (close >= 3 || self zombies_near(self.origin, 400).size >= 6)
+		return true;
+	return close >= 1 && self.health < self.maxhealth * 0.5;
+}
+
+function path_clear(target, zombies)
+{
+	foreach (zombie in zombies)
+	{
+		if (DistanceSquared(zombie.origin, target) < 300 * 300)
+			return false;
+		closest = PointOnSegmentNearestToPoint(self.origin, target, zombie.origin);
+		if (DistanceSquared(closest, zombie.origin) < 150 * 150)
+			return false;
+	}
+	return true;
+}
+
+function teammate_down()
+{
+	return enabled("zm_bot_revive") && self downed_players().size > 0;
+}
+
+function escape_think()
+{
+	if (self escaping() && self teammate_down() && !self last_standing())
+		self.bot.escape_until = GetTime();
+	if (self escaping())
+	{
+		if (self BotGoalReached())
+			self.bot.escape_until = GetTime();
+		else
+		{
+			self sprint_to_goal();
+			return true;
+		}
+	}
+	if (IS_TRUE(self.bot.escaped))
+	{
+		self.bot.escaped = false;
+		self escape_grenade();
+	}
+	if (!self should_escape())
+		return false;
+	zombies = self zombies_near(self.origin, 1200);
+	center = centroid(self zombies_near(self.origin, 500));
+	away = VectorNormalize((self.origin[0] - center[0], self.origin[1] - center[1], 0));
+	query = PositionQuery_Source_Navigation(self.origin, 500, 1100, 128, 64, self);
+	best = undefined;
+	foreach (point in query.data)
+	{
+		direction = VectorNormalize((point.origin[0] - self.origin[0], point.origin[1] - self.origin[1], 0));
+		dot = VectorDot(direction, away);
+		if (dot < 0 || !self path_clear(point.origin, zombies) || !self path_ok(point.origin))
+			continue;
+		point.score = Distance2D(point.origin, center) + dot * 300 + RandomFloatRange(0, 80);
+		if (!isdefined(best) || point.score > best.score)
+			best = point;
+	}
+	if (!isdefined(best))
+		return false;
+	self BotSetGoal(best.origin, 64);
+	self sprint_to_goal();
+	self.bot.escape_until = GetTime() + 6000;
+	self.bot.escape_cooldown = GetTime() + 8000;
+	self.bot.escaped = true;
+	return true;
+}
+
+function escape_grenade()
+{
+	if (!enabled("zm_bot_grenades") || self.bot.lethal_time > GetTime())
+		return;
+	lethal = self zm_utility::get_player_lethal_grenade();
+	if (!isdefined(lethal) || lethal == level.weaponnone || !self GetWeaponAmmoStock(lethal))
+		return;
+	zombies = self zombies_near(self.origin, 700);
+	if (zombies.size < 3)
+		return;
+	center = centroid(zombies);
+	if (Distance(self.origin, center) < 250)
+		return;
+	self.bot.grenade_target = center;
+	self.bot.grenade_until = GetTime() + 3000;
+	self.bot.lethal_time = GetTime() + 20000;
+	self throw_grenade(center, lethal);
+}
+
+function distract_from(player)
+{
+	if (!enabled("zm_bot_grenades") || self.bot.tactical_time > GetTime() || self IsThrowingGrenade())
+		return;
+	tactical = self zm_utility::get_player_tactical_grenade();
+	if (!isdefined(tactical) || tactical == level.weaponnone || !self GetWeaponAmmoStock(tactical))
+		return;
+	zombies = self zombies_near(player.origin, 300);
+	if (zombies.size < 3)
+		return;
+	center = centroid(zombies);
+	target = center + VectorNormalize((center[0] - player.origin[0], center[1] - player.origin[1], 0)) * 200;
+	self.bot.grenade_target = target;
+	self.bot.grenade_until = GetTime() + 3000;
+	self.bot.tactical_time = GetTime() + 30000;
+	self throw_grenade(target, tactical);
+}
+
+function training()
+{
+	return enabled("zm_bot_training") && level.round_number >= 12 && self.bot.task == "none" && self zombies_near(self.origin, 450).size >= 3;
+}
+
+function kite_move()
+{
+	zombies = self zombies_near(self.origin, 600);
+	if (!zombies.size)
+		return;
+	center = centroid(zombies);
+	away = VectorNormalize((self.origin[0] - center[0], self.origin[1] - center[1], 0));
+	query = PositionQuery_Source_Navigation(self.origin, 200, 450, 72, 48, self);
+	best = undefined;
+	foreach (point in query.data)
+	{
+		direction = VectorNormalize((point.origin[0] - self.origin[0], point.origin[1] - self.origin[1], 0));
+		dot = VectorDot(direction, away);
+		if (dot < -0.2 || self zombies_near(point.origin, 150).size || !self path_ok(point.origin))
+			continue;
+		point.score = dot * 100 + Distance2D(point.origin, center) * 0.2 + RandomFloatRange(0, 40);
+		if (!isdefined(best) || point.score > best.score)
+			best = point;
+	}
+	if (isdefined(best))
+	{
+		self BotSetGoal(best.origin, 32);
+		self end_sprint_to_goal();
+	}
+	else
+		self combat_strafe();
 }
 
 function combat_strafe()

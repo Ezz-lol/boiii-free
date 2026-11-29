@@ -52,6 +52,8 @@ if DataSources.BotSettings then
     { "zm_bot_shield", "Pick Up Shield" },
     { "zm_bot_power", "Turn On Power" },
     { "zm_bot_grenades", "Use Grenades" },
+    { "zm_bot_escape", "Escape When Surrounded" },
+    { "zm_bot_training", "Train Zombies" },
   }
   local zmBotSettings = DataSourceHelpers.ListSetup("BotSettings", function(controller)
     local counts = { { option = "MENU_DISABLED", value = 0, default = true } }
