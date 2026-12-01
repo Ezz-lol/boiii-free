@@ -880,6 +880,17 @@ batch_get_workshop_meta(const std::vector<std::string> &ids) {
                        item.subs,
                        item.favorites};
   }
+  std::vector<std::string> missing;
+  for (const std::string &id : ids) {
+    const auto found = result.find(id);
+    if (utils::string::is_numeric(id) &&
+        (found == result.end() || found->second.time_updated == 0)) {
+      missing.push_back(id);
+    }
+  }
+  for (auto &[id, steam] : ::workshop::steam_item_details(missing)) {
+    result[id].time_updated = steam.time_updated;
+  }
   return result;
 }
 

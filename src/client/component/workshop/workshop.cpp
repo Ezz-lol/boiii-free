@@ -1160,15 +1160,34 @@ uint64_t newest_write_time(const std::filesystem::path &folder) {
   return result;
 }
 
+std::optional<item_details> current_details(const std::string &id) {
+  std::vector<item_details> details = get_details({id});
+  item_details item = details.empty() ? item_details{} : std::move(details[0]);
+  if (item.time_updated == 0) {
+    const std::map<std::string, steam_item_info> steam =
+        steam_item_details({id});
+    const auto found = steam.find(id);
+    if (found == steam.end()) {
+      return std::nullopt;
+    }
+    item.id = id;
+    item.time_updated = found->second.time_updated;
+    if (item.title.empty()) {
+      item.title = found->second.title;
+    }
+  }
+  return item;
+}
+
 void warn_if_outdated(const std::string &id, const std::string &title,
                       const std::filesystem::path &folder) {
   if (!utils::string::is_numeric(id)) {
     return;
   }
   std::thread([=] {
-    const std::vector<item_details> details = get_details({id});
+    const std::optional<item_details> details = current_details(id);
     const std::uint64_t local = newest_write_time(folder);
-    if (!details.empty() && local && local < details[0].time_updated) {
+    if (details && local && local < details->time_updated) {
       game::println(
           "[ Workshop ] WARNING: '{}' ({}) is older than the version on the "
           "Steam Workshop. Players who download it can't join until the server "
@@ -1228,15 +1247,15 @@ void update_server_mod() {
     return;
   }
 
-  const std::vector<item_details> details = get_details({mod});
+  const std::optional<item_details> details = current_details(mod);
   const std::uint64_t local = newest_write_time(folder);
-  if (details.empty() || !local || local >= details[0].time_updated) {
+  if (!details || !local || local >= details->time_updated) {
     return;
   }
 
   game::println(
       "[ Workshop ] Updating mod '{}' ({}) from the Steam Workshop...",
-      details[0].title, mod);
+      details->title, mod);
   int32_t last_percent = -1;
   download_job job{.id = mod,
                    .type = game::ZoneType::MOD,
@@ -1510,6 +1529,50 @@ void report_version_mismatch(game::ZoneType zoneType,
             game::LOCAL_CLIENT_0, game::errorCode::UI, message.c_str());
       },
       scheduler::pipeline::main);
+}
+
+bool check_matching_content(const std::string_view &mod,
+                            const content_info &server_mod,
+                            const std::string_view &mapname,
+                            const std::string_view &workshop_id,
+                            const content_info &server_map,
+                            const std::string_view &base_uri) {
+  if (!server_mod.hash.empty()) {
+    const content_info local = mod_content(mod);
+    if (!local.hash.empty() && local.hash != server_mod.hash) {
+      if (!is_busy_downloading()) {
+        const std::string id = utils::string::is_numeric(mod.data())
+                                   ? std::string(mod)
+                                   : resolve_mod_workshop_id(mod);
+        report_version_mismatch(game::ZoneType::MOD, mod, id, local.built,
+                                server_mod.built);
+      }
+      return false;
+    }
+  }
+
+  if (!server_map.hash.empty()) {
+    const content_info local = usermap_content(mapname);
+    if (!local.hash.empty() && local.hash != server_map.hash) {
+      if (!is_busy_downloading()) {
+        const std::string name(mapname);
+        const std::string id(workshop_id);
+        const uint64_t local_built = local.built;
+        const uint64_t server_built = server_map.built;
+        const auto report = [name, id, local_built, server_built] {
+          report_version_mismatch(game::ZoneType::USERMAP, name, id,
+                                  local_built, server_built);
+        };
+        if (base_uri.empty() || !start_fastdl(game::ZoneType::USERMAP, mapname,
+                                              workshop_id, base_uri, report)) {
+          report();
+        }
+      }
+      return false;
+    }
+  }
+
+  return true;
 }
 
 bool check_valid_usermap_id(const std::string_view &mapname,

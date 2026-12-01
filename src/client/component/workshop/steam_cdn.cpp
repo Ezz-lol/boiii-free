@@ -481,6 +481,8 @@ bool parse_manifest(const std::string_view &blob,
 struct pubfile_info {
   uint32_t file_type{};
   uint64_t hcontent{};
+  uint64_t time_updated{};
+  std::string title;
   std::string file_url;
   std::string filename;
   std::vector<uint64_t> children;
@@ -601,6 +603,10 @@ public:
           info.file_url = details.read_bytes();
         else if (df == 14 && dwt == 1)
           details.read_fixed64(info.hcontent);
+        else if (df == 16 && dwt == 2)
+          info.title = details.read_bytes();
+        else if (df == 20 && dwt == 0)
+          info.time_updated = details.var();
         else if (df == 34 && dwt == 0)
           info.file_type = static_cast<uint32_t>(details.var());
         else if (df == 53 && dwt == 2) {
@@ -622,7 +628,7 @@ public:
       return true;
     });
     return info.hcontent != 0 || !info.file_url.empty() ||
-           !info.children.empty();
+           !info.children.empty() || info.time_updated != 0;
   }
 
   bool get_depot_key(uint32_t depot, std::string &key) {
@@ -1227,5 +1233,37 @@ bool download_from_steam(const std::string_view &workshop_id,
   }
 
   return false;
+}
+
+std::map<std::string, steam_item_info>
+steam_item_details(const std::vector<std::string> &ids) {
+  std::map<std::string, steam_item_info> result;
+  if (ids.empty()) {
+    return result;
+  }
+  try {
+    const download_job job{.id = ids.front(),
+                           .type = game::ZoneType::MOD,
+                           .cancel = nullptr,
+                           .pause = nullptr,
+                           .report = {}};
+    cdn_progress progress{};
+    const context ctx{.job = job, .progress = progress};
+    steam3 steam(ctx);
+    if (!steam.connect()) {
+      return result;
+    }
+    for (const std::string &workshop_id : ids) {
+      const uint64_t id = std::strtoull(workshop_id.c_str(), nullptr, 10);
+      pubfile_info info{};
+      if (id != 0u && steam.get_details(id, info) && info.time_updated != 0) {
+        result[workshop_id] = {.title = std::move(info.title),
+                               .time_updated = info.time_updated};
+      }
+    }
+  } catch (const std::exception &ex) {
+    game::println("[ Workshop ] Steam details lookup failed: {}", ex.what());
+  }
+  return result;
 }
 } // namespace workshop

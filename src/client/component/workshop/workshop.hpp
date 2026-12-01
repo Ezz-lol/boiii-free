@@ -40,6 +40,12 @@ content_info mod_content(const std::string_view &id);
 content_info usermap_content(const std::string_view &mapname);
 content_info loaded_mod_content();
 content_info loaded_usermap_content();
+bool check_matching_content(const std::string_view &mod,
+                            const content_info &server_mod,
+                            const std::string_view &mapname,
+                            const std::string_view &workshop_id,
+                            const content_info &server_map,
+                            const std::string_view &base_uri);
 bool mod_switch_requires_fs_reinitialization(
     const std::string_view &current_mod, const std::string_view &new_mod);
 bool mod_load_requires_fs_reinitialization(std::string_view &mod_name);
@@ -149,6 +155,13 @@ struct cdn_progress {
 bool download_from_steam(const std::string_view &workshop_id,
                          const std::filesystem::path &destination,
                          const download_job &job, cdn_progress &progress);
+
+struct steam_item_info {
+  std::string title;
+  std::uint64_t time_updated{};
+};
+std::map<std::string, steam_item_info>
+steam_item_details(const std::vector<std::string> &ids);
 
 void start_download(const std::string_view &id, game::ZoneType zoneType);
 bool cancel_download();
