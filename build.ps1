@@ -78,7 +78,7 @@ function Show-Menu {
         @("2", "Build Debug", "ninja"),
         @("3", "Build Release", "msbuild"),
         @("4", "Build Debug", "msbuild"),
-        @("5", "Generate Visual Studio solution", ""),
+        @("5", "Generate Visual Studio solution", "generate boiii.sln"),
         @("6", "Update submodules only", ""),
         @("7", "Clean build output", ""),
         @("Q", "Quit", "")
@@ -389,6 +389,22 @@ function Invoke-Premake([string] $Action) {
     Write-Ok "project files written to build\"
 }
 
+function Write-VsProps {
+    $clang = (Get-Command clang).Source
+    $llvm = Split-Path (Split-Path $clang -Parent) -Parent
+    $major = Get-ClangMajor (Split-Path $clang -Parent)
+    $props = @"
+<Project>
+  <PropertyGroup>
+    <LLVMInstallDir>$llvm</LLVMInstallDir>
+    <LLVMToolsVersion>$major</LLVMToolsVersion>
+  </PropertyGroup>
+</Project>
+"@
+    Set-Content -Path (Join-Path $BuildDir "Directory.Build.props") -Value $props -Encoding UTF8
+    Write-Ok "Visual Studio will use clang $major from $llvm"
+}
+
 function Show-Result([string] $Config) {
     $exe = Join-Path $BuildDir "bin\x64\$Config\boiii.exe"
     if (-not (Test-Path $exe)) {
@@ -437,18 +453,17 @@ function Invoke-MsBuild([string] $Config) {
     Find-Premake
     $action = Get-VsAction
     Invoke-Premake $action
+    Write-VsProps
     $msbuild = Get-ChildItem -Path (Join-Path $script:VsPath "MSBuild") -Recurse -Filter MSBuild.exe -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -match "\\amd64\\" } | Select-Object -First 1
     if (-not $msbuild) {
         $msbuild = Get-ChildItem -Path (Join-Path $script:VsPath "MSBuild") -Recurse -Filter MSBuild.exe -ErrorAction SilentlyContinue | Select-Object -First 1
     }
     if (-not $msbuild) { Stop-Build "MSBuild.exe was not found in $($script:VsPath)" }
-    $llvm = Split-Path (Get-Command clang).Source -Parent | Split-Path -Parent
-    $major = Get-ClangMajor (Join-Path $llvm "bin")
     Write-Step "Compiling $Config with MSBuild"
     Write-LinkNote $Config
     & $msbuild.FullName (Get-Solution) /m /v:minimal /nologo `
-        "/p:Configuration=$Config" /p:Platform=x64 "/p:LLVMInstallDir=$llvm" "/p:LLVMToolsVersion=$major"
+        "/p:Configuration=$Config" /p:Platform=x64
     if ($LASTEXITCODE -ne 0) {
         Stop-Build "Compilation failed." @("Scroll up to the first 'error' line to see what went wrong.")
     }
@@ -459,9 +474,11 @@ function Invoke-VsGenerate {
     Test-Git
     Update-Submodules
     Find-VisualStudio
+    Test-ClangToolset
     Find-Llvm
     Find-Premake
     Invoke-Premake (Get-VsAction)
+    Write-VsProps
     Write-Host ""
     Write-Host "   Solution ready: " -ForegroundColor Green -NoNewline
     Write-Host (Get-Solution) -ForegroundColor White
