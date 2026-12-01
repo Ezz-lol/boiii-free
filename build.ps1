@@ -71,6 +71,14 @@ function Show-Banner {
     }
 }
 
+function Get-SolutionFileName {
+    if (Test-Path $script:VsWhere) {
+        $version = & $script:VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
+        if ($version -and [int]($version.Split(".")[0]) -ge 18) { return "boiii.slnx" }
+    }
+    return "boiii.sln"
+}
+
 function Show-Menu {
     Write-Host ""
     $items = @(
@@ -78,7 +86,7 @@ function Show-Menu {
         @("2", "Build Debug", "ninja"),
         @("3", "Build Release", "msbuild"),
         @("4", "Build Debug", "msbuild"),
-        @("5", "Generate Visual Studio solution", "generate boiii.sln"),
+        @("5", "Generate Visual Studio solution", "generate $(Get-SolutionFileName)"),
         @("6", "Update submodules only", ""),
         @("7", "Clean build output", ""),
         @("Q", "Quit", "")
