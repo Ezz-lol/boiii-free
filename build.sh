@@ -43,8 +43,17 @@ finish() {
 		printf '   %sBuild failed%s\n' "$C_RED" "$C_RESET"
 	fi
 	if [ "$INTERACTIVE" -eq 1 ]; then
-		printf '\n   %spress enter to close%s' "$C_DIM" "$C_RESET"
-		read -r _
+		if [ "$code" -eq 0 ] && [ -n "$RESULT_DIR" ] && command -v xdg-open >/dev/null 2>&1; then
+			printf '\n   %s[%sO%s]%s open folder   %s[%sany other key%s]%s close ' "$C_DIM" "$C_CYAN" "$C_DIM" "$C_RESET" "$C_DIM" "$C_CYAN" "$C_DIM" "$C_RESET"
+			read -r -n 1 key
+			echo
+			case "$key" in
+			o | O) xdg-open "$RESULT_DIR" >/dev/null 2>&1 & ;;
+			esac
+		else
+			printf '\n   %spress enter to close%s' "$C_DIM" "$C_RESET"
+			read -r _
+		fi
 	fi
 	exit "$code"
 }
@@ -143,6 +152,7 @@ docker_build() {
 	[ -z "$exe" ] && exe="$(find "$ROOT/build" -name boiii.exe 2>/dev/null | head -n 1)"
 	[ -n "$exe" ] || fail "Build finished but boiii.exe was not found under build/." || return 1
 	printf '\n   %sBuild succeeded%s\n   %s%s%s\n' "$C_GREEN" "$C_RESET" "$C_WHITE" "$exe" "$C_RESET"
+	RESULT_DIR="$(dirname "$exe")"
 }
 
 clean() {
@@ -155,6 +165,7 @@ clean() {
 }
 
 SECONDS=0
+RESULT_DIR=""
 if [ "$INTERACTIVE" -eq 1 ]; then
 	banner
 	menu
