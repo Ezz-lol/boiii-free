@@ -6,6 +6,7 @@
 #include "game/utils.hpp"
 
 #include "auth.hpp"
+#include "firewall.hpp"
 #include "friends.hpp"
 #include "getinfo.hpp"
 #include "mod_stack.hpp"
@@ -42,6 +43,8 @@ std::string reflected_endpoint;
 struct join_attempt {
   bool active{};
   bool retried{};
+  bool master_answered{};
+  bool rejected{};
   uint64_t friend_id{};
   std::string token;
   std::string fallback;
@@ -68,6 +71,7 @@ std::optional<joined_match> joined;
 
 struct lobby_request {
   bool active{};
+  bool punched{};
   std::string token;
   game::net::netadr_t host{};
   std::chrono::steady_clock::time_point expires;
@@ -352,7 +356,8 @@ void connect_to(const game::net::netadr_t &endpoint) {
 }
 
 void request_lobby(const game::net::netadr_t &host, const std::string &token,
-                   std::function<void()> fallback = {}) {
+                   std::function<void()> fallback = {},
+                   const bool punched = false) {
   const game::net::HostInfo *own = lobby_host_info();
   if (!own) {
     if (fallback) {
@@ -363,7 +368,11 @@ void request_lobby(const game::net::netadr_t &host, const std::string &token,
                "friend again.");
     return;
   }
-  lobby_joining = {true, token, host, std::chrono::steady_clock::now() + 4s,
+  lobby_joining = {true,
+                   punched,
+                   token,
+                   host,
+                   std::chrono::steady_clock::now() + 4s,
                    std::move(fallback)};
   network::send(host, "lobbyJoin",
                 token + " " +
@@ -375,17 +384,58 @@ void complete_join(const game::net::netadr_t &endpoint) {
   if (joining.active) {
     joining.active = false;
     joined = joined_match{joining.token, endpoint};
-    request_lobby(endpoint, joining.token);
+    request_lobby(endpoint, joining.token, {}, true);
   }
 }
 
-void show_join_failure(const uint16_t port) {
-  show_error(std::format(
-      "Could not reach your friend.\n\nAsk your friend to restart their game, "
-      "then try again. If it keeps failing, the host can enable UPnP on their "
-      "router or forward UDP port {} to their PC, and both of you should allow "
-      "BOIII through Windows Firewall. Swapping who hosts also works.",
-      port ? port : local_port()));
+enum class join_failure { no_master, closed, no_route, no_answer };
+
+constexpr const char *FIREWALL_BLOCK_HELP =
+    "Windows Firewall on this PC has a rule blocking BOIII. Windows creates "
+    "it when its firewall prompt is closed with Cancel. Open \"Allow an app "
+    "through Windows Firewall\", find boiii and tick Private and Public, or "
+    "remove the block rule in Windows Defender Firewall's Inbound Rules.";
+
+void show_join_failure(const join_failure reason, const uint16_t port,
+                       const size_t tried = 0) {
+  if ((reason == join_failure::no_master || reason == join_failure::no_route) &&
+      firewall::blocks_this_game()) {
+    game::println("[Friends] Windows Firewall is blocking BOIII on this PC");
+    show_error(std::string("Could not join your friend.\n\n") +
+               FIREWALL_BLOCK_HELP + " Then try again.");
+    return;
+  }
+  std::string message;
+  switch (reason) {
+  case join_failure::no_master:
+    message =
+        "Could not reach the BOIII master server, so your friend's game "
+        "could not be found.\n\nThis is on your side: check your internet "
+        "connection and allow BOIII through Windows Firewall, then try again.";
+    break;
+  case join_failure::closed:
+    message = "Your friend's party is no longer open.\n\nAsk them to open "
+              "it to friends, then try again.";
+    break;
+  case join_failure::no_route:
+    message = std::format(
+        "Found your friend's game, but no connection got through between "
+        "your PCs{}.\n\nThis is usually the host's router: the host can "
+        "enable UPnP or forward UDP port {} to their PC. Both of you should "
+        "allow BOIII through Windows Firewall. Swapping who hosts might work "
+        "as well.",
+        tried ? std::format(" ({} addresses tried)", tried) : std::string{},
+        port ? port : local_port());
+    break;
+  case join_failure::no_answer:
+    message =
+        "Reached your friend's PC, but their game did not answer the join "
+        "request.\n\nThis is on the host's side: ask your friend to stay in "
+        "the lobby instead of loading into a match, or restart their game, "
+        "then try again.";
+    break;
+  }
+  show_error("Could not join your friend.\n\n" + message);
 }
 
 void lobby_join_complete(int32_t, const game::lobby::join::JoinResult result) {
@@ -544,7 +594,7 @@ void join_lobby(const game::net::netadr_t &host,
                 game::ugc::UGC_ActiveMod_PublisherId() == "usermaps"sv &&
                 !game::ugc::UGC_ModLoad_XZoneLoading() &&
                 mod_stack::is_loaded() && lobby_host_info()) {
-              request_lobby(host, token);
+              request_lobby(host, token, {}, true);
               return scheduler::COND_END;
             }
             if (std::chrono::steady_clock::now() >= deadline) {
@@ -599,17 +649,24 @@ void update_punching() {
       const game::net::netadr_t fallback =
           network::address_from_string(joining.fallback);
       joining.active = false;
-      if (joining.candidates.empty())
-        game::println(
-            "[Friends] The master server did not send your friend's address");
+      if (joining.rejected)
+        game::println("[Friends] The master server says your friend's party "
+                      "is closed");
+      else if (!joining.master_answered)
+        game::println("[Friends] The master server did not answer");
       else
         game::println("[Friends] Could not reach your friend directly ({} "
                       "addresses tried)",
                       joining.candidates.size());
-      if (network::is_connectable_address(fallback))
+      if (joining.rejected)
+        show_join_failure(join_failure::closed, fallback.port);
+      else if (network::is_connectable_address(fallback))
         request_lobby(fallback, joining.token);
+      else if (!joining.master_answered)
+        show_join_failure(join_failure::no_master, fallback.port);
       else
-        show_join_failure(fallback.port);
+        show_join_failure(join_failure::no_route, fallback.port,
+                          joining.candidates.size());
     } else {
       if (joining.candidates.empty() && now >= joining.next_rendezvous) {
         send_rendezvous("privJoin", joining.token);
@@ -627,7 +684,9 @@ void update_punching() {
       fallback();
     } else {
       game::println("[Friends] Your friend's game did not answer");
-      show_join_failure(lobby_joining.host.port);
+      show_join_failure(lobby_joining.punched ? join_failure::no_answer
+                                              : join_failure::no_route,
+                        lobby_joining.host.port);
     }
   }
 
@@ -653,10 +712,20 @@ void set_open(const bool enabled) {
   refresh_lobby_buttons();
   game::Dvar_SetFromStringByName("com_pauseSupported", enabled ? "0" : "1",
                                  true);
-  if (enabled)
+  if (enabled) {
     upnp::open_port(local_port());
-  else
+    scheduler::once(
+        [] {
+          if (firewall::blocks_this_game()) {
+            game::println(
+                "[Friends] Windows Firewall is blocking BOIII on this PC");
+            toast::error("Friends can't join you", FIREWALL_BLOCK_HELP);
+          }
+        },
+        scheduler::pipeline::async);
+  } else {
     upnp::close_port();
+  }
   if (!enabled) {
     registration_confirmed = false;
     identity_warning_shown = false;
@@ -845,6 +914,7 @@ void receive_peer(const game::net::netadr_t &sender,
 
   const std::basic_string<char> &token = parts.front();
   if (joining.active && token == joining.token) {
+    joining.master_answered = true;
     for (size_t i = 1; i < parts.size(); ++i)
       add_join_candidate(parts[i]);
     return;
@@ -880,6 +950,9 @@ void receive_rejection(const game::net::netadr_t &sender,
   }
   game::println(
       "[Friends] Your friend's party is no longer open on the master server");
+  joining.master_answered = true;
+  joining.rejected = true;
+  joining.retried = true;
   joining.expires = std::chrono::steady_clock::now();
 }
 
