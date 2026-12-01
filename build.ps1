@@ -21,6 +21,7 @@ $script:Ninja = $null
 $script:VsPath = $null
 $script:VsMajor = 0
 $script:ResultExe = $null
+$script:ResultSolution = $null
 $script:VsWhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
 
 function Write-Step([string] $Text) {
@@ -233,7 +234,7 @@ function Find-Premake {
         Expand-Tool $zip "premake5.exe"
         $script:Premake = $local
     }
-    Write-Ok "$(& $script:Premake --version)"
+    Write-Ok ((& $script:Premake --version) | Where-Object { $_ -match "premake" } | Select-Object -Last 1)
 }
 
 function Find-Ninja {
@@ -407,6 +408,9 @@ function Write-VsProps {
     <LLVMInstallDir>$llvm</LLVMInstallDir>
     <LLVMToolsVersion>$major</LLVMToolsVersion>
   </PropertyGroup>
+  <Target Name="CheckBoiiiLlvm" BeforeTargets="PrepareForBuild" Condition="!Exists('$llvm\bin\clang-cl.exe') Or !Exists('$llvm\lib\clang\$major')">
+    <Error Text="LLVM $major is no longer at $llvm. Run build.bat and pick 'Generate Visual Studio solution' again, then reload the solution." />
+  </Target>
 </Project>
 "@
     Set-Content -Path (Join-Path $BuildDir "Directory.Build.props") -Value $props -Encoding UTF8
@@ -489,7 +493,8 @@ function Invoke-VsGenerate {
     Write-VsProps
     Write-Host ""
     Write-Host "   Solution ready: " -ForegroundColor Green -NoNewline
-    Write-Host (Get-Solution) -ForegroundColor White
+    $script:ResultSolution = Get-Solution
+    Write-Host $script:ResultSolution -ForegroundColor White
     Write-Info "open it, pick Release | x64 and build"
 }
 
@@ -541,16 +546,28 @@ try {
 
 if ($interactive -and -not $NoPause) {
     Write-Host ""
-    if ($exitCode -eq 0 -and $script:ResultExe) {
-        Write-Host "   [" -ForegroundColor DarkGray -NoNewline
-        Write-Host "O" -ForegroundColor Cyan -NoNewline
-        Write-Host "] open folder   " -ForegroundColor DarkGray -NoNewline
-        Write-Host "[" -ForegroundColor DarkGray -NoNewline
-        Write-Host "any other key" -ForegroundColor Cyan -NoNewline
-        Write-Host "] close" -ForegroundColor DarkGray
+    $result = if ($script:ResultExe) { $script:ResultExe } else { $script:ResultSolution }
+    if ($exitCode -eq 0 -and $result) {
+        $choices = @(@("O", "open folder"))
+        if ($script:ResultSolution) { $choices += , @("V", "open in Visual Studio") }
+        $choices += , @("any other key", "close")
+        Write-Host "  " -NoNewline
+        foreach ($choice in $choices) {
+            Write-Host " [" -ForegroundColor DarkGray -NoNewline
+            Write-Host $choice[0] -ForegroundColor Cyan -NoNewline
+            Write-Host "] $($choice[1])  " -ForegroundColor DarkGray -NoNewline
+        }
+        Write-Host ""
         $key = [Console]::ReadKey($true).KeyChar.ToString().ToLower()
         if ($key -eq "o") {
-            Start-Process explorer.exe -ArgumentList "/select,`"$($script:ResultExe)`""
+            Start-Process explorer.exe -ArgumentList "/select,`"$result`""
+        } elseif ($key -eq "v" -and $script:ResultSolution) {
+            $devenv = Join-Path $script:VsPath "Common7\IDE\devenv.exe"
+            if (Test-Path $devenv) {
+                Start-Process -FilePath $devenv -ArgumentList "`"$($script:ResultSolution)`""
+            } else {
+                Start-Process -FilePath $script:ResultSolution
+            }
         }
     } else {
         Write-Host "   press any key to close" -ForegroundColor DarkGray
