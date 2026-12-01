@@ -106,7 +106,7 @@ for help!
 
 > [!TIP]
 >
-> **Default Workshop Location (Steam):**
+> **Default Workshop Location (Steam):** >
 > `C:/Program Files (x86)/Steam/steamapps/workshop/content/311210/`
 >
 > **BOIII comes with a built-in Workshop Downloader** - see the
@@ -115,6 +115,7 @@ for help!
 **Installation Steps:**
 
 1. **Download Mods/Maps**
+
    - Use the built-in BOIII Workshop Downloader
    - Or copy from your Steam workshop folder (if you own the game)
    - Or use external workshop downloaders
@@ -128,6 +129,7 @@ for help!
    ```
 
 3. **Place Files:**
+
    - **Mods:** Extract to `mods/` folder
      - Example: `mods/zombie_mod_v2/zone/`
      - The folder structure should be: `mods/[MOD_NAME]/zone/`
@@ -305,11 +307,13 @@ and overall preferred approach.
 2. **Add BOIII files** to your server directory
 
 3. **Configure server settings:**
+
    - Edit `zone/dedicated.cfg`
    - Set server name, map rotation, game mode
    - Configure player count and rules
 
 4. **Setup firewall rules:**
+
    - Allow UDP port 27017 (or your custom port)
    - Allow TCP port 27017 (optional but recommended)
 
@@ -410,49 +414,52 @@ Want to build Ezz BOIII yourself? Here's how! 🔨
 
 ### Prerequisites
 
-- [Visual Studio 2022 or newer](https://visualstudio.microsoft.com/downloads/)
-  (Community Edition is free), with the **Desktop development with C++**
-  workload
-- [Ninja](https://github.com/ninja-build/ninja) for optimized and efficient
-  build execution
 - [Git](https://git-scm.com/downloads)
-- Windows 10/11 SDK
-- [clang-format](https://releases.llvm.org/) (for C/C++ formatting — install via
-  VS "C++ Clang tools" component or standalone LLVM)
-- [StyLua](https://github.com/JohnnyMorganz/StyLua/releases) (for Lua
-  formatting)
-- VS Build Tools
-  ([vs config you can import to quickly get the right ones](https://app.filen.io/#/d/52faaefc-2331-4904-897f-97bc2b36e4f1%23373366412d6a5456715853426253475063347531343161793171796d726d7445))<img width="1128" height="399" alt="image" src="https://github.com/user-attachments/assets/8f3a7a4d-b933-4d47-a193-c67260b96f16" />
+- [Visual Studio 2022 or newer](https://visualstudio.microsoft.com/downloads/)
+  (Community is free) with the **Desktop development with C++** workload
+- For the MSBuild option only: the **C++ Clang tools for Windows** component in
+  Visual Studio. The build script offers to add it.
+
+Everything else (LLVM 23, Premake and Ninja) is downloaded automatically into
+`.tools/` the first time you build, unless a suitable version is already
+installed.
 
 ### Build Steps
 
 1. **Clone the repository:**
 
    ```bash
-   git clone https://github.com/Ezz-lol/boiii-free.git
+   git clone --recursive https://github.com/Ezz-lol/boiii-free.git
    cd boiii-free
    ```
 
-2. **Generate project files:**
+   Download it with git, not as a ZIP. The ZIP does not include the
+   dependencies.
 
-   ```bash
-   generate.bat
-   ```
+2. **Run `build.bat`** (double-click it or run it from a terminal) and pick an
+   option:
 
-   This initializes all Git submodules and downloads the pinned Premake version
-   automatically.
+   | Option                          | What it does                                |
+   | ------------------------------- | ------------------------------------------- |
+   | Build Release                   | Builds `boiii.exe` with Ninja (recommended) |
+   | Build Debug                     | Same, with a debug build                    |
+   | Build Release (msbuild)         | Builds through the Visual Studio solution   |
+   | Build Debug (msbuild)           | Same, with a debug build                    |
+   | Generate Visual Studio solution | Creates `build/boiii.sln` to open in VS     |
+   | Update submodules only          | Re-downloads missing or broken dependencies |
+   | Clean build output              | Deletes the `build/` folder                 |
 
-   To generate the project and build `Release|x64` entirely from the command
-   line, run `build.bat` instead. The script pauses at the end so you can review
-   the build result.
+   Every build option fetches all submodules first, so a clone made without
+   `--recursive` works too.
 
-3. **Open in Visual Studio:**
-   - Open `build/boiii.sln`
-   - Set configuration to `Release` and platform to `x64`
-   - Build the solution (Ctrl+Shift+B)
+   From a terminal you can skip the menu: `build.bat release`, `debug`,
+   `msbuild`, `msbuild-debug`, `vs`, `deps` or `clean`.
 
-4. **Find your build:**
-   - Output will be in `build/bin/x64/Release/`
+3. **Find your build** in `build/bin/x64/Release/boiii.exe`.
+
+On Linux, `./build.sh` shows the same kind of menu and cross-compiles inside the
+Docker image (needs docker or nerdctl). On Windows, `build.sh` opens the same
+menu as `build.bat`.
 
 ---
 

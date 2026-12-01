@@ -688,16 +688,9 @@ defines({ "DEBUG", "_DEBUG", "_CRT_DEBUG" })
 resdefines({ "DEBUG", "_DEBUG", "_CRT_DEBUG" })
 filter({})
 filter({ "configurations:Debug", "toolset:msc*" })
-buildoptions(mergeArrays({
-  "/MDd",
-}, clParserFlags, clArchFlags))
-linkoptions({
-  "/DEBUG",
-  "/NODEFAULTLIB:libcmt.lib",
-  "/NODEFAULTLIB:libucrt.lib",
-  "-l libcmtd.lib",
-  "/MTd",
-})
+buildoptions(mergeArrays(clParserFlags, clArchFlags))
+filter({ "configurations:Debug", "toolset:msc*", "kind:not StaticLib" })
+linkoptions({ "/DEBUG" })
 filter({})
 filter({ "configurations:Debug", "toolset:not msc*" })
 buildoptions(mergeArrays(archFlags, toolsetConfigurationFlags, {

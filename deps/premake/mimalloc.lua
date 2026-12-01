@@ -20,7 +20,9 @@ function mimalloc.import()
   -- -Wl,--whole-archive, which guarantees the malloc/free overrides
   -- are not discarded by the linker.
   links({ "mimalloc-static" })
+  filter({ "kind:not StaticLib" })
   wholearchive({ "mimalloc-static" })
+  filter({})
 
   mimalloc.includes()
 end
