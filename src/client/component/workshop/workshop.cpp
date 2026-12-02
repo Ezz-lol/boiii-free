@@ -146,7 +146,9 @@ std::string resolve_mod_workshop_id(const std::string_view &mod_name) {
       if (!entry.is_directory(ec))
         continue;
 
-      std::filesystem::path ws_json = entry.path() / "zone" / "workshop.json";
+      std::filesystem::path ws_json = entry.path() / "workshop.json";
+      if (!std::filesystem::exists(ws_json, ec))
+        ws_json = entry.path() / "zone" / "workshop.json";
       if (!std::filesystem::exists(ws_json, ec))
         continue;
 

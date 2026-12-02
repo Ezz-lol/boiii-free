@@ -997,11 +997,11 @@ bool folder_has_zone_content(const std::filesystem::path &dir) {
 
 bool try_parse_workshop_json(const std::filesystem::path &dir,
                              mod_item_info &item) {
-  std::filesystem::path zone_json = dir / "zone" / "workshop.json";
-  if (!utils::io::file_exists(zone_json.string()))
-    return false;
+  std::filesystem::path json_path = dir / "workshop.json";
+  if (!utils::io::file_exists(json_path.string()))
+    json_path = dir / "zone" / "workshop.json";
   std::string data;
-  if (!utils::io::read_file(zone_json.string(), &data))
+  if (!utils::io::read_file(json_path.string(), &data))
     return false;
   rapidjson::Document doc;
   if (doc.Parse(data.c_str()).HasParseError() || !doc.IsObject())
