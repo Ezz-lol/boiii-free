@@ -1106,6 +1106,15 @@ void load_asset_file(std::string &data,
   }
 }
 
+bool is_never_an_asset(const std::filesystem::path &file) {
+  static const std::unordered_set<std::string> extensions = {
+      ".zip", ".7z",  ".rar",  ".gz",   ".tar", ".exe", ".dll",
+      ".pdb", ".log", ".dmp",  ".bak",  ".old", ".tmp", ".md",
+      ".gsc", ".csc", ".gscc", ".cscc", ".ini", ".url", ".lnk"};
+  return extensions.contains(
+      utils::string::to_lower(file.extension().generic_string()));
+}
+
 void load_assets_directory(
     const std::string &script_dir, const bool recurse,
     const std::optional<std::string_view> strip_base = std::nullopt) {
@@ -1113,39 +1122,39 @@ void load_assets_directory(
     std::vector<std::filesystem::path> scripts =
         utils::io::list_files(script_dir, recurse, false);
 
-    const auto load_dir_file_cb =
-        [strip_base](const std::filesystem::path &script) {
-          std::string data;
-          if (!std::filesystem::is_directory(script) &&
-              utils::io::read_file(script, &data)) {
+    const auto load_dir_file_cb = [strip_base](
+                                      const std::filesystem::path &script) {
+      std::string data;
+      if (!std::filesystem::is_directory(script) &&
+          !is_never_an_asset(script) && utils::io::read_file(script, &data)) {
 
-            std::string name = script.generic_string();
-            const std::string appdata_path =
-                (get_data_path() / "").generic_string();
-            const std::string host_path =
-                (utils::nt::library{}.get_folder() / "boiii/").generic_string();
+        std::string name = script.generic_string();
+        const std::string appdata_path =
+            (get_data_path() / "").generic_string();
+        const std::string host_path =
+            (utils::nt::library{}.get_folder() / "boiii/").generic_string();
 
-            size_t i = name.find(appdata_path);
-            if (i != std::string::npos) {
-              name.erase(0, i + appdata_path.length());
-            }
+        size_t i = name.find(appdata_path);
+        if (i != std::string::npos) {
+          name.erase(0, i + appdata_path.length());
+        }
 
-            i = name.find(host_path);
-            if (i != std::string::npos) {
-              name.erase(0, i + host_path.length());
-            }
-            if (strip_base.has_value()) {
-              std::vector<std::string_view> name_parts =
-                  utils::string::split(std::string_view(name), '/');
-              if (name_parts[0] == strip_base.value()) {
-                name_parts.erase(name_parts.begin());
-                name = utils::string::join(name_parts, "/");
-              }
-            }
-
-            load_asset_file(data, script, name);
+        i = name.find(host_path);
+        if (i != std::string::npos) {
+          name.erase(0, i + host_path.length());
+        }
+        if (strip_base.has_value()) {
+          std::vector<std::string_view> name_parts =
+              utils::string::split(std::string_view(name), '/');
+          if (name_parts[0] == strip_base.value()) {
+            name_parts.erase(name_parts.begin());
+            name = utils::string::join(name_parts, "/");
           }
-        };
+        }
+
+        load_asset_file(data, script, name);
+      }
+    };
 
     std::for_each(std::execution::par, scripts.begin(), scripts.end(),
                   load_dir_file_cb);
