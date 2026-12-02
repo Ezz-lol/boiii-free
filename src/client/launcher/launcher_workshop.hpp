@@ -6,6 +6,7 @@ class html_frame;
 
 namespace launcher::workshop {
 CComVariant utf8_variant(const std::string &utf8_str);
+std::string strip_color_codes(const std::string &text);
 void register_callbacks(html_frame *frame);
 void try_refresh_workshop_content();
 

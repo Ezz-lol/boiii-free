@@ -1008,7 +1008,7 @@ bool try_parse_workshop_json(const std::filesystem::path &dir,
     return false;
   if (!doc.HasMember("Title") || !doc.HasMember("FolderName"))
     return false;
-  item.name = doc["Title"].GetString();
+  item.name = workshop::strip_color_codes(doc["Title"].GetString());
   if (doc.HasMember("Type") && doc["Type"].IsString()) {
     item.type = utils::string::to_lower(doc["Type"].GetString()) == "map"
                     ? "map"
@@ -1376,19 +1376,6 @@ std::string timestamp_for_file() {
   char buffer[32]{};
   std::strftime(buffer, sizeof(buffer), "%Y%m%d-%H%M%S", &local);
   return buffer;
-}
-
-std::string strip_color_codes(const std::string &text) {
-  std::string result;
-  for (size_t i = 0; i < text.size(); ++i) {
-    if (text[i] == '^' && i + 1 < text.size() &&
-        std::isdigit(static_cast<unsigned char>(text[i + 1]))) {
-      ++i;
-      continue;
-    }
-    result += text[i];
-  }
-  return result;
 }
 
 // Zips boiii_players into the backups folder. Returns the backup's path, or
@@ -2995,7 +2982,7 @@ bool run() {
                 continue;
               mod_item_info info{};
               const std::string name = try_parse_workshop_json(entry, info)
-                                           ? strip_color_codes(info.name)
+                                           ? info.name
                                            : entry.path().filename().string();
               items.push_back(
                   {name, ::workshop::compute_folder_size_bytes(entry)});

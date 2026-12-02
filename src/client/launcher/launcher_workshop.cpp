@@ -23,6 +23,19 @@
 #include <utils/string.hpp>
 
 namespace launcher::workshop {
+std::string strip_color_codes(const std::string &text) {
+  std::string result;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '^' && i + 1 < text.size() &&
+        std::isdigit(static_cast<unsigned char>(text[i + 1]))) {
+      ++i;
+      continue;
+    }
+    result += text[i];
+  }
+  return result;
+}
+
 // Convert UTF-8 std::string to a CComVariant with proper wide-string encoding
 CComVariant utf8_variant(const std::string &utf8_str) {
   if (utf8_str.empty())
@@ -616,7 +629,7 @@ workshop_fetch_result build_workshop_items_json(
       w.Key("id");
       w.String(item.id.c_str());
       w.Key("title");
-      w.String(html_decode(item.title).c_str());
+      w.String(strip_color_codes(html_decode(item.title)).c_str());
       w.Key("description");
       w.String(description.c_str());
       w.Key("imageUrl");
@@ -806,8 +819,9 @@ void workshop_download_thread(const std::string &workshop_id,
   }
 
   const auto info = ::workshop::get_steam_workshop_info(workshop_id);
-  const std::string title =
-      info.title.empty() ? "Workshop #" + workshop_id : info.title;
+  const std::string title = info.title.empty()
+                                ? "Workshop #" + workshop_id
+                                : strip_color_codes(info.title);
   const auto started = std::chrono::steady_clock::now();
   {
     std::scoped_lock lock(workshop_status_mutex);
