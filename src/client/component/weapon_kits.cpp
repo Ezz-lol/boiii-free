@@ -228,7 +228,8 @@ void replace_values(StringTable *table, std::vector<StringTableCell> values,
   std::iota(patched.cell_index.begin(), patched.cell_index.end(), int16_t{0});
   std::ranges::stable_sort(
       patched.cell_index, [&](const int16_t left, const int16_t right) {
-        return patched.values[left].hash < patched.values[right].hash;
+        return static_cast<int32_t>(patched.values[left].hash) <
+               static_cast<int32_t>(patched.values[right].hash);
       });
 
   patched_table &stored = *patched_tables[table].emplace_back(
