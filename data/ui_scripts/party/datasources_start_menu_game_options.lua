@@ -228,3 +228,41 @@ else
   BoiiiStartMenuGameOptions = customStartMenuGameOptions
   DataSources.StartMenuGameOptions = BoiiiStartMenuGameOptions
 end
+
+local restartGameOverlay = CoD.OverlayUtility and CoD.OverlayUtility.Overlays.RestartGamePopup
+if restartGameOverlay and not restartGameOverlay.boiiiMapRestart then
+  restartGameOverlay.boiiiMapRestart = true
+  local originalRestartList = restartGameOverlay.listDatasource
+  restartGameOverlay.listDatasource = function(...)
+    local name = originalRestartList(...)
+    local source = DataSources[name]
+    if source and not source.boiiiMapRestart then
+      source.boiiiMapRestart = true
+      local originalPrepare = source.prepare
+      source.prepare = function(controller, list, filter)
+        originalPrepare(controller, list, filter)
+        for _, item in ipairs(list[list.customDataSourceHelper] or {}) do
+          local properties = item.properties
+          local originalAction = properties and properties.action
+          if originalAction then
+            properties.action = function(...)
+              local exec = Engine.Exec
+              Engine.Exec = function(execController, command, ...)
+                if command == "fast_restart" then
+                  command = "map_restart"
+                end
+                return exec(execController, command, ...)
+              end
+              local ok, err = pcall(originalAction, ...)
+              Engine.Exec = exec
+              if not ok then
+                error(err)
+              end
+            end
+          end
+        end
+      end
+    end
+    return name
+  end
+end

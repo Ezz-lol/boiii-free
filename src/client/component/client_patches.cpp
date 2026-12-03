@@ -420,7 +420,6 @@ void fix_mapswitch_crashes() {
       TaskManager2_ProcessDemonwareTask_Safe);
 }
 
-utils::hook::detour SV_FastRestart_f_hook;
 utils::hook::detour SV_MapRestart_f_hook;
 
 inline constexpr std::string_view TDM_GAMETYPE = "tdm";
@@ -429,8 +428,7 @@ inline constexpr std::string_view CAMPAIGN_GAMETYPE = "cp";
 inline constexpr std::string_view MULTIPLAYER_MAP_PREFIX = "mp_";
 inline constexpr std::string_view ZOMBIES_MAP_PREFIX = "zm_";
 inline constexpr std::string_view CAMPAIGN_MAP_PREFIX = "cp_";
-template <const game::RestartMethod_t RestartMethod>
-void SV_RestartCmd_RotateOrDefault() {
+void SV_MapRestart_f_RotateOrDefault() {
   if (game::get_sv_running() &&
       !game::com::Com_SessionMode_IsMode(game::eModes::COUNT) /* main menu */) {
     std::string_view curr_gametype = TDM_GAMETYPE;
@@ -457,7 +455,7 @@ void SV_RestartCmd_RotateOrDefault() {
     game::sv_maprotation->set(rotate_cmd);
     game::sv::SV_MapRotate_f();
   } else {
-    game::sv::SV_MapRestart(RestartMethod);
+    game::sv::SV_MapRestart(game::RestartMethod_t::FULL);
   }
 }
 
@@ -681,12 +679,8 @@ public:
                       game::cl::CL_CheckForResend_Impl);
     utils::hook::jump(game::sv::SV_GetUniqueClientMachineCount.get(),
                       game::sv::SV_GetUniqueClientMachineCount_Impl);
-    SV_MapRestart_f_hook.create(
-        game::sv::SV_MapRestart_f.get(),
-        SV_RestartCmd_RotateOrDefault<game::RestartMethod_t::FULL>);
-    SV_FastRestart_f_hook.create(
-        game::sv::SV_FastRestart_f.get(),
-        SV_RestartCmd_RotateOrDefault<game::RestartMethod_t::ROUND>);
+    SV_MapRestart_f_hook.create(game::sv::SV_MapRestart_f.get(),
+                                SV_MapRestart_f_RotateOrDefault);
     // Remove hard-coded FPS limiting - always defer to `com_maxfps` dvar value
     Com_FPSLimit_hook.create(
         game::com::Com_FPSLimit.get(),
