@@ -5085,6 +5085,9 @@
 
   function selectVersion(value, label) {
     _selectedVersion = value;
+    _versionLoaded = true;
+    window.launcherSelectedVersion = value;
+    if (window.onLauncherVersionChanged) window.onLauncherVersionChanged(value);
     if (verDropText) verDropText.textContent = label;
     if (versionOptions) {
       var opts = versionOptions.querySelectorAll(".version-selector-option");
@@ -5107,6 +5110,54 @@
     } catch (e) {}
   }
 
+  var _loadedIsBeta = null;
+  var _versionLoaded = false;
+
+  function readStoredVersion() {
+    try {
+      var stored =
+        getExternal() &&
+        getExternal().getSelectedVersion &&
+        getExternal().getSelectedVersion();
+      if (stored) return versionTagFromStored(String(stored));
+    } catch (e) {}
+    return null;
+  }
+
+  function loadedIsBeta() {
+    if (_loadedIsBeta === null) {
+      var stored = readStoredVersion();
+      if (stored) _loadedIsBeta = stored === "beta";
+    }
+    return _loadedIsBeta === true;
+  }
+  loadedIsBeta();
+
+  function pickVersion(value, label) {
+    selectVersion(value, label);
+    if ((value === "beta") === loadedIsBeta()) return;
+    try {
+      var ex = getExternal();
+      if (ex.launcherUiDiffers && String(ex.launcherUiDiffers()) === "0")
+        return;
+    } catch (e) {}
+    showConfirm(
+      "Restart launcher",
+      (value === "beta"
+        ? "The <strong>Beta</strong> has its own launcher and game files."
+        : "<strong>" +
+          escapeHtml(label) +
+          "</strong> uses the release launcher and game files.") +
+        " Restart the launcher now to load them?",
+      function () {
+        try {
+          getExternal().restartLauncher(value);
+        } catch (e) {}
+      },
+      "Restart"
+    );
+  }
+
   function addVersionOption(value, label, prepend) {
     if (!versionOptions) return;
     var div = document.createElement("div");
@@ -5114,7 +5165,7 @@
     div.setAttribute("data-value", value);
     div.textContent = label;
     div.onclick = function () {
-      selectVersion(value, label);
+      pickVersion(value, label);
     };
     if (prepend && versionOptions.firstChild) {
       versionOptions.insertBefore(div, versionOptions.firstChild);
@@ -5144,7 +5195,7 @@
     var defaultOpt = versionOptions.querySelector(".version-selector-option");
     if (defaultOpt) {
       defaultOpt.onclick = function () {
-        selectVersion("latest", getLatestLabel());
+        pickVersion("latest", getLatestLabel());
       };
     }
   }
@@ -5167,12 +5218,10 @@
   });
 
   try {
-    var sv =
-      getExternal() &&
-      getExternal().getSelectedVersion &&
-      getExternal().getSelectedVersion();
+    var sv = readStoredVersion();
     if (sv) {
-      _selectedVersion = versionTagFromStored(sv);
+      _selectedVersion = sv;
+      _versionLoaded = true;
 
       var initialLabel = getLatestLabel();
       if (_selectedVersion === "beta") initialLabel = "Beta (Experimental)";
@@ -5229,7 +5278,14 @@
               }
             }
           }
-          // After loading all versions, ensure UI reflects saved selection
+          if (!_versionLoaded) {
+            var storedNow = readStoredVersion();
+            if (storedNow) {
+              _selectedVersion = storedNow;
+              _versionLoaded = true;
+            }
+          }
+          if (!_versionLoaded) return;
           var label = getLatestLabel();
           if (_selectedVersion === "beta") label = "Beta (Experimental)";
           else if (_selectedVersion !== "latest") label = _selectedVersion;
@@ -5263,9 +5319,12 @@
   var creditsPopup = document.getElementById("creditsPopup");
   var versionDisplay = document.getElementById("versionDisplay");
   if (versionDisplay && creditsPopup) {
-    versionDisplay.onclick = function () {
-      creditsPopup.classList.add("active");
-    };
+    var creditsBtn = document.getElementById("creditsBtn");
+    if (creditsBtn) {
+      creditsBtn.onclick = function () {
+        creditsPopup.classList.add("active");
+      };
+    }
     var creditsClose = creditsPopup.querySelector(".popup-close");
     if (creditsClose) {
       creditsClose.onclick = function () {

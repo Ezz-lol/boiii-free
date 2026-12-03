@@ -125,6 +125,105 @@
     newsBody.scrollTop = 0;
   }
 
+  var betaChanges = null;
+  var betaLoading = false;
+  var betaWanted = false;
+
+  function renderBeta() {
+    betaWanted = true;
+    releaseUrl = "https://github.com/Ezz-lol/boiii-free/commits/beta";
+    var base = newsReleases[0] ? newsReleases[0].tag_name : "";
+    if (newsMeta) {
+      newsMeta.innerHTML =
+        "<strong>Beta</strong>" +
+        (base ? "Changes since " + escapeHtml(base) : "") +
+        '<span class="news-tag pre">Beta</span>';
+    }
+    if (betaChanges) {
+      if (!betaChanges.length) {
+        newsBody.innerHTML =
+          '<div class="news-empty">Beta has no changes over the latest release right now.</div>';
+      } else {
+        var html =
+          "<h4>" +
+          betaChanges.length +
+          " change" +
+          (betaChanges.length === 1 ? "" : "s") +
+          " in beta</h4><ul>";
+        for (var i = 0; i < betaChanges.length; i++) {
+          html +=
+            "<li>" +
+            inline(betaChanges[i].title) +
+            ' <span class="news-commit-date">' +
+            escapeHtml(formatDate(betaChanges[i].date)) +
+            "</span></li>";
+        }
+        newsBody.innerHTML = html + "</ul>";
+      }
+      newsBody.scrollTop = 0;
+      return;
+    }
+    newsBody.innerHTML =
+      '<div class="news-empty">Loading beta changes...</div>';
+    if (betaLoading || !base) {
+      if (!base)
+        newsBody.innerHTML =
+          '<div class="news-empty">Beta changes are unavailable right now.</div>';
+      return;
+    }
+    betaLoading = true;
+    var xhr = new XMLHttpRequest();
+    xhr.open(
+      "GET",
+      "https://api.github.com/repos/Ezz-lol/boiii-free/compare/" +
+        encodeURIComponent(base) +
+        "...beta",
+      true
+    );
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      betaLoading = false;
+      var list = [];
+      var ok = false;
+      if (xhr.status === 200) {
+        try {
+          var data = JSON.parse(xhr.responseText);
+          var commits = data.commits || [];
+          ok = true;
+          for (var i = commits.length - 1; i >= 0; i--) {
+            var c = commits[i] || {};
+            if (c.parents && c.parents.length > 1) continue;
+            var info = c.commit || {};
+            var title = String(info.message || "").split(
+              String.fromCharCode(10)
+            )[0];
+            if (!title || /^Merge /.test(title)) continue;
+            list.push({
+              title: title,
+              date: (info.author && info.author.date) || "",
+            });
+          }
+        } catch (e) {}
+      }
+      if (ok) betaChanges = list;
+      if (!betaWanted) return;
+      if (ok) renderBeta();
+      else
+        newsBody.innerHTML =
+          '<div class="news-empty">Beta changes are unavailable right now.</div>';
+    };
+    xhr.send();
+  }
+
+  function selectNews(value) {
+    if (value === "beta") {
+      renderBeta();
+    } else {
+      betaWanted = false;
+      renderRelease(parseInt(value, 10) || 0);
+    }
+  }
+
   function showNews(releases) {
     if (!newsBody) return;
     if (!releases || !releases.length) {
@@ -138,7 +237,7 @@
       if (releases[i] && !releases[i].draft) newsReleases.push(releases[i]);
     }
     if (newsSelect) {
-      var options = "";
+      var options = '<option value="beta">Beta</option>';
       for (var j = 0; j < newsReleases.length; j++) {
         options +=
           '<option value="' +
@@ -148,13 +247,30 @@
           "</option>";
       }
       newsSelect.innerHTML = options;
-      newsSelect.style.display = newsReleases.length > 1 ? "" : "none";
+      newsSelect.style.display = "";
       newsSelect.onchange = function () {
-        renderRelease(parseInt(newsSelect.value, 10) || 0);
+        selectNews(newsSelect.value);
       };
     }
-    renderRelease(0);
+    if (window.launcherSelectedVersion === "beta") {
+      if (newsSelect) newsSelect.value = "beta";
+      renderBeta();
+    } else {
+      if (newsSelect) newsSelect.value = "0";
+      renderRelease(0);
+    }
   }
+
+  window.onLauncherVersionChanged = function (value) {
+    if (!newsReleases.length || !newsSelect) return;
+    if (value === "beta") {
+      newsSelect.value = "beta";
+      renderBeta();
+    } else if (newsSelect.value === "beta") {
+      newsSelect.value = "0";
+      selectNews("0");
+    }
+  };
 
   if (newsMoreBtn) {
     newsMoreBtn.onclick = function () {

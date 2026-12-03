@@ -28,7 +28,7 @@
 
   var list = document.getElementById("contribList");
   var githubBtn = document.getElementById("contribGithubBtn");
-  var versionDisplay = document.getElementById("versionDisplay");
+  var creditsBtn = document.getElementById("creditsBtn");
   if (!list) return;
 
   var loaded = false;
@@ -200,7 +200,7 @@
       openUrl("https://github.com/" + REPO + "/graphs/contributors");
     };
   }
-  if (versionDisplay && versionDisplay.addEventListener) {
-    versionDisplay.addEventListener("click", load);
+  if (creditsBtn && creditsBtn.addEventListener) {
+    creditsBtn.addEventListener("click", load);
   }
 })();

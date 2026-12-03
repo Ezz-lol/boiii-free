@@ -360,8 +360,45 @@ body.reduced-motion #emberCanvas {
 
 .nav-footer {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   padding: 14px 0 16px;
+}
+
+.nav-credits {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fdba74;
+  background: linear-gradient(145deg, rgba(249, 115, 22, 0.16), rgba(249, 115, 22, 0.06));
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.nav-credits svg {
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.nav-credits:hover {
+  color: #fff;
+  border-color: rgba(251, 146, 60, 0.85);
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.35);
+}
+
+.news-commit-date {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
 }
 
 .nav-version {
@@ -375,10 +412,6 @@ body.reduced-motion #emberCanvas {
   transition: color 0.15s ease, border-color 0.15s ease;
 }
 
-.nav-version:hover {
-  color: var(--text-2);
-  border-color: var(--line);
-}
 
 .content-area {
   position: relative;

@@ -1677,6 +1677,64 @@ bool is_game_process_running() {
   return false;
 }
 
+bool launcher_ui_differs() {
+  const auto root = game::get_appdata_path();
+  const auto collect = [](const std::filesystem::path &dir) {
+    std::map<std::string, std::string> files;
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(dir, ec), end;
+         !ec && it != end; it.increment(ec)) {
+      if (!it->is_regular_file(ec)) {
+        continue;
+      }
+      std::string content;
+      utils::io::read_file(it->path(), &content);
+      files[std::filesystem::relative(it->path(), dir, ec).generic_string()] =
+          std::move(content);
+    }
+    return files;
+  };
+  const auto release = collect(root / "data" / "launcher");
+  const auto beta = collect(root / "beta_data" / "launcher");
+  return release.empty() || beta.empty() || release != beta;
+}
+
+bool restart_launcher_process() {
+  const utils::nt::library self =
+      utils::nt::library::get_by_address(restart_launcher_process);
+  const std::string exe_path = self.get_path().generic_string();
+
+  std::string command_line = "\"" + exe_path + "\"";
+  int num_args = 0;
+  LPWSTR *const argv = CommandLineToArgvW(GetCommandLineW(), &num_args);
+  if (argv) {
+    for (int i = 1; i < num_args; ++i) {
+      const std::string arg = utils::string::convert(std::wstring(argv[i]));
+      const std::string lower = utils::string::to_lower(arg);
+      if (lower == "norelaunch" || lower == "update" || lower == "-launch") {
+        continue;
+      }
+      command_line += " \"" + arg + "\"";
+    }
+    LocalFree(argv);
+  }
+
+  char current_dir[MAX_PATH];
+  GetCurrentDirectoryA(sizeof(current_dir), current_dir);
+
+  STARTUPINFOA startup_info{};
+  PROCESS_INFORMATION process_info{};
+  startup_info.cb = sizeof(startup_info);
+  if (!CreateProcessA(exe_path.data(), command_line.data(), nullptr, nullptr,
+                      false, 0, nullptr, current_dir, &startup_info,
+                      &process_info)) {
+    return false;
+  }
+  CloseHandle(process_info.hThread);
+  CloseHandle(process_info.hProcess);
+  return true;
+}
+
 bool run() {
   // Use shared pointers for results to avoid capture-by-reference crashes on
   // exit
@@ -3339,6 +3397,27 @@ bool run() {
 
           window.get_window()->close();
           return {};
+        });
+
+    window.get_html_frame()->register_callback(
+        "launcherUiDiffers",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          return CComVariant(launcher_ui_differs() ? "1" : "0");
+        });
+
+    window.get_html_frame()->register_callback(
+        "restartLauncher",
+        [&](const std::vector<html_argument> &params) -> CComVariant {
+          if (!params.empty() && params[0].is_string()) {
+            utils::properties::store("selectedVersion", params[0].get_string());
+          }
+          AllowSetForegroundWindow(ASFW_ANY);
+          if (!restart_launcher_process()) {
+            return CComVariant("error");
+          }
+          *run_game = false;
+          window.get_window()->close();
+          return CComVariant("ok");
         });
 
     register_async_callbacks(window.get_html_frame());

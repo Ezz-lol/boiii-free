@@ -1,6 +1,7 @@
 # Ezz BOIII ☄️: Call of Duty® Black Ops III Client
 
 [![discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2Fezz%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=members&logo=discord&logoColor=white&color=5865F2)](https://dc.ezz.lol)
+[![website](https://img.shields.io/badge/Website-ezz.lol-f97316)](https://ezz.lol)
 [![forum](https://img.shields.io/badge/Forum-forum.ezz.lol-8b5cf6)](https://forum.ezz.lol)
 [![github](https://img.shields.io/badge/GitHub-Repository-blue)](https://github.com/Ezz-lol/boiii-free)
 
