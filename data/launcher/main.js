@@ -2255,6 +2255,11 @@
     setChipCount("libraryMapCount", maps);
     setChipCount("libraryModCount", items.length - maps);
     setChipCount("libraryUpdateCount", updates);
+    var updateAllBtn = document.getElementById("libraryUpdateAllBtn");
+    if (updateAllBtn) {
+      updateAllBtn.style.display = updates > 0 ? "" : "none";
+      updateAllBtn.textContent = "Update all (" + updates + ")";
+    }
     if (libraryUpdateBadge) {
       libraryUpdateBadge.textContent = updates > 99 ? "99+" : String(updates);
       libraryUpdateBadge.className =
@@ -2672,17 +2677,19 @@
     var actions = document.createElement("div");
     actions.className = "mod-card-actions";
     if (item.id && String(item.id).length > 0) {
-      var updateBtn = document.createElement("button");
-      updateBtn.type = "button";
-      updateBtn.className = "btn" + (item.needsUpdate ? " is-update" : "");
-      updateBtn.textContent = item.needsUpdate ? "Update now" : "Update";
-      (function (itemId, itemName) {
-        updateBtn.onclick = function (e) {
-          e.stopPropagation();
-          startWorkshopDownload(itemId, itemName, true);
-        };
-      })(item.id, displayName);
-      actions.appendChild(updateBtn);
+      if (item.needsUpdate) {
+        var updateBtn = document.createElement("button");
+        updateBtn.type = "button";
+        updateBtn.className = "btn is-update";
+        updateBtn.textContent = "Update now";
+        (function (itemId, itemName) {
+          updateBtn.onclick = function (e) {
+            e.stopPropagation();
+            startWorkshopDownload(itemId, itemName, true);
+          };
+        })(item.id, displayName);
+        actions.appendChild(updateBtn);
+      }
 
       var viewBtn = document.createElement("button");
       viewBtn.type = "button";
@@ -2865,6 +2872,83 @@
     });
   };
 
+  function libraryItemsNeedingUpdate(items) {
+    var out = [];
+    for (var i = 0; i < (items || []).length; i++) {
+      if (items[i].needsUpdate && items[i].id && String(items[i].id).length > 0)
+        out.push(items[i]);
+    }
+    return out;
+  }
+
+  var libraryUpdatesRunning = false;
+
+  function setLibraryUpdateButtons(disabled) {
+    var check = document.getElementById("checkUpdatesBtn");
+    var all = document.getElementById("libraryUpdateAllBtn");
+    if (check) check.disabled = disabled;
+    if (all) all.disabled = disabled;
+  }
+
+  function runLibraryUpdates(toUpdate) {
+    var ex2 = getExternal();
+    if (!ex2 || libraryUpdatesRunning) return;
+    libraryUpdatesRunning = true;
+    setLibraryUpdateButtons(true);
+    workshopDownloadBtn.disabled = true;
+    window._workshopCanceled = false;
+    var idx = 0;
+    function updateNext() {
+      if (idx >= toUpdate.length || window._workshopCanceled) {
+        libraryUpdatesRunning = false;
+        workshopDownloadBtn.disabled = false;
+        setLibraryUpdateButtons(false);
+        setTimeout(refreshModsGrid, 500);
+        return;
+      }
+      var it = toUpdate[idx];
+      try {
+        if (ex2.workshopUpdate) ex2.workshopUpdate(String(it.id));
+        else ex2.workshopDownload(String(it.id));
+      } catch (e) {}
+      var upi = setInterval(function () {
+        if (window._workshopCanceled) {
+          clearInterval(upi);
+          updateNext();
+          return;
+        }
+        pollWorkshopStatus();
+        var ex3 = getExternal();
+        if (ex3 && ex3.workshopGetStatus) {
+          var sj = ex3.workshopGetStatus();
+          if (sj) {
+            var st = typeof sj === "string" ? JSON.parse(sj) : sj;
+            if (
+              st.message &&
+              (st.message.indexOf("Done") !== -1 ||
+                st.message.indexOf("Error") !== -1 ||
+                st.message.indexOf("Already installed") !== -1)
+            ) {
+              clearInterval(upi);
+              idx++;
+              setTimeout(updateNext, 300);
+            }
+          }
+        }
+      }, 500);
+    }
+    updateNext();
+  }
+
+  document.getElementById("libraryUpdateAllBtn").onclick = function () {
+    var toUpdate = libraryItemsNeedingUpdate(modsItemsCache);
+    if (toUpdate.length === 0) {
+      showToast("All items are up to date");
+      return;
+    }
+    runLibraryUpdates(toUpdate);
+  };
+
   document.getElementById("checkUpdatesBtn").onclick = function () {
     var wsStatus = document.getElementById("workshopStatus");
     try {
@@ -2899,62 +2983,13 @@
             modsItemsCache = items2;
             modsPage = 1;
             renderModsPage();
-            var toUpdate = [];
-            for (var ui = 0; ui < items2.length; ui++) {
-              if (
-                items2[ui].needsUpdate &&
-                items2[ui].id &&
-                String(items2[ui].id).length > 0
-              )
-                toUpdate.push(items2[ui]);
-            }
+            var toUpdate = libraryItemsNeedingUpdate(items2);
             if (toUpdate.length === 0) {
               document.getElementById("checkUpdatesBtn").disabled = false;
               showToast("All items are up to date");
               return;
             }
-            workshopDownloadBtn.disabled = true;
-            window._workshopCanceled = false;
-            var idx = 0;
-            function updateNext() {
-              if (idx >= toUpdate.length || window._workshopCanceled) {
-                workshopDownloadBtn.disabled = false;
-                document.getElementById("checkUpdatesBtn").disabled = false;
-                setTimeout(refreshModsGrid, 500);
-                return;
-              }
-              var it = toUpdate[idx];
-              try {
-                if (ex2.workshopUpdate) ex2.workshopUpdate(String(it.id));
-                else ex2.workshopDownload(String(it.id));
-              } catch (e) {}
-              var upi = setInterval(function () {
-                if (window._workshopCanceled) {
-                  clearInterval(upi);
-                  updateNext();
-                  return;
-                }
-                pollWorkshopStatus();
-                var ex3 = getExternal();
-                if (ex3 && ex3.workshopGetStatus) {
-                  var sj = ex3.workshopGetStatus();
-                  if (sj) {
-                    var st = typeof sj === "string" ? JSON.parse(sj) : sj;
-                    if (
-                      st.message &&
-                      (st.message.indexOf("Done") !== -1 ||
-                        st.message.indexOf("Error") !== -1 ||
-                        st.message.indexOf("Already installed") !== -1)
-                    ) {
-                      clearInterval(upi);
-                      idx++;
-                      setTimeout(updateNext, 300);
-                    }
-                  }
-                }
-              }, 500);
-            }
-            updateNext();
+            runLibraryUpdates(toUpdate);
           }
         } catch (e) {
           document.getElementById("checkUpdatesBtn").disabled = false;

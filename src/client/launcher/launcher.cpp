@@ -1171,9 +1171,15 @@ std::string workshop_list_json() {
   rapidjson::Writer<rapidjson::StringBuffer> w(buf);
   w.StartArray();
   for (const mod_item_info &it : items) {
+    const auto meta = it.id.empty() ? meta_map.end() : meta_map.find(it.id);
+    std::string name = it.name;
+    if (meta != meta_map.end() && !meta->second.title.empty() &&
+        (name.empty() || name == it.folder || name == it.id)) {
+      name = meta->second.title;
+    }
     w.StartObject();
     w.Key("name");
-    w.String(it.name.c_str());
+    w.String(name.c_str());
     w.Key("folder");
     w.String(it.folder.c_str());
     w.Key("type");

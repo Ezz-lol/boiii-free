@@ -18,6 +18,7 @@ struct workshop_item_meta {
   int32_t star_rating = 0;
   int64_t subs = 0;
   int64_t favorites = 0;
+  std::string title;
 };
 
 std::map<std::string, workshop_item_meta>

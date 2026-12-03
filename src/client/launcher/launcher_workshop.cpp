@@ -913,7 +913,8 @@ batch_get_workshop_meta(const std::vector<std::string> &ids) {
                        item.preview_url,
                        0,
                        item.subs,
-                       item.favorites};
+                       item.favorites,
+                       item.title};
   }
   std::vector<std::string> missing;
   for (const std::string &id : ids) {
@@ -925,6 +926,9 @@ batch_get_workshop_meta(const std::vector<std::string> &ids) {
   }
   for (auto &[id, steam] : ::workshop::steam_item_details(missing)) {
     result[id].time_updated = steam.time_updated;
+    if (result[id].title.empty()) {
+      result[id].title = steam.title;
+    }
   }
   return result;
 }
