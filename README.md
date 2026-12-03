@@ -1,6 +1,10 @@
 # Ezz BOIII ☄️: Call of Duty® Black Ops III Client
 
+[![discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2Fezz%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=members&logo=discord&logoColor=white&color=5865F2)](https://dc.ezz.lol)
+[![forum](https://img.shields.io/badge/Forum-forum.ezz.lol-8b5cf6)](https://forum.ezz.lol)
 [![github](https://img.shields.io/badge/GitHub-Repository-blue)](https://github.com/Ezz-lol/boiii-free)
+
+![Ezz BOIII](docs/images/banner.jpg)
 
 ---
 
@@ -15,8 +19,10 @@
 - [About BOIII](#about-boiii)
 - [Client Download](#client-download)
 - [Prerequisites](#prerequisites)
+- [Getting the Game](#getting-the-game)
 - [Install Instructions](#install-instructions)
 - [Loading Mods & Custom Maps](#loading-mods--custom-maps)
+  - [Mod Stacker](#mod-stacker)
 - [Workshop Downloader](#workshop-downloader)
 - [Command Line Arguments](#command-line-arguments)
 - [Playing with Friends](#playing-with-friends)
@@ -45,6 +51,10 @@ that enhances the multiplayer and zombies experience.
 - 🔧 Dedicated server hosting
 - 🎨 Steam Workshop integration
 
+![The Ezz BOIII launcher](docs/images/launcher-home.jpg)
+
+![In-game Zombies lobby](docs/images/ingame-zombies-lobby.jpg)
+
 ---
 
 ## Client Download
@@ -55,7 +65,6 @@ that enhances the multiplayer and zombies experience.
 **Available Downloads:**
 
 - `boiii.exe` - Main BOIII client executable
-- `BOIII-Full.zip` - Complete package with all files
 - Source code available on GitHub
 
 **Quick Links:**
@@ -69,9 +78,21 @@ that enhances the multiplayer and zombies experience.
 ## Prerequisites
 
 - **Operating System:** Windows 10/11 (64-bit)
-- **Game Files:** Call of Duty: Black Ops III installation
+- **Game:** Call of Duty: Black Ops III installed through Steam
 - **Storage:** ~60GB free space (for full game + DLC)
 - **Required:** Steam
+
+---
+
+## Getting the Game
+
+Ezz BOIII runs on top of your Steam copy of Black Ops III. You can get it from
+the
+[Steam Store](https://store.steampowered.com/app/311210/Call_of_Duty_Black_Ops_III/).
+Once it's installed, follow the [Install Instructions](#install-instructions).
+
+If you run into trouble, join our [Discord](https://dc.ezz.lol) and ask for
+help!
 
 ---
 
@@ -90,18 +111,6 @@ that enhances the multiplayer and zombies experience.
 
 ---
 
-## Where Can I Get the Game?
-
-### Option 1: Steam
-
-Purchase and download from
-[Steam Store](https://store.steampowered.com/app/311210/Call_of_Duty_Black_Ops_III/)
-💰 \
-If you struggle with this step, join our [Discord](https://dc.ezz.lol) and ask
-for help!
-
----
-
 ## Loading Mods & Custom Maps
 
 > [!TIP]
@@ -117,7 +126,7 @@ for help!
 1. **Download Mods/Maps**
 
    - Use the built-in BOIII Workshop Downloader
-   - Or copy from your Steam workshop folder (if you own the game)
+   - Or copy from your Steam Workshop folder
    - Or use external workshop downloaders
 
 2. **Create Folders** (if they don't exist):
@@ -158,12 +167,31 @@ for help!
 
 ---
 
+### Mod Stacker
+
+BOIII can load several mods at once. Open **Mods** from the main menu, add the
+mods you want and set their load order. When two mods change the same thing, the
+one higher in the list wins. Press **Load All** to apply.
+
+![In-game mod stacker](docs/images/ingame-mod-stacker.jpg)
+
+---
+
 ## Workshop Downloader
 
 **BOIII has a built-in Steam Workshop Downloader!** 🎉
 
-You can download Steam Workshop content directly through the BOIII client
-without needing Steam ownership.
+You can download Steam Workshop content directly through the BOIII client,
+without subscribing to each item on Steam.
+
+| Browse and download                                 | Manage your library                               |
+| --------------------------------------------------- | ------------------------------------------------- |
+| ![Workshop page](docs/images/launcher-workshop.jpg) | ![Library page](docs/images/launcher-library.jpg) |
+
+The same Workshop browser is also available in-game from the main menu, with
+search, filters and a download queue:
+
+![In-game Workshop](docs/images/ingame-workshop.jpg)
 
 **How to use:**
 
@@ -192,7 +220,7 @@ Launch BOIII with these arguments for extra features:
 | `-unsafe-lua`         | Allow mods to use unsafe Lua functions (required for some mods like All-Around Enhancement).                                                                                                                                                 |
 | `-unsafe-gsc-network` | Allow GSC scripts to use HTTP and MySQL on your game. Always allowed on dedicated servers.                                                                                                                                                   |
 | `-dedicated`          | Launch as a dedicated server.                                                                                                                                                                                                                |
-| `-nosteam`            | Bypass Steam entirely.                                                                                                                                                                                                                       |
+| `-nosteam`            | Start without connecting to the Steam client.                                                                                                                                                                                                |
 | `-nointro`            | Skip intro videos.                                                                                                                                                                                                                           |
 | `-windowed`           | Launch in windowed mode.                                                                                                                                                                                                                     |
 | `-borderless`         | Launch in borderless fullscreen mode.                                                                                                                                                                                                        |
@@ -246,6 +274,8 @@ boiii.exe -nointro -console -unsafe-lua
 
 You don't need a VPN or port forwarding to play with friends. Use the built-in
 friends system instead:
+
+![Friends page](docs/images/launcher-friends.jpg)
 
 1. **Add each other in the launcher.** Both players have to add each other as
    friends. A friend only shows up once it's mutual.
@@ -426,6 +456,8 @@ installed.
 
 ### Build Steps
 
+![build.bat menu](docs/images/builder.png)
+
 1. **Clone the repository:**
 
    ```bash
@@ -497,9 +529,8 @@ It is not intended to be used to harm others or violate any terms of service.
 **Project maintainers are not responsible or liable for misuse of the software.
 Use responsibly.**
 
-This is a non-profit, community-driven project. We do not condone piracy. If you
-enjoy the game, please consider supporting the developers by purchasing it
-legally.
+This is a non-profit, community-driven project, made to be used with your own
+copy of the game.
 
 ---
 

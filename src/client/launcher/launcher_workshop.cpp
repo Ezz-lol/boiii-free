@@ -75,6 +75,7 @@ std::string workshop_status_message = WORKSHOP_STATUS_IDLE;
 double workshop_progress_percent = 0.0;
 std::string workshop_progress_details = "";
 std::string workshop_download_folder = "";
+std::string workshop_active_id;
 
 std::atomic<bool> workshop_cancel_requested{false};
 std::atomic<bool> workshop_paused{false};
@@ -289,9 +290,19 @@ std::string extract_workshop_id(const std::string &input) {
   return {};
 }
 
+std::atomic<uint32_t> workshop_status_session{0};
+thread_local uint32_t workshop_thread_session = 0;
+
+bool is_stale_workshop_thread() {
+  return workshop_thread_session &&
+         workshop_thread_session != workshop_status_session.load();
+}
+
 void set_workshop_status(const std::string &msg, double progress = -1.0,
                          const std::string &details = "") {
   std::scoped_lock lock(workshop_status_mutex);
+  if (is_stale_workshop_thread())
+    return;
   workshop_status_message = msg;
   if (progress >= 0.0)
     workshop_progress_percent = progress;
@@ -300,6 +311,8 @@ void set_workshop_status(const std::string &msg, double progress = -1.0,
 
 void reset_workshop_status() {
   std::scoped_lock lock(workshop_status_mutex);
+  if (is_stale_workshop_thread())
+    return;
   workshop_status_message = WORKSHOP_STATUS_IDLE;
   workshop_progress_percent = 0.0;
   workshop_progress_details.clear();
@@ -803,8 +816,17 @@ void workshop_download_thread(const std::string &workshop_id,
   }
 
   ::workshop::launcher_downloading = true;
-  const auto reset_downloading =
-      gsl_lite::finally([]() { ::workshop::launcher_downloading = false; });
+  {
+    std::scoped_lock lock(workshop_status_mutex);
+    workshop_active_id = workshop_id;
+  }
+  const auto reset_downloading = gsl_lite::finally([]() {
+    {
+      std::scoped_lock lock(workshop_status_mutex);
+      workshop_active_id.clear();
+    }
+    ::workshop::launcher_downloading = false;
+  });
   reset_workshop_status();
   workshop_paused = false;
   set_workshop_status("Initializing...", -1.0, "Workshop ID: " + workshop_id);
@@ -819,9 +841,8 @@ void workshop_download_thread(const std::string &workshop_id,
   }
 
   const auto info = ::workshop::get_steam_workshop_info(workshop_id);
-  const std::string title = info.title.empty()
-                                ? "Workshop #" + workshop_id
-                                : strip_color_codes(info.title);
+  const std::string title = info.title.empty() ? "Workshop #" + workshop_id
+                                               : strip_color_codes(info.title);
   const auto started = std::chrono::steady_clock::now();
   {
     std::scoped_lock lock(workshop_status_mutex);
@@ -908,6 +929,13 @@ batch_get_workshop_meta(const std::vector<std::string> &ids) {
   return result;
 }
 
+bool is_workshop_status_terminal() {
+  std::scoped_lock lock(workshop_status_mutex);
+  const std::string &m = workshop_status_message;
+  return m.empty() || m.starts_with("Done") || m.starts_with("Canceled") ||
+         m.starts_with("Error") || m.starts_with("Already installed");
+}
+
 CComVariant start_download(const std::vector<html_argument> &params,
                            const bool update) {
   if (params.empty() || !params[0].is_string())
@@ -919,12 +947,20 @@ CComVariant start_download(const std::vector<html_argument> &params,
     return CComVariant("Error: An in-game download is already in progress. "
                        "Wait for it to finish.");
   if (::workshop::launcher_downloading.load() &&
-      !workshop_cancel_requested.load())
-    return CComVariant("Error: A launcher download is already in progress.");
-  std::thread([id, update] {
+      !workshop_cancel_requested.load() && !is_workshop_status_terminal())
+    return CComVariant("Error: busy");
+  const uint32_t session = ++workshop_status_session;
+  reset_workshop_status();
+  set_workshop_status("Starting...", -1.0, "Workshop ID: " + id);
+  std::thread([id, update, session] {
+    workshop_thread_session = session;
     while (::workshop::launcher_downloading.load()) {
+      if (is_stale_workshop_thread())
+        return;
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
+    if (is_stale_workshop_thread())
+      return;
     workshop_cancel_requested = false;
     reset_workshop_status();
     workshop_download_thread(id, update);
@@ -976,6 +1012,10 @@ void register_callbacks(html_frame *frame) {
         w.String(workshop_download_folder.c_str());
         w.Key("paused");
         w.Bool(workshop_paused.load());
+        w.Key("active");
+        w.Bool(::workshop::launcher_downloading.load());
+        w.Key("id");
+        w.String(workshop_active_id.c_str());
         w.EndObject();
         return utf8_variant(std::string(buf.GetString(), buf.GetSize()));
       });
@@ -1001,6 +1041,64 @@ void register_callbacks(html_frame *frame) {
       "workshopUpdate",
       [](const std::vector<html_argument> &params) -> CComVariant {
         return start_download(params, true);
+      });
+
+  frame->register_callback(
+      "workshopListUnfinished",
+      [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+        std::string active;
+        {
+          std::scoped_lock lock(workshop_status_mutex);
+          active = workshop_active_id;
+        }
+        const bool ingame = ::workshop::downloading_workshop_item.load();
+        rapidjson::StringBuffer buf;
+        rapidjson::Writer<rapidjson::StringBuffer> w(buf);
+        w.StartArray();
+        std::error_code ec;
+        const auto root = game::get_game_path() / "workshop_downloads";
+        for (std::filesystem::directory_iterator it(root, ec), end;
+             !ec && it != end; it.increment(ec)) {
+          if (!it->is_directory(ec))
+            continue;
+          const std::string id = it->path().filename().string();
+          if (!utils::string::is_numeric(id) || id == active)
+            continue;
+          w.StartObject();
+          w.Key("id");
+          w.String(id.c_str());
+          w.Key("size");
+          w.Uint64(::workshop::compute_folder_size_bytes(it->path()));
+          w.Key("title");
+          w.String(
+              strip_color_codes(::workshop::get_steam_workshop_info(id).title)
+                  .c_str());
+          w.Key("busy");
+          w.Bool(ingame);
+          w.EndObject();
+        }
+        w.EndArray();
+        return utf8_variant(std::string(buf.GetString(), buf.GetSize()));
+      });
+
+  frame->register_callback(
+      "workshopDiscardUnfinished",
+      [](const std::vector<html_argument> &params) -> CComVariant {
+        if (params.empty() || !params[0].is_string())
+          return CComVariant("error");
+        const std::string id = params[0].get_string();
+        if (!utils::string::is_numeric(id) ||
+            ::workshop::downloading_workshop_item.load())
+          return CComVariant("error");
+        {
+          std::scoped_lock lock(workshop_status_mutex);
+          if (id == workshop_active_id)
+            return CComVariant("error");
+        }
+        std::error_code ec;
+        std::filesystem::remove_all(
+            game::get_game_path() / "workshop_downloads" / id, ec);
+        return CComVariant(ec ? "error" : "ok");
       });
 
   frame->register_callback(

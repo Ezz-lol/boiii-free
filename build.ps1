@@ -26,7 +26,7 @@ $script:VsWhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\In
 
 function Write-Step([string] $Text) {
     Write-Host ""
-    Write-Host " > " -ForegroundColor Cyan -NoNewline
+    Write-Host " > " -ForegroundColor Yellow -NoNewline
     Write-Host $Text -ForegroundColor White
 }
 
@@ -57,11 +57,24 @@ function Stop-Build([string] $Text, [string[]] $Help = @()) {
 function Show-Banner {
     Clear-Host
     Write-Host ""
-    Write-Host "   ____   ___  ___ ___ ___ " -ForegroundColor DarkCyan
-    Write-Host "  | __ ) / _ \|_ _|_ _|_ _|" -ForegroundColor DarkCyan
-    Write-Host "  |  _ \| | | || | | | | | " -ForegroundColor Cyan
-    Write-Host "  | |_) | |_| || | | | | | " -ForegroundColor Cyan
-    Write-Host "  |____/ \___/|___|___|___|" -ForegroundColor White
+    $logo = @(
+        "   ____   ___  ___ ___ ___ ",
+        "  | __ ) / _ \|_ _|_ _|_ _|",
+        "  |  _ \| | | || | | | | | ",
+        "  | |_) | |_| || | | | | | ",
+        "  |____/ \___/|___|___|___|"
+    )
+    $rgb = @(@(234, 88, 12), @(249, 115, 22), @(251, 146, 60), @(251, 176, 36), @(253, 224, 71))
+    $fallback = @("DarkYellow", "DarkYellow", "Yellow", "Yellow", "Yellow")
+    $vt = $Host.UI.SupportsVirtualTerminal -or $env:WT_SESSION
+    for ($i = 0; $i -lt $logo.Count; $i++) {
+        if ($vt) {
+            $e = [char]27
+            Write-Host ("$e[1;38;2;{0};{1};{2}m{3}$e[0m" -f $rgb[$i][0], $rgb[$i][1], $rgb[$i][2], $logo[$i])
+        } else {
+            Write-Host $logo[$i] -ForegroundColor $fallback[$i]
+        }
+    }
     Write-Host ""
     $branch = (git -C $Root rev-parse --abbrev-ref HEAD 2>$null)
     $commit = (git -C $Root rev-parse --short HEAD 2>$null)
@@ -94,14 +107,14 @@ function Show-Menu {
     )
     foreach ($item in $items) {
         Write-Host "   [" -ForegroundColor DarkGray -NoNewline
-        Write-Host $item[0] -ForegroundColor Cyan -NoNewline
+        Write-Host $item[0] -ForegroundColor Yellow -NoNewline
         Write-Host "] " -ForegroundColor DarkGray -NoNewline
         Write-Host $item[1].PadRight(34) -ForegroundColor White -NoNewline
         Write-Host $item[2] -ForegroundColor DarkGray
     }
     Write-Host ""
     while ($true) {
-        Write-Host "   choice: " -ForegroundColor Cyan -NoNewline
+        Write-Host "   choice: " -ForegroundColor Yellow -NoNewline
         $key = [Console]::ReadKey($true).KeyChar.ToString().ToLower()
         $map = @{ "1" = "release"; "2" = "debug"; "3" = "msbuild"; "4" = "msbuild-debug"; "5" = "vs"; "6" = "deps"; "7" = "clean"; "q" = "quit" }
         if ($map.ContainsKey($key)) {
@@ -307,7 +320,7 @@ function Find-Llvm {
 function Confirm-Choice([string] $Question) {
     if ([Console]::IsInputRedirected) { return $false }
     Write-Host ""
-    Write-Host "   $Question [Y/n] " -ForegroundColor Cyan -NoNewline
+    Write-Host "   $Question [Y/n] " -ForegroundColor Yellow -NoNewline
     $answer = Read-Host
     return ($answer -eq "" -or $answer -match "^[yY]")
 }
@@ -554,7 +567,7 @@ if ($interactive -and -not $NoPause) {
         Write-Host "  " -NoNewline
         foreach ($choice in $choices) {
             Write-Host " [" -ForegroundColor DarkGray -NoNewline
-            Write-Host $choice[0] -ForegroundColor Cyan -NoNewline
+            Write-Host $choice[0] -ForegroundColor Yellow -NoNewline
             Write-Host "] $($choice[1])  " -ForegroundColor DarkGray -NoNewline
         }
         Write-Host ""

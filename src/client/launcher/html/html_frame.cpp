@@ -411,6 +411,14 @@ int html_frame::get_callback_id(const std::string &name) const {
   return -1;
 }
 
+std::function<html_argument(const std::vector<html_argument> &)>
+html_frame::get_callback(const int id) const {
+  if (id >= 0 && static_cast<size_t>(id) < this->callbacks_.size()) {
+    return this->callbacks_[id].second;
+  }
+  return {};
+}
+
 html_argument
 html_frame::invoke_callback(const int id,
                             const std::vector<html_argument> &params) const {

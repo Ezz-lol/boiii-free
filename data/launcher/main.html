@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" style="background: #0a0a0a">
+<html lang="en" style="background: #0b0b0d">
   <head>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
@@ -7,11 +7,12 @@
     <link rel="stylesheet" href="main.css" />
   </head>
 
-  <body>
+  <body data-page="main">
     <div class="main-container">
+      <div class="app-backdrop" aria-hidden="true"></div>
       <canvas id="emberCanvas" aria-hidden="true"></canvas>
       <nav class="nav-sidebar">
-        <div class="nav-logo">
+        <div class="nav-logo" title="Home">
           <span class="nav-logo-text">BO<em>3</em></span>
         </div>
         <div class="nav-items">
@@ -21,7 +22,12 @@
             data-page="main"
             title="Home"
           >
-            <span class="nav-icon">&#8962;</span>
+            <span class="nav-icon"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M3.5 10.2 12 3.5l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4.2v-6h-5.6v6H5A1.5 1.5 0 0 1 3.5 19z"
+                /></svg
+            ></span>
             <span class="nav-label">Home</span>
           </button>
           <button
@@ -30,7 +36,12 @@
             data-page="workshop"
             title="Workshop"
           >
-            <span class="nav-icon">&#9638;</span>
+            <span class="nav-icon"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20.5 7.6 12 3 3.5 7.6 12 12.2z" />
+                <path d="M3.5 7.6v8.8L12 21l8.5-4.6V7.6" />
+                <path d="M12 12.2V21" /></svg
+            ></span>
             <span class="nav-label">Workshop</span>
           </button>
           <button
@@ -39,8 +50,15 @@
             data-page="library"
             title="Library"
           >
-            <span class="nav-icon">&#9776;</span>
+            <span class="nav-icon"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="3.5" width="7" height="7" rx="1.6" />
+                <rect x="13.5" y="3.5" width="7" height="7" rx="1.6" />
+                <rect x="3.5" y="13.5" width="7" height="7" rx="1.6" />
+                <rect x="13.5" y="13.5" width="7" height="7" rx="1.6" /></svg
+            ></span>
             <span class="nav-label">Library</span>
+            <span class="nav-badge" id="libraryUpdateBadge"></span>
           </button>
           <button
             type="button"
@@ -48,17 +66,16 @@
             data-page="friends"
             title="Friends"
           >
-            <span class="nav-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+            <span class="nav-icon"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   d="M16 20v-1.7c0-2-1.8-3.7-4-3.7H7c-2.2 0-4 1.7-4 3.7V20"
                 />
                 <circle cx="9.5" cy="7.6" r="3.4" />
                 <path
                   d="M17 11.2c1.8-.4 3-1.8 3-3.6S18.8 4.4 17 4M18.5 14.8c1.6.7 2.5 2 2.5 3.5V20"
-                />
-              </svg>
-            </span>
+                /></svg
+            ></span>
             <span class="nav-label">Friends</span>
           </button>
           <button
@@ -67,280 +84,379 @@
             data-page="settings"
             title="Settings"
           >
-            <span class="nav-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+            <span class="nav-icon"
+              ><svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 6h7M15 6h5M4 12h3M11 12h9M4 18h10M18 18h2" />
                 <circle cx="13" cy="6" r="2" />
                 <circle cx="9" cy="12" r="2" />
-                <circle cx="16" cy="18" r="2" />
-              </svg>
-            </span>
+                <circle cx="16" cy="18" r="2" /></svg
+            ></span>
             <span class="nav-label">Settings</span>
           </button>
         </div>
         <div class="nav-footer">
-          <span
+          <button
+            type="button"
             class="nav-version"
             id="versionDisplay"
-            style="cursor: pointer"
             title="Show Credits"
-            >v1.0.0</span
           >
+            v1.0.0
+          </button>
         </div>
       </nav>
 
       <div class="content-area">
         <div id="mainPage" class="page active">
-          <div class="main-page-top">
-            <button
-              type="button"
-              class="gear-btn"
-              id="gearBtn"
-              title="Launch Options"
-              aria-haspopup="true"
-              aria-expanded="false"
-              aria-controls="launchDropdown"
-            >
-              <span class="gear-btn-icon">&#9655;</span>
-              <span class="gear-btn-label">Launch Options</span>
-            </button>
-            <div class="launch-dropdown" id="launchDropdown">
-              <div class="launch-dropdown-header">Launch Options</div>
-              <div class="launch-dropdown-list">
-                <div
-                  class="launch-option-card"
-                  data-option="noconsole"
-                  data-option-legacy="nologs"
-                  title="Hide the external console window without disabling logs"
+          <div class="home">
+            <div class="home-top">
+              <div class="launch-options-wrap">
+                <button
+                  type="button"
+                  class="gear-btn"
+                  id="gearBtn"
+                  title="Launch Options"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                  aria-controls="launchDropdown"
                 >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">No Console</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="keep-launcher"
-                  data-option-legacy="keeplauncher"
-                  title="Keep the launcher open after starting the game"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Keep Launcher</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="cheats"
-                  title="Enable cheat dvars and commands; other players can use them in a hosted private match"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Enable Cheats</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="nointro"
-                  title="Skip the intro cinematic on startup"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Skip Intro</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="borderless"
-                  title="Run in borderless fullscreen mode"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Borderless</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="windowed"
-                  title="Run the game in a windowed window"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Windowed</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="ultrawide"
-                  title="Enable ultrawide UI scaling; some interfaces may not align correctly"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Ultrawide UI</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="nocinematics"
-                  title="Skip every cinematic, including in-game cutscenes"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Skip Cinematics</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="noforestcinematic"
-                  title="Skip only the forest video before joining a Zombies game, keeping map videos"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Skip Forest Video</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="fulllogs"
-                  title="Show full untruncated log output (logs are trimmed by default)"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Full Logs</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="console"
-                  title="Enable the developer console in-game"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Dev Console</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="unsafe-lua"
-                  title="Allow loading of unsigned Lua scripts"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Unsafe Lua</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="nosteam"
-                  title="Launch without connecting to Steam"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">No Steam</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="noplugins"
-                  title="Disable loading of custom plugins (plugins are enabled by default)"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">No Plugins</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="nouiscripts"
-                  title="Disable the EZZ custom UI scripts, so the game uses its own menus (or a mod's)"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">No Custom UI</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="safe-mode"
-                  title="Launch with minimal settings for troubleshooting (no mods loading)"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Safe Mode</span>
-                </div>
-                <div
-                  class="launch-option-card"
-                  data-option="headless"
-                  title="Run the server without a visible window"
-                >
-                  <span class="launch-option-dot"></span
-                  ><span class="launch-option-name">Headless</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="home-panel">
-            <h1>
-              <span class="title-white title-big">E</span
-              ><span class="title-white">ZZ</span>
-              <span class="title-gap"></span>
-              <span class="title-orange">BOIII</span>
-            </h1>
-            <p class="description">
-              Call of Duty: Black Ops 3 enhanced with our modifications.
-              Experience the full campaign, multiplayer, and zombies modes with
-              improved stability and additional features.
-            </p>
-            <div class="home-badges" aria-label="Launcher features">
-              <span>Auto updates</span>
-              <span>Workshop ready</span>
-              <span>Community client</span>
-            </div>
-            <div class="main-content">
-              <div class="play-section">
-                <button type="button" class="btn-play-large" id="playBtn">
-                  &#9654; PLAY
+                  <span class="gear-btn-icon"
+                    ><svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 6h7M15 6h5M4 12h3M11 12h9M4 18h10M18 18h2" />
+                      <circle cx="13" cy="6" r="2" />
+                      <circle cx="9" cy="12" r="2" />
+                      <circle cx="16" cy="18" r="2" /></svg
+                  ></span>
+                  <span class="gear-btn-label">Launch Options</span>
+                  <span class="gear-btn-count" id="launchOptionCount"></span>
                 </button>
-                <div class="version-selector-wrap">
-                  <span class="version-selector-label">Version:</span>
-                  <div class="version-selector-container" id="versionDropdown">
-                    <button
-                      type="button"
-                      class="version-selector-display"
-                      id="verDropDisplay"
+                <div class="launch-dropdown" id="launchDropdown">
+                  <div class="launch-dropdown-header">
+                    <span>Launch Options</span>
+                    <span class="launch-dropdown-hint"
+                      >Applied on next launch</span
                     >
-                      <span class="version-selector-text" id="verDropText"
-                        >Latest (Auto-update)</span
-                      >
-                      <span class="version-selector-arrow">&#9660;</span>
-                    </button>
-                    <div class="version-selector-options" id="versionOptions">
-                      <div
-                        class="version-selector-option selected"
-                        data-value="latest"
-                      >
-                        Latest (Auto-update)
-                      </div>
+                  </div>
+                  <div class="launch-dropdown-list">
+                    <div
+                      class="launch-option-card"
+                      data-option="noconsole"
+                      data-option-legacy="nologs"
+                      title="Hide the external console window without disabling logs"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">No Console</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="keep-launcher"
+                      data-option-legacy="keeplauncher"
+                      title="Keep the launcher open after starting the game"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Keep Launcher</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="cheats"
+                      title="Enable cheat dvars and commands; other players can use them in a hosted private match"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Enable Cheats</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="nointro"
+                      title="Skip the intro cinematic on startup"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Skip Intro</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="borderless"
+                      title="Run in borderless fullscreen mode"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Borderless</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="windowed"
+                      title="Run the game in a windowed window"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Windowed</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="ultrawide"
+                      title="Enable ultrawide UI scaling; some interfaces may not align correctly"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Ultrawide UI</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="nocinematics"
+                      title="Skip every cinematic, including in-game cutscenes"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Skip Cinematics</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="noforestcinematic"
+                      title="Skip only the forest video before joining a Zombies game, keeping map videos"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Skip Forest Video</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="fulllogs"
+                      title="Show full untruncated log output (logs are trimmed by default)"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Full Logs</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="console"
+                      title="Enable the developer console in-game"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Dev Console</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="unsafe-lua"
+                      title="Allow loading of unsigned Lua scripts"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Unsafe Lua</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="nosteam"
+                      title="Launch without connecting to Steam"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">No Steam</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="noplugins"
+                      title="Disable loading of custom plugins (plugins are enabled by default)"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">No Plugins</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="nouiscripts"
+                      title="Disable the EZZ custom UI scripts, so the game uses its own menus (or a mod's)"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">No Custom UI</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="safe-mode"
+                      title="Launch with minimal settings for troubleshooting (no mods loading)"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Safe Mode</span>
+                    </div>
+                    <div
+                      class="launch-option-card"
+                      data-option="headless"
+                      title="Run the server without a visible window"
+                    >
+                      <span class="launch-option-dot"></span
+                      ><span class="launch-option-name">Headless</span>
                     </div>
                   </div>
                 </div>
               </div>
-              <div class="player-section">
-                <div class="player-label">Player Name</div>
-                <div class="input-wrap">
-                  <div class="corner-bl"></div>
-                  <div class="corner-br"></div>
-                  <input
-                    type="text"
-                    class="player-input"
-                    id="playerName"
-                    placeholder="Enter your name..."
-                    maxlength="16"
-                    autocomplete="off"
-                    spellcheck="false"
-                  />
+            </div>
+
+            <div class="home-body">
+              <section class="home-intro">
+                <div class="home-eyebrow">
+                  Black Ops III &middot; Community Client
                 </div>
-              </div>
-              <div class="action-buttons">
-                <button
-                  type="button"
-                  class="btn btn-discord"
-                  id="discordBtn"
-                  onclick="
-                    window.getExternal().openUrl('https://discord.gg/ezz')
-                  "
-                >
-                  Discord
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-forum"
-                  onclick="window.getExternal().openUrl('https://ezz.lol')"
-                >
-                  Forum
-                </button>
-                <button type="button" class="btn" id="manageInstallBtn">
-                  Manage
-                </button>
-              </div>
-              <div class="main-lower-group">
-                <button type="button" class="btn btn-full" id="verifyBtn">
-                  Verify Game Files
-                </button>
-                <button type="button" class="btn btn-full" id="setPathBtn">
-                  Change Game Path
-                </button>
-                <div id="currentPathDisplay" class="path-display"></div>
-              </div>
+                <h1 class="home-title">
+                  EZZ <span class="home-title-accent">BOIII</span>
+                </h1>
+                <p class="home-desc">
+                  Call of Duty: Black Ops 3 enhanced with our modifications.
+                  Experience the full campaign, multiplayer, and zombies modes
+                  with improved stability and additional features.
+                </p>
+                <div class="home-badges" aria-label="Launcher features">
+                  <span>Auto updates</span>
+                  <span>Workshop ready</span>
+                  <span>Community client</span>
+                </div>
+                <div class="launch-panel">
+                  <div class="launch-fields">
+                    <div class="launch-field launch-field-version">
+                      <span class="field-label">Version</span>
+                      <div
+                        class="version-selector-container"
+                        id="versionDropdown"
+                      >
+                        <button
+                          type="button"
+                          class="version-selector-display"
+                          id="verDropDisplay"
+                        >
+                          <span class="version-selector-text" id="verDropText"
+                            >Latest (Auto-update)</span
+                          >
+                          <span class="version-selector-arrow"
+                            ><svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="m7 10 5 5 5-5" /></svg
+                          ></span>
+                        </button>
+                        <div
+                          class="version-selector-options"
+                          id="versionOptions"
+                        >
+                          <div
+                            class="version-selector-option selected"
+                            data-value="latest"
+                          >
+                            Latest (Auto-update)
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="launch-field launch-field-name">
+                      <label class="field-label" for="playerName"
+                        >Player name</label
+                      >
+                      <input
+                        type="text"
+                        class="player-input"
+                        id="playerName"
+                        placeholder="Enter your name..."
+                        maxlength="16"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-play-large"
+                    id="playBtn"
+                    title="Play (Ctrl+Enter)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8 5.5v13l10.5-6.5z" />
+                    </svg>
+                    <span>PLAY</span>
+                  </button>
+                </div>
+                <div class="home-links">
+                  <button
+                    type="button"
+                    class="btn btn-discord"
+                    id="discordBtn"
+                    onclick="
+                      window.getExternal().openUrl('https://discord.gg/ezz')
+                    "
+                  >
+                    <svg
+                      class="brand-icon"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"
+                      />
+                    </svg>
+                    <span>Discord</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-forum"
+                    onclick="window.getExternal().openUrl('https://ezz.lol')"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="12" r="8.5" />
+                      <path
+                        d="M3.5 12h17M12 3.5c2.3 2.3 3.4 5.2 3.4 8.5s-1.1 6.2-3.4 8.5c-2.3-2.3-3.4-5.2-3.4-8.5s1.1-6.2 3.4-8.5z"
+                      />
+                    </svg>
+                    <span>Forum</span>
+                  </button>
+                </div>
+              </section>
+
+              <aside class="home-side">
+                <div class="panel news-panel">
+                  <div class="panel-head">
+                    <span class="panel-title">What&rsquo;s new</span>
+                    <select
+                      class="news-version-select"
+                      id="newsVersionSelect"
+                      title="Show notes for another version"
+                    ></select>
+                  </div>
+                  <div class="news-meta" id="newsMeta"></div>
+                  <div class="news-body" id="newsBody">
+                    <div class="news-empty">Loading release notes&hellip;</div>
+                  </div>
+                  <button type="button" class="news-more" id="newsMoreBtn">
+                    Full release notes
+                  </button>
+                </div>
+                <div class="panel tools-panel">
+                  <div class="panel-head">
+                    <span class="panel-title">Installation</span>
+                  </div>
+                  <div
+                    id="currentPathDisplay"
+                    class="path-display"
+                    title=""
+                  ></div>
+                  <div class="tool-row">
+                    <button type="button" class="tool-btn" id="verifyBtn">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          d="M12 3.5 5 6.3v5.3c0 4.3 2.9 7.6 7 8.9 4.1-1.3 7-4.6 7-8.9V6.3z"
+                        />
+                        <path d="m8.8 12 2.2 2.2 4.2-4.4" />
+                      </svg>
+                      <span>Verify files</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="tool-btn"
+                      id="manageInstallBtn"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          d="M4 7h16M9.5 7V4.5h5V7M6 7l.9 12.1a1.5 1.5 0 0 0 1.5 1.4h7.2a1.5 1.5 0 0 0 1.5-1.4L18 7"
+                        />
+                        <path d="M10 11v6M14 11v6" />
+                      </svg>
+                      <span>Manage</span>
+                    </button>
+                    <button type="button" class="tool-btn" id="setPathBtn">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2.2H19a1.5 1.5 0 0 1 1.5 1.5v8.8A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z"
+                        />
+                      </svg>
+                      <span>Game path</span>
+                    </button>
+                  </div>
+                </div>
+              </aside>
             </div>
           </div>
         </div>
@@ -356,8 +472,10 @@
             </div>
 
             <div class="quick-download-card">
-              <div class="qd-label">Quick Download</div>
-              <p class="qd-sub">Download by Workshop ID or link</p>
+              <div class="qd-head">
+                <div class="qd-label">Quick Download</div>
+                <p class="qd-sub">Paste a Workshop ID or link</p>
+              </div>
               <div class="workshop-input-row">
                 <input
                   type="text"
@@ -560,10 +678,40 @@
               </p>
             </div>
 
+            <div
+              class="library-downloads"
+              id="libraryDownloads"
+              style="display: none"
+            >
+              <div class="library-downloads-head">
+                <span class="library-downloads-title">Downloads</span>
+                <span
+                  class="library-downloads-sub"
+                  id="libraryDownloadsSub"
+                ></span>
+              </div>
+              <div id="libraryDownloadsList"></div>
+            </div>
+
             <div class="library-toolbar">
-              <div class="library-toolbar-heading">
-                <span class="library-toolbar-title">Installed Items</span>
-                <span class="library-item-count" id="libraryItemCount">0</span>
+              <div class="library-filters" id="libraryFilters">
+                <button type="button" class="chip active" data-filter="all">
+                  All<span class="library-item-count" id="libraryItemCount"
+                    >0</span
+                  >
+                </button>
+                <button type="button" class="chip" data-filter="map">
+                  Maps<span class="chip-count" id="libraryMapCount"></span>
+                </button>
+                <button type="button" class="chip" data-filter="mod">
+                  Mods<span class="chip-count" id="libraryModCount"></span>
+                </button>
+                <button type="button" class="chip" data-filter="update">
+                  Updates<span
+                    class="chip-count"
+                    id="libraryUpdateCount"
+                  ></span>
+                </button>
               </div>
               <div class="library-toolbar-actions">
                 <div class="library-search">
@@ -582,16 +730,48 @@
                     &times;
                   </button>
                 </div>
-                <button type="button" class="btn" id="libraryViewToggleBtn">
-                  List View
-                </button>
-                <button type="button" class="btn" id="workshopRefreshBtn">
-                  Refresh
+                <div class="workshop-filter-wrap">
+                  <select
+                    id="librarySortSelect"
+                    class="workshop-filter-select"
+                    title="Sort"
+                  >
+                    <option value="default">Default order</option>
+                    <option value="name">Name (A&ndash;Z)</option>
+                    <option value="size">Largest first</option>
+                    <option value="updates">Updates first</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-icon"
+                  id="libraryViewToggleBtn"
+                  title="List view"
+                >
+                  <span class="view-icon-list"
+                    ><svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 6h11M9 12h11M9 18h11" />
+                      <path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg
+                  ></span>
                 </button>
                 <button
                   type="button"
-                  class="btn btn-steam"
+                  class="btn btn-icon"
+                  id="workshopRefreshBtn"
+                  title="Refresh"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20 11a8 8 0 0 0-14.6-4.5L4 8" />
+                    <path d="M4 4v4h4" />
+                    <path d="M4 13a8 8 0 0 0 14.6 4.5L20 16" />
+                    <path d="M20 20v-4h-4" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-icon"
                   id="workshopLinkBtn"
+                  title="Open Steam Workshop"
                   onclick="
                     window
                       .getExternal()
@@ -600,7 +780,13 @@
                       )
                   "
                 >
-                  Workshop
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M14 4h6v6" />
+                    <path d="M20 4l-9 9" />
+                    <path
+                      d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"
+                    />
+                  </svg>
                 </button>
                 <button type="button" class="btn" id="checkUpdatesBtn">
                   Check Updates
@@ -693,54 +879,96 @@
               </p>
             </div>
 
-            <div class="friend-identity-card">
-              <div>
-                <div class="friends-add-label">Your BOIII Friend Code</div>
-                <div class="friend-identity-name" id="friendIdentityName">
-                  Your BOIII identity
+            <div class="friends-layout">
+              <div class="friends-side">
+                <div class="friend-identity-card">
+                  <div class="friend-identity-top">
+                    <div class="friend-avatar" id="friendIdentityAvatar">
+                      <svg viewBox="0 0 32 32">
+                        <circle cx="16" cy="12" r="5.5" />
+                        <path
+                          d="M5.5 29c1.3-6 5.4-9.2 10.5-9.2S25.2 23 26.5 29z"
+                        />
+                      </svg>
+                    </div>
+                    <div class="friend-identity-meta">
+                      <div class="friends-add-label">Your profile</div>
+                      <div class="friend-identity-name" id="friendIdentityName">
+                        Your BOIII identity
+                      </div>
+                    </div>
+                  </div>
+                  <div class="friend-code-box">
+                    <div>
+                      <div class="friend-code-caption">Friend code</div>
+                      <div class="friend-identity-code" id="friendIdentityCode">
+                        Unavailable
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-icon"
+                      id="friendCodeCopyBtn"
+                      title="Copy friend code"
+                      disabled
+                    >
+                      <svg viewBox="0 0 24 24">
+                        <rect x="9" y="9" width="11" height="11" rx="2" />
+                        <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+                      </svg>
+                    </button>
+                  </div>
+                  <p class="friend-code-hint">
+                    Share this code so friends can add you.
+                  </p>
                 </div>
-                <div class="friend-identity-code" id="friendIdentityCode">
-                  Unavailable
+
+                <div class="friends-add-card">
+                  <div class="friends-add-label">Add friend</div>
+                  <div class="friends-add-row">
+                    <input
+                      type="text"
+                      id="friendNameInput"
+                      placeholder="Display name"
+                      autocomplete="off"
+                      maxlength="32"
+                    />
+                    <input
+                      type="text"
+                      id="friendCodeInput"
+                      placeholder="Friend code"
+                      autocomplete="off"
+                      maxlength="20"
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-primary"
+                      id="friendAddBtn"
+                    >
+                      <svg viewBox="0 0 24 24">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      <span>Add friend</span>
+                    </button>
+                  </div>
                 </div>
               </div>
-              <button type="button" class="btn" id="friendCodeCopyBtn" disabled>
-                Copy Friend Code
-              </button>
-            </div>
 
-            <div class="friends-add-card">
-              <div class="friends-add-label">Add Friend</div>
-              <p class="friends-add-sub">
-                Enter a display name and BOIII Friend Code to add a friend
-              </p>
-              <div class="friends-add-row">
-                <input
-                  type="text"
-                  id="friendNameInput"
-                  placeholder="Display name..."
-                  autocomplete="off"
-                  maxlength="32"
-                />
-                <input
-                  type="text"
-                  id="friendCodeInput"
-                  placeholder="BOIII Friend Code"
-                  autocomplete="off"
-                  maxlength="20"
-                />
-                <button type="button" class="btn btn-primary" id="friendAddBtn">
-                  Add
-                </button>
-              </div>
-            </div>
-
-            <div class="friends-list-container">
-              <div class="friends-list-header">
-                <span class="friends-list-title">Friends List</span>
-                <span class="friends-count" id="friendsCount">0 friends</span>
-              </div>
-              <div class="friends-list-wrap">
-                <div class="friends-list" id="friendsList"></div>
+              <div class="friends-list-container">
+                <div class="friends-list-header">
+                  <span class="friends-list-title">Friends</span>
+                  <span class="friends-count" id="friendsCount">0</span>
+                  <input
+                    type="text"
+                    class="friends-search"
+                    id="friendsSearchInput"
+                    placeholder="Search friends"
+                    autocomplete="off"
+                  />
+                </div>
+                <div class="friends-list-wrap">
+                  <div class="friends-list" id="friendsList"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -3196,31 +3424,49 @@
         </div>
 
         <div class="progress-footer" id="progressFooter">
-          <div class="progress-info" id="progressInfo">Ready</div>
-          <div class="progress-bar-container">
-            <div class="progress-fill" id="progressFill"></div>
+          <div class="progress-icon">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+            </svg>
           </div>
-          <div class="progress-percent" id="progressPercent">0%</div>
+          <div class="progress-main">
+            <div class="progress-top">
+              <div class="progress-info" id="progressInfo">Ready</div>
+              <div class="progress-percent" id="progressPercent"></div>
+            </div>
+            <div class="progress-bar-container">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="progress-details" id="progressDetails"></div>
+          </div>
           <div class="progress-buttons">
             <button
               type="button"
-              class="progress-folder"
+              class="progress-btn"
               id="progressOpenFolder"
               title="Open download folder"
             >
-              &#128194;
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                />
+              </svg>
             </button>
             <button
               type="button"
-              class="progress-cancel"
+              class="progress-btn"
               id="progressPause"
               title="Pause"
-              style="font-size: 1rem"
             >
-              &#9208;
+              <svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></svg>
             </button>
-            <button type="button" class="progress-cancel" id="progressCancel">
-              &times;
+            <button
+              type="button"
+              class="progress-btn progress-btn-cancel"
+              id="progressCancel"
+              title="Cancel"
+            >
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
           </div>
         </div>
@@ -3259,37 +3505,82 @@
           </button>
         </div>
         <div class="popup-content">
+          <p class="verify-intro">
+            Checks every game file against the official manifest by size and
+            hash, then lists anything missing or corrupt.
+          </p>
           <div class="verify-mode-group">
-            <label class="verify-group-label">Select Game Mode</label>
             <div class="verify-mode-list">
               <button
                 type="button"
                 class="verify-mode-btn selected"
                 data-mode="all"
               >
-                All
+                <svg viewBox="0 0 24 24">
+                  <rect x="4" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="13" y="4" width="7" height="7" rx="1.5" />
+                  <rect x="4" y="13" width="7" height="7" rx="1.5" />
+                  <rect x="13" y="13" width="7" height="7" rx="1.5" />
+                </svg>
+                <span class="verify-mode-name">All</span>
+                <span class="verify-mode-desc">Full install</span>
               </button>
               <button type="button" class="verify-mode-btn" data-mode="zm_">
-                Zombies
+                <svg viewBox="0 0 24 24">
+                  <path
+                    d="M12 3c-4 0-7 3-7 7 0 2.5 1.2 4.3 3 5.4V19h8v-3.6c1.8-1.1 3-2.9 3-5.4 0-4-3-7-7-7z"
+                  />
+                  <path d="M9.5 10.5h.01M14.5 10.5h.01M10 19v2M14 19v2" />
+                </svg>
+                <span class="verify-mode-name">Zombies</span>
+                <span class="verify-mode-desc">ZM + DLC</span>
               </button>
               <button type="button" class="verify-mode-btn" data-mode="mp_">
-                Multiplayer
+                <svg viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="8" />
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+                </svg>
+                <span class="verify-mode-name">Multiplayer</span>
+                <span class="verify-mode-desc">MP + DLC</span>
               </button>
               <button type="button" class="verify-mode-btn" data-mode="cp_">
-                Campaign
+                <svg viewBox="0 0 24 24">
+                  <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
+                </svg>
+                <span class="verify-mode-name">Campaign</span>
+                <span class="verify-mode-desc">Story mode</span>
               </button>
             </div>
           </div>
           <div class="verify-progress-section" id="verifyProgressSection">
-            <div class="verify-status-msg" id="verifyStatusMsg"></div>
+            <div class="verify-progress-top">
+              <div class="verify-status-msg" id="verifyStatusMsg"></div>
+              <span class="verify-progress-pct" id="verifyProgressPct">0%</span>
+            </div>
             <div class="verify-progress-bar">
               <div class="verify-progress-fill" id="verifyProgressFill"></div>
-              <span class="verify-progress-pct" id="verifyProgressPct">0%</span>
             </div>
             <div class="verify-status-details" id="verifyStatusDetails"></div>
           </div>
           <div class="verify-results" id="verifyResults"></div>
           <div class="verify-actions">
+            <button
+              type="button"
+              class="btn"
+              id="verifyCopyBtn"
+              style="display: none"
+            >
+              Copy list
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="verifySteamBtn"
+              style="display: none"
+            >
+              Repair with Steam
+            </button>
             <button
               type="button"
               class="btn"
@@ -3402,28 +3693,42 @@
                 />
                 <div class="maintainer-name">amkillam</div>
               </div>
+              <div
+                class="maintainer-card"
+                onclick="
+                  window
+                    .getExternal()
+                    .openUrl('https://github.com/level-checker')
+                "
+              >
+                <img
+                  src="https://github.com/level-checker.png"
+                  alt="level-checker"
+                  class="maintainer-avatar"
+                />
+                <div class="maintainer-name">level-checker</div>
+              </div>
             </div>
           </div>
           <div class="credits-divider"></div>
           <div class="credits-section">
-            <button
-              type="button"
-              class="btn btn-full"
-              onclick="
-                window
-                  .getExternal()
-                  .openUrl(
-                    'https://github.com/Ezz-lol/boiii-free/graphs/contributors'
-                  )
-              "
-            >
-              View All Contributors
-            </button>
+            <div class="credits-label">Recent contributors</div>
+            <div class="contrib-list" id="contribList">
+              <div class="contrib-empty">Loading contributors&hellip;</div>
+            </div>
+            <div class="contrib-foot">
+              <button type="button" class="news-more" id="contribGithubBtn">
+                All contributors on GitHub
+              </button>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
+    <script src="embers.js"></script>
     <script src="main.js"></script>
+    <script src="home.js"></script>
+    <script src="credits.js"></script>
   </body>
 </html>

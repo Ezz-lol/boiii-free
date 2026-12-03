@@ -13,6 +13,7 @@
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
 #include <utils/progress_ui.hpp>
+#include <utils/string.hpp>
 
 #include <steam/steam.hpp>
 #include <steam/voice.hpp>
@@ -673,6 +674,28 @@ std::string find_steam_game_path() {
     }
   }
 
+  const DWORD drives = GetLogicalDrives();
+  for (char letter = 'A'; letter <= 'Z'; ++letter) {
+    if (!(drives & (1u << (letter - 'A'))))
+      continue;
+    const std::string root = std::string(1, letter) + ":\\";
+    if (GetDriveTypeA(root.c_str()) != DRIVE_FIXED)
+      continue;
+    for (const char *relative :
+         {"SteamLibrary\\steamapps\\common\\Call of Duty Black Ops III",
+          "Steam\\steamapps\\common\\Call of Duty Black Ops III",
+          "Program Files (x86)\\Steam\\steamapps\\common\\Call of Duty Black "
+          "Ops III",
+          "Program Files\\Steam\\steamapps\\common\\Call of Duty Black Ops III",
+          "Games\\SteamLibrary\\steamapps\\common\\Call of Duty Black Ops III",
+          "Games\\Call of Duty Black Ops III", "Call of Duty Black Ops III"}) {
+      const std::filesystem::path candidate =
+          std::filesystem::path(root) / relative;
+      if (is_valid_game_folder(candidate))
+        return candidate.string();
+    }
+  }
+
   return {};
 }
 
@@ -719,7 +742,7 @@ bool resolve_game_path() {
 
   bool path_set = false;
 
-  html_window setup_window("BOIII - Game Setup", 480, 300,
+  html_window setup_window("BOIII - Game Setup", 560, 400,
                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU);
 
   std::mutex setup_folder_mutex;
@@ -813,6 +836,29 @@ bool resolve_game_path() {
       });
 
   setup_window.get_html_frame()->register_callback(
+      "setGamePath",
+      [&path_set, &setup_window,
+       &path_file](const std::vector<html_argument> &params) -> CComVariant {
+        if (params.empty() || !params[0].is_string())
+          return {"invalid"};
+        std::string selected = params[0].get_string();
+        utils::string::trim(selected);
+        if (selected.size() >= 2 && selected.front() == '"' &&
+            selected.back() == '"')
+          selected = selected.substr(1, selected.size() - 2);
+        if (selected.empty() || !is_valid_game_folder(selected))
+          return {"invalid"};
+        std::error_code ec;
+        std::filesystem::create_directories(path_file.parent_path(), ec);
+        utils::io::write_file(path_file.string(), selected);
+        SetCurrentDirectoryA(selected.c_str());
+        path_set = true;
+        PostMessage(static_cast<HWND>(*setup_window.get_window()), WM_CLOSE, 0,
+                    0);
+        return {"ok"};
+      });
+
+  setup_window.get_html_frame()->register_callback(
       "getFolderPickerResult",
       [&setup_folder_done, &setup_folder_mutex, &setup_folder_result](
           const std::vector<html_argument> & /*params*/) -> CComVariant {
@@ -827,50 +873,106 @@ bool resolve_game_path() {
 <!DOCTYPE html>
 <html>
 <head>
+<meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
 body {
-	background: #1a1a1a; color: #e0e0e0; font-family: 'Segoe UI', sans-serif;
-	display: flex; flex-direction: column; align-items: center; justify-content: center;
-	height: 100vh; padding: 30px; user-select: none;
+	display: flex; flex-direction: column; justify-content: center;
+	padding: 28px 34px; color: #f4f4f5; cursor: default;
+	font-family: "Segoe UI", "Noto Sans", "Liberation Sans", "DejaVu Sans", Tahoma, Arial, sans-serif;
+	background: #0b0b0d;
+	background: radial-gradient(circle at 85% 0%, rgba(249,115,22,.22), rgba(11,11,13,0) 55%), #0b0b0d;
+	-webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none;
 }
-.icon { font-size: 42px; margin-bottom: 12px; }
-h2 { font-size: 17px; font-weight: 600; margin-bottom: 8px; color: #fff; }
-p { font-size: 13px; color: #aaa; text-align: center; line-height: 1.5; margin-bottom: 20px; }
+.logo { font-size: 15px; font-weight: 800; letter-spacing: .06em; color: rgba(244,240,235,.88); }
+.logo em { font-style: normal; color: #f97316; text-shadow: 0 0 10px rgba(249,115,22,.6); }
+h1 { margin-top: 14px; font-size: 22px; font-weight: 700; }
+p { margin-top: 6px; font-size: 13px; line-height: 1.55; color: #b6b6bd; }
+.row { display: flex; margin-top: 20px; }
+input {
+	flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 12.5px; color: #f4f4f5;
+	font-family: Consolas, "DejaVu Sans Mono", monospace;
+	background: rgba(8,8,10,.8); border: 1px solid rgba(255,255,255,.15); border-radius: 8px; outline: none;
+}
+input:focus { border-color: #f97316; box-shadow: 0 0 0 3px rgba(249,115,22,.16); }
 button {
-	background: #2d7d2d; color: #fff; border: none; padding: 10px 28px;
-	font-size: 14px; border-radius: 4px; cursor: pointer; font-weight: 500;
+	height: 40px; padding: 0 18px; font-size: 13.5px; font-weight: 600; color: #fff; cursor: pointer;
+	font-family: inherit; border-radius: 8px;
+	background: linear-gradient(145deg, rgba(52,49,47,.9), rgba(30,28,27,.9));
+	border: 1px solid rgba(255,255,255,.12);
+	transition: border-color .15s ease, box-shadow .15s ease;
 }
-button:hover { background: #359935; }
-#status { font-size: 12px; color: #e74c3c; margin-top: 12px; min-height: 18px; }
+button:hover { border-color: rgba(249,115,22,.5); box-shadow: 0 0 14px rgba(249,115,22,.22); }
+button:disabled { opacity: .5; cursor: default; box-shadow: none; }
+.primary {
+	width: 100%; height: 46px; margin-top: 22px; font-size: 14.5px;
+	background: linear-gradient(145deg, rgba(249,115,22,.75), rgba(200,40,20,.6));
+	border-color: rgba(251,146,60,.85); box-shadow: 0 0 18px rgba(249,115,22,.28);
+}
+.primary:hover { box-shadow: 0 0 26px rgba(249,115,22,.5); border-color: #fdba74; }
+.row button { margin-left: 8px; }
+.or { margin-top: 18px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #7d7d87; }
+#status { min-height: 18px; margin-top: 12px; font-size: 12.5px; color: #f87171; }
+#status.ok { color: #4ade80; }
 </style>
 </head>
 <body>
-<div class="icon">&#9888;</div>
-<h2>Game Not Found</h2>
-<p>Could not locate Black Ops 3 installation.<br>Please select your game folder to continue.</p>
-<button id="selectBtn" onclick="doSelect()">Set Game Path</button>
+<div class="logo">BO<em>3</em></div>
+<h1>Select your game folder</h1>
+<p>Black Ops III wasn't found automatically. Pick the folder that contains <b>BlackOps3.exe</b>, usually <span style="color:#d4d4d8">steamapps\common\Call of Duty Black Ops III</span>.</p>
+<button type="button" class="primary" id="selectBtn">Browse for folder</button>
+<div class="or">Or paste the path</div>
+<div class="row">
+<input type="text" id="pathInput" placeholder="D:\SteamLibrary\steamapps\common\Call of Duty Black Ops III" spellcheck="false" autocomplete="off">
+<button type="button" id="useBtn">Use path</button>
+</div>
 <div id="status"></div>
 <script>
-function doSelect() {
-	var btn = document.getElementById('selectBtn');
-	var r = window.external.openFolderPicker();
+function call(name, arg) {
+	try {
+		if (window.chrome && window.chrome.webview && window.chrome.webview.hostObjects) {
+			var bridge = window.chrome.webview.hostObjects.sync.external;
+			bridge.__request = JSON.stringify({ name: name, args: arg === undefined ? [] : [arg] });
+			return bridge.__response;
+		}
+		if (window.external) return arg === undefined ? window.external[name]() : window.external[name](arg);
+	} catch (e) {}
+	return null;
+}
+function setStatus(text, ok) {
+	var el = document.getElementById('status');
+	el.className = ok ? 'ok' : '';
+	el.innerText = text;
+}
+var NOT_GAME = 'That folder does not contain BlackOps3.exe.';
+document.getElementById('selectBtn').onclick = function () {
+	var btn = this;
+	var r = call('openFolderPicker');
 	if (r === 'busy') return;
 	btn.disabled = true;
-	document.getElementById('status').innerText = '';
-	var poll = setInterval(function() {
-		var result = window.external.getFolderPickerResult();
+	setStatus('');
+	var poll = setInterval(function () {
+		var result = call('getFolderPickerResult');
 		if (result === 'pending') return;
 		clearInterval(poll);
 		btn.disabled = false;
-		if (result === 'invalid') {
-			document.getElementById('status').innerText = 'Selected folder does not contain BlackOps3.exe';
-		} else if (result === 'cancelled') {
-			document.getElementById('status').innerText = '';
-		}
+		if (result === 'invalid') setStatus(NOT_GAME);
+		else if (result && result !== 'cancelled') setStatus('Game found, starting...', true);
 	}, 200);
+};
+function usePath() {
+	var value = document.getElementById('pathInput').value;
+	if (!value.replace(/\s+/g, '')) { setStatus('Paste the path to your game folder first.'); return; }
+	var r = call('setGamePath', value);
+	if (r === 'ok') setStatus('Game found, starting...', true);
+	else setStatus(NOT_GAME);
 }
+document.getElementById('useBtn').onclick = usePath;
+document.getElementById('pathInput').onkeydown = function (e) {
+	if ((e.keyCode || e.which) === 13) usePath();
+};
 </script>
 </body>
 </html>

@@ -32,11 +32,13 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <thread>
 #include <tlhelp32.h>
+#include <unordered_map>
 
 // XXH3 via single-header xxhash library (must be at file scope)
 #define XXH_INLINE_ALL
@@ -186,49 +188,58 @@ void reset_verify_status() {
   verify_summary.clear();
 }
 
-std::string compute_file_xxh3(const std::filesystem::path &file_path) {
+std::string
+compute_file_xxh3(const std::filesystem::path &file_path,
+                  const std::uint64_t expected_size,
+                  const std::function<bool(std::size_t)> &on_read = {}) {
   std::ifstream file_stream(file_path, std::ios::binary);
   if (!file_stream.is_open())
     return {};
 
-  file_stream.seekg(0, std::ios::end);
-  const size_t file_size = static_cast<std::size_t>(file_stream.tellg());
-  file_stream.seekg(0, std::ios::beg);
-
-  if (file_size == 0)
-    return {};
-
-  XXH3_state_t *state = XXH3_createState();
+  const std::unique_ptr<XXH3_state_t, decltype(&XXH3_freeState)> state(
+      XXH3_createState(), &XXH3_freeState);
   if (!state)
     return {};
+  XXH3_64bits_reset(state.get());
 
-  XXH3_64bits_reset(state);
-
-  constexpr std::size_t read_buffer_size = 16ull * 1024ull * 1024ull; // 16MB
-  std::string buffer;
-  buffer.resize(read_buffer_size);
-
-  size_t bytes_to_read = file_size;
-  while (bytes_to_read > 0) {
-    const size_t read_size = std::min(bytes_to_read, read_buffer_size);
-    file_stream.read(buffer.data(), read_size);
-    XXH3_64bits_update(state, buffer.data(), read_size);
-    bytes_to_read -= read_size;
+  constexpr std::size_t read_buffer_size = 4ull * 1024ull * 1024ull;
+  std::string buffer(read_buffer_size, '\0');
+  std::uint64_t total_read = 0;
+  while (file_stream) {
+    file_stream.read(buffer.data(), read_buffer_size);
+    const auto got = static_cast<std::size_t>(file_stream.gcount());
+    if (got == 0)
+      break;
+    total_read += got;
+    XXH3_64bits_update(state.get(), buffer.data(), got);
+    if (on_read && !on_read(got))
+      return {};
   }
+  if (file_stream.bad() || total_read == 0 || total_read != expected_size)
+    return {};
 
-  const XXH64_hash_t hash_value = XXH3_64bits_digest(state);
-  XXH3_freeState(state);
-
-  // Output as uppercase hex in native (little-endian) byte order
+  const XXH64_hash_t hash_value = XXH3_64bits_digest(state.get());
   static const char hex[] = "0123456789ABCDEF";
   std::string result;
   result.reserve(16);
-  const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&hash_value);
+  const auto *bytes = reinterpret_cast<const uint8_t *>(&hash_value);
   for (int i = 0; i < 8; i++) {
     result += hex[bytes[i] >> 4];
     result += hex[bytes[i] & 0x0F];
   }
   return result;
+}
+
+std::string format_eta(const double seconds) {
+  if (seconds < 0 || seconds > 359999)
+    return "--";
+  const auto total = static_cast<std::uint64_t>(seconds + 0.5);
+  if (total >= 3600)
+    return std::to_string(total / 3600) + "h " +
+           std::to_string((total % 3600) / 60) + "m";
+  if (total >= 60)
+    return std::to_string(total / 60) + "m " + std::to_string(total % 60) + "s";
+  return std::to_string(total) + "s";
 }
 
 void verify_game_thread(const std::string &modes_csv) {
@@ -424,8 +435,45 @@ void verify_game_thread(const std::string &modes_csv) {
       }
     }
 
-    // Verify each file against disk
     std::uint32_t total = static_cast<std::uint32_t>(files_to_check.size());
+    std::uint64_t total_bytes = 0;
+    for (const manifest_entry &fe : files_to_check)
+      total_bytes += fe.expected_size;
+    std::uint64_t bytes_done = 0;
+    const auto verify_started = std::chrono::steady_clock::now();
+    auto last_report = verify_started - std::chrono::seconds(1);
+
+    const auto report_progress = [&](const std::string &fname,
+                                     const std::uint32_t index,
+                                     const std::uint64_t done,
+                                     const bool force) {
+      const auto now = std::chrono::steady_clock::now();
+      if (!force && now - last_report < std::chrono::milliseconds(120))
+        return;
+      last_report = now;
+      const double pct =
+          total_bytes ? static_cast<double>(done) /
+                            static_cast<double>(total_bytes) * 100.0
+                      : static_cast<double>(index) /
+                            static_cast<double>(std::max(total, 1u)) * 100.0;
+      const double elapsed =
+          std::chrono::duration<double>(now - verify_started).count();
+      std::string details = fname + " | " +
+                            ::workshop::human_readable_size(done) + " / " +
+                            ::workshop::human_readable_size(total_bytes);
+      if (elapsed > 1.0 && done > 0) {
+        const double speed = static_cast<double>(done) / elapsed;
+        details +=
+            " | " +
+            ::workshop::human_readable_size(static_cast<std::uint64_t>(speed)) +
+            "/s | ETA " +
+            format_eta(static_cast<double>(total_bytes - done) / speed);
+      }
+      details +=
+          " | File " + std::to_string(index + 1) + "/" + std::to_string(total);
+      set_verify_status("Verifying (" + mode_label + ")...",
+                        std::min(pct, 99.9), details);
+    };
     std::uint32_t ok_count = 0;
     std::uint32_t missing_count = 0;
     std::uint32_t size_mismatch_count = 0;
@@ -443,15 +491,13 @@ void verify_game_thread(const std::string &modes_csv) {
       }
 
       const manifest_entry &fe = files_to_check[i];
-      double pct = static_cast<double>(i) / static_cast<double>(total) * 100.0;
+      const std::uint64_t file_start = bytes_done;
 
       std::string fname = fe.path;
       const size_t slash = fname.rfind('/');
       if (slash != std::string::npos)
         fname = fname.substr(slash + 1);
-      set_verify_status("Verifying (" + mode_label + ")...", pct,
-                        fname + " (" + std::to_string(i + 1) + "/" +
-                            std::to_string(total) + ")");
+      report_progress(fname, i, bytes_done, true);
 
       component_stats &cs = comp_stats[fe.component];
       if (cs.display_name.empty())
@@ -487,11 +533,28 @@ void verify_game_thread(const std::string &modes_csv) {
                                       " (wrong size - " + cs.display_name +
                                       ")");
         } else if (!fe.expected_hash.empty()) {
-          const std::string actual_hash = compute_file_xxh3(full_path);
+          std::uint64_t hashed = 0;
+          const std::string actual_hash = compute_file_xxh3(
+              full_path, fe.expected_size, [&](const std::size_t got) {
+                hashed += got;
+                report_progress(fname, i, file_start + hashed, false);
+                return !verify_cancel_requested.load();
+              });
+          if (verify_cancel_requested) {
+            set_verify_status("Cancelled", 0.0, "");
+            verify_running = false;
+            return;
+          }
           if (actual_hash.empty()) {
-            // hash computation failed (IO error) -- size matched, treat as ok
-            ok_count++;
-            cs.ok++;
+            if (is_dlc_or_zc) {
+              warn_hash_count++;
+            } else {
+              hash_mismatch_count++;
+            }
+            cs.hash_mismatch++;
+            problematic_files.push_back("[" + severity + "] " + fe.path +
+                                        " (unreadable - " + cs.display_name +
+                                        ")");
           } else if (actual_hash != fe.expected_hash) {
             if (is_dlc_or_zc) {
               warn_hash_count++;
@@ -510,6 +573,7 @@ void verify_game_thread(const std::string &modes_csv) {
           cs.ok++;
         }
       }
+      bytes_done = file_start + fe.expected_size;
     }
 
     const std::uint32_t error_total =
@@ -1454,6 +1518,68 @@ bool restore_profile(const std::filesystem::path &backup) {
     return false;
   std::filesystem::rename(staging, profile, ec);
   return !ec;
+}
+
+void register_async_callbacks(html_frame *frame) {
+  struct async_jobs {
+    std::mutex mutex;
+    std::unordered_map<int, std::optional<CComVariant>> results;
+    int next_id = 0;
+  };
+  static async_jobs jobs;
+  static const std::set<std::string> allowed = {
+      "getStorageUsage",  "runDiagnostics",         "getModeFilesInfo",
+      "backUpProfile",    "restoreProfileBackup",   "deleteOldCrashReports",
+      "clearProfileData", "workshopListUnfinished", "workshopDiscardUnfinished",
+  };
+
+  frame->register_callback(
+      "callAsync",
+      [frame](const std::vector<html_argument> &params) -> CComVariant {
+        if (params.empty() || !params[0].is_string())
+          return CComVariant(-1);
+        const std::string name = params[0].get_string();
+        if (!allowed.contains(name))
+          return CComVariant(-1);
+        auto callback = frame->get_callback(frame->get_callback_id(name));
+        if (!callback)
+          return CComVariant(-1);
+
+        std::vector<html_argument> args(params.begin() + 1, params.end());
+        int id;
+        {
+          std::scoped_lock lock(jobs.mutex);
+          id = ++jobs.next_id;
+          jobs.results.emplace(id, std::nullopt);
+        }
+        std::thread([callback = std::move(callback), args = std::move(args),
+                     id]() {
+          CComVariant result;
+          try {
+            result = callback(args).get();
+          } catch (...) {
+          }
+          std::scoped_lock lock(jobs.mutex);
+          jobs.results[id] = std::move(result);
+        }).detach();
+        return CComVariant(id);
+      });
+
+  frame->register_callback(
+      "asyncResult",
+      [](const std::vector<html_argument> &params) -> CComVariant {
+        if (params.empty() || !params[0].is_number())
+          return CComVariant("__gone");
+        std::scoped_lock lock(jobs.mutex);
+        const auto it = jobs.results.find(params[0].get_number());
+        if (it == jobs.results.end())
+          return CComVariant("__gone");
+        if (!it->second)
+          return CComVariant("__pending");
+        CComVariant result = std::move(*it->second);
+        jobs.results.erase(it);
+        return result;
+      });
 }
 } // namespace
 
@@ -3214,6 +3340,8 @@ bool run() {
           window.get_window()->close();
           return {};
         });
+
+    register_async_callbacks(window.get_html_frame());
 
     // window.get_html_frame()->load_html(utils::nt::load_resource(MENU_MAIN));
     window.get_html_frame()->load_url(path_to_file_url(get_launcher_ui_file()));
