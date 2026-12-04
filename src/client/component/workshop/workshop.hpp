@@ -37,6 +37,7 @@ struct content_info {
   uint64_t built{};
 };
 content_info mod_content(const std::string_view &id);
+void clear_content_cache();
 content_info usermap_content(const std::string_view &mapname);
 content_info loaded_mod_content();
 content_info loaded_usermap_content();

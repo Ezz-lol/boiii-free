@@ -15,8 +15,6 @@
 #include <utils/string.hpp>
 
 #include <curl/curl.h>
-#include <frozen/string.h>
-#include <frozen/unordered_set.h>
 #include <fstream>
 
 namespace fastdl {
@@ -76,27 +74,10 @@ std::string get_hash(const std::string &data) {
   return utils::cryptography::sha1::compute(data, true);
 }
 
-bool is_game_asset(const std::filesystem::path &file) {
-  constexpr frozen::string ASSET_FILE_EXT_ARRAY[] = {
-      ".atr",       ".ani",       ".bin",       ".cfg",       ".csc",
-      ".csh",       ".csv",       ".cur",       ".d3bsp",     ".d3dbsp",
-      ".ddldata",   ".ddldata_0", ".ddldata_1", ".ddldata_2", ".ddldata_3",
-      ".ddldata_4", ".deps",      ".dll",       ".fd",        ".ff",
-      ".graph",     ".gsc",       ".gsh",       ".gz",        ".ico",
-      ".jpeg",      ".jpg",       ".json",      ".lua",       ".map",
-      ".md",        ".mkv",       ".patch",     ".png",       ".sabl",
-      ".sabs",      ".script",    ".ttf",       ".txt",       ".vision",
-      ".xpak",      ".zip",       ".zone",
-
-  };
-  constexpr frozen::unordered_set<frozen::string,
-                                  std::size(ASSET_FILE_EXT_ARRAY)>
-      ASSET_FILE_EXTS = frozen::make_unordered_set(ASSET_FILE_EXT_ARRAY);
-
-  const std::filesystem::path file_ext = file.extension();
-  const std::string file_ext_str =
-      utils::string::to_lower(file_ext.generic_string());
-  return ASSET_FILE_EXTS.contains(std::string_view(file_ext_str));
+bool is_streamed_asset(const std::filesystem::path &file) {
+  const std::string ext =
+      utils::string::to_lower(file.extension().generic_string());
+  return ext == ".xpak" || ext == ".mkv";
 }
 
 void show_ingame_error(const std::string &error) {
@@ -335,7 +316,7 @@ bool is_file_outdated(const updater::file_info &file,
     return true;
   }
 
-  if (!is_game_asset(file.name)) {
+  if (!is_streamed_asset(file.name)) {
     std::ifstream ifs(local_path, std::ios::binary);
     const std::string hash = get_hash(ifs);
     ifs.close();
@@ -398,18 +379,26 @@ void perform_download(const std::shared_ptr<download_context> &context) {
     for (const updater::file_info &file : outdated_files) {
       total_download_size += file.size;
     }
-    const double size_gb =
-        static_cast<double>(total_download_size) / (1024.0 * 1024.0 * 1024.0);
+    const double size_mb =
+        static_cast<double>(total_download_size) / (1024.0 * 1024.0);
+    const std::string size_text =
+        size_mb >= 1024.0 ? std::format("{:.2f} GB", size_mb / 1024.0)
+                          : std::format("{:.2f} MB", size_mb);
+    const bool installed = utils::io::directory_exists(context->item_path);
 
     const std::shared_ptr<std::promise<bool>> answer =
         std::make_shared<std::promise<bool>>();
     std::future<bool> accepted = answer->get_future();
     imgui_overlay::show_confirmation(
         std::format("FastDL - {} Download", game::toString(context->type)),
-        utils::string::va(
-            "You don't have this content. Would you like to download "
-            "it?\nName: %s\nDownload size: %.2f GB",
-            context->item_name.data(), size_gb),
+        installed
+            ? std::format("Your version doesn't match the server's. Download "
+                          "the server's version?\nName: {}\nChanged files: "
+                          "{}\nDownload size: {}",
+                          context->item_name, outdated_files.size(), size_text)
+            : std::format("You don't have this content. Would you like to "
+                          "download it?\nName: {}\nDownload size: {}",
+                          context->item_name, size_text),
         [answer] { answer->set_value(true); },
         [answer] { answer->set_value(false); });
 

@@ -122,6 +122,11 @@ const game::ugc::UGCItem *find_mod(const std::string_view &id) {
 }
 } // namespace
 
+void clear_content_cache() {
+  const std::scoped_lock lock(cache_mutex);
+  cache.clear();
+}
+
 content_info mod_content(const std::string_view &id) {
   if (id.empty() || id == "usermaps") {
     return {};

@@ -1446,6 +1446,7 @@ bool start_fastdl(game::ZoneType zoneType, const std::string_view &name,
     context->success_callback = [title = std::string(name)] {
       scheduler::once(
           [title] {
+            clear_content_cache();
             game::ugc::UGC_LoadPools_Impl();
             const std::string reconnect = get_pending_download_reconnect();
             if (reconnect.empty()) {
@@ -1564,11 +1565,20 @@ bool check_matching_content(const std::string_view &mod,
     const content_info local = mod_content(mod);
     if (!local.hash.empty() && local.hash != server_mod.hash) {
       if (!is_busy_downloading()) {
+        const std::string name(mod);
         const std::string id = utils::string::is_numeric(mod.data())
                                    ? std::string(mod)
                                    : resolve_mod_workshop_id(mod);
-        report_version_mismatch(game::ZoneType::MOD, mod, id, local.built,
-                                server_mod.built);
+        const uint64_t local_built = local.built;
+        const uint64_t server_built = server_mod.built;
+        const auto report = [name, id, local_built, server_built] {
+          report_version_mismatch(game::ZoneType::MOD, name, id, local_built,
+                                  server_built);
+        };
+        if (base_uri.empty() ||
+            !start_fastdl(game::ZoneType::MOD, mod, id, base_uri, report)) {
+          report();
+        }
       }
       return false;
     }
