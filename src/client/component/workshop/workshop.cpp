@@ -1499,14 +1499,35 @@ void report_version_mismatch(game::ZoneType zoneType,
       std::format("{} '{}'", game::toString(zoneType), name);
   if (local_built && server_built > local_built &&
       utils::string::is_numeric(workshop_id.data())) {
-    const std::string id(workshop_id);
-    imgui_overlay::show_confirmation(
-        std::format("{} update needed", game::toString(zoneType)),
-        std::format("This server runs a newer version of the {} than "
-                    "yours.\n\nDownload the latest version from the Workshop "
-                    "now?",
-                    what),
-        [id, zoneType] { start_download(id, zoneType); });
+    std::thread([id = std::string(workshop_id), zoneType, what] {
+      const std::vector<item_details> details = get_details({id});
+      const std::filesystem::path folder = find_installed(id);
+      const uint64_t installed = folder.empty() ? 0 : newest_write_time(folder);
+      const bool workshop_newer = details.empty() || !details[0].time_updated ||
+                                  installed < details[0].time_updated;
+      scheduler::once(
+          [id, zoneType, what, workshop_newer] {
+            if (!workshop_newer) {
+              game::ui::UI_OpenErrorPopupWithMessage(
+                  game::LOCAL_CLIENT_0, game::errorCode::UI,
+                  std::format("This server runs a newer version of the {} "
+                              "than the one on the Workshop. The server "
+                              "owner needs to upload it to the Workshop "
+                              "before you can join.",
+                              what)
+                      .c_str());
+              return;
+            }
+            imgui_overlay::show_confirmation(
+                std::format("{} update needed", game::toString(zoneType)),
+                std::format("This server runs a newer version of the {} "
+                            "than yours.\n\nDownload the latest version from "
+                            "the Workshop now?",
+                            what),
+                [id, zoneType] { start_download(id, zoneType); });
+          },
+          scheduler::pipeline::main);
+    }).detach();
     return;
   }
 
