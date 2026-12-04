@@ -4,7 +4,7 @@
 
 #include <utils/hook.hpp>
 
-#include <mmeapi.h>
+#include <mmsystem.h>
 #include <sstream>
 
 namespace game {

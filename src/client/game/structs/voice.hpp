@@ -4,7 +4,7 @@
 
 #include <windows.h>
 
-#include <mmeapi.h>
+#include <mmsystem.h>
 
 #include <dsound.h>
 
