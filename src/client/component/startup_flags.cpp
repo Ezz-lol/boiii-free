@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "scheduler.hpp"
+#include "startup_flags.hpp"
 
 #include <game/utils.hpp>
 #include <loader/component_loader.hpp>
@@ -47,7 +48,9 @@ bool is_flag(const std::string &arg) {
          std::isalpha(static_cast<unsigned char>(arg[1]));
 }
 
-void apply_command_line_dvars() {
+} // namespace
+
+void apply_command_line_dvars(const bool only_changed) {
   const auto args = get_command_line_args();
   std::string buffer{};
 
@@ -68,9 +71,16 @@ void apply_command_line_dvars() {
       value.append(args[end]);
     }
 
-    buffer.append(
-        std::format("{} {} \"{}\"\n", command.substr(1), args[i + 1], value));
+    const std::string &name = args[i + 1];
     i = end - 1;
+    if (only_changed) {
+      game::EngineDependentDvarMut dvar = game::get_dvar(name.c_str());
+      if (dvar && dvar.to_string() == value) {
+        continue;
+      }
+    }
+    buffer.append(
+        std::format("{} {} \"{}\"\n", command.substr(1), name, value));
   }
 
   if (!buffer.empty()) {
@@ -80,8 +90,10 @@ void apply_command_line_dvars() {
   }
 }
 
+namespace {
+
 void apply_startup_flags() {
-  apply_command_line_dvars();
+  apply_command_line_dvars(false);
 
   if (utils::flags::has_flag("borderless")) {
     game::r_fullscreen->set(2);

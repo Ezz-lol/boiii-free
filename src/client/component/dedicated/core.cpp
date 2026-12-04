@@ -2,6 +2,9 @@
 
 #include <loader/component_loader.hpp>
 
+#include "../scheduler.hpp"
+#include "../startup_flags.hpp"
+
 #include <utils/flags.hpp>
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
@@ -139,6 +142,13 @@ struct component final : server_component {
   DEFINE_COMPONENT_NAME("core");
 
   void post_unpack() override {
+    scheduler::once(
+        [] {
+          scheduler::once([] { startup_flags::apply_command_line_dvars(true); },
+                          scheduler::pipeline::main);
+        },
+        scheduler::pipeline::main);
+
     // Fix infinite loop
     utils::hook::jump(0x1402E86B0_g, scr_are_textures_loaded_stub);
 
