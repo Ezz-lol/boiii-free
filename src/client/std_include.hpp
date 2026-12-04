@@ -33,6 +33,8 @@ inline constexpr auto BINARY_PAYLOAD_SIZE = 0x14000000;
 
 #include <windows.h> // IWYU pragma: export
 
+#include <mmsystem.h> // IWYU pragma: export
+
 #include <mshtmhst.h> // IWYU pragma: export
 #include <mshtml.h>   // IWYU pragma: export
 
