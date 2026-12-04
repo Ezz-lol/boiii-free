@@ -32,6 +32,7 @@ inline constexpr auto BINARY_PAYLOAD_SIZE = 0x14000000;
 #define WIN32_LEAN_AND_MEAN
 
 #include <windows.h> // IWYU pragma: export
+
 #include <mmsystem.h> // IWYU pragma: export
 
 #include <mshtmhst.h> // IWYU pragma: export

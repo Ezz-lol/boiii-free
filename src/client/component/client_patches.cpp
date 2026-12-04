@@ -19,7 +19,7 @@
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
 
-#include <mmeapi.h>
+#include <mmsystem.h>
 
 namespace client_patches {
 namespace {
