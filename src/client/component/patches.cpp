@@ -56,6 +56,20 @@ void Sys_Error_LogCaller(const char *fmt, ...) {
 #define MINUTE 60 * SECOND
 #define HOUR 60 * MINUTE
 
+void vertex_type_error_stub(const char *, int32_t, int32_t, const char *fmt,
+                            ...) {
+  static std::atomic_bool reported;
+  if (reported.exchange(true)) {
+    return;
+  }
+  char buffer[0x400];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf_s(buffer, _TRUNCATE, fmt, ap);
+  va_end(ap);
+  game::println("Skipped surface: {}", buffer);
+}
+
 void com_error_stub(const char *file, int32_t line, game::errorParm code,
                     const char *fmt, ...) {
   void *callerAddr = _ReturnAddress();
@@ -392,6 +406,10 @@ struct component final : generic_component {
 #endif
     // Clientfield Mismatch -> recoverable ERR_DROP
     com_error_hook.create(game::com::Com_Error_, com_error_stub);
+    if (game::is_client()) {
+      utils::hook::call(game::gfx::draw::RB_CheckVertexType.offset(0xB9),
+                        vertex_type_error_stub);
+    }
     utils::hook::nop(game::com::Com_Error_PrintErrorCall.get(), 5);
     utils::hook::nop(game::com::Com_ErrorCleanup_PrintErrorCall.get(), 5);
     utils::hook::nop(game::com::Com_ErrorCleanup_PrintDisconnectCall.get(), 5);

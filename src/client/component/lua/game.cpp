@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include <game/impl/db/db.hpp>
 #include <game/ui_scripting/execution.hpp>
 #include <game/utils.hpp>
 
@@ -47,20 +48,11 @@ template <typename F> luaReturnCount_e call(lua_State *luaVM, F f) {
 }
 
 bool is_mod_rawfile(const std::string &name) {
-  const void *data =
-      DB_FindXAssetHeader(XAssetType::RAWFILE, name.c_str(), false, 0).data;
-  if (!data) {
-    return false;
-  }
-  for (const pool::XAssetEntryPoolEntry &item : pool::g_assetEntryPool->pool) {
-    const XAssetEntry &entry = item.entry;
-    if (entry.inuse && entry.asset.type == XAssetType::RAWFILE &&
-        entry.asset.header.data == data) {
-      return (*xzone::g_zoneNames)[entry.zoneIndex].zoneType ==
+  const XAssetEntry *entry =
+      game::db::xasset::DB_FindXAssetEntry(XAssetType::RAWFILE, name.c_str());
+  return entry && entry->zoneIndex &&
+         (*xzone::g_zoneNames)[entry->zoneIndex].zoneType ==
              game::ZoneType::MOD;
-    }
-  }
-  return false;
 }
 
 table social_player(const game::XUID id, const std::string &name) {
