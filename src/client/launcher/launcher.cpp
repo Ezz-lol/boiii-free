@@ -8,6 +8,8 @@
 #include <utils/string.hpp>
 
 #include "component/auth.hpp"
+#include "component/friend_requests.hpp"
+#include "component/steam_account.hpp"
 #include "component/workshop/workshop.hpp"
 #include "html/html_window.hpp"
 #include "launcher.hpp"
@@ -751,6 +753,271 @@ bool is_safe_workshop_item_path(const std::filesystem::path &target) {
       return true;
   }
   return false;
+}
+
+struct friend_job_state {
+  std::mutex mutex;
+  bool busy{};
+  bool ok{};
+  bool changed{};
+  std::vector<friend_requests::request_entry> incoming;
+  std::vector<friend_requests::request_entry> outgoing;
+  std::string last_action;
+  std::string last_status;
+  uint64_t last_target{};
+  std::vector<friend_requests::presence> presence;
+  std::unordered_map<uint64_t, std::string> avatars;
+  std::string self_avatar;
+};
+
+friend_job_state friend_jobs;
+
+constexpr const char *AVATAR_CACHE_FILE = "boiii_players/user/avatar_cache.json";
+constexpr int64_t AVATAR_CACHE_LIFETIME = 60 * 60 * 24;
+
+std::mutex avatar_mutex;
+std::unordered_map<uint64_t, std::pair<std::string, int64_t>> avatar_cache;
+bool avatar_cache_loaded{};
+
+void load_avatar_cache() {
+  if (avatar_cache_loaded)
+    return;
+  avatar_cache_loaded = true;
+  std::string data;
+  rapidjson::Document doc;
+  if (!utils::io::read_file(AVATAR_CACHE_FILE, &data) ||
+      doc.Parse(data.c_str()).HasParseError() || !doc.IsObject())
+    return;
+  for (auto it = doc.MemberBegin(); it != doc.MemberEnd(); ++it) {
+    if (!it->value.IsObject() || !it->value.HasMember("url") ||
+        !it->value["url"].IsString() || !it->value.HasMember("time") ||
+        !it->value["time"].IsInt64())
+      continue;
+    avatar_cache[std::strtoull(it->name.GetString(), nullptr, 10)] = {
+        it->value["url"].GetString(), it->value["time"].GetInt64()};
+  }
+}
+
+void save_avatar_cache() {
+  rapidjson::StringBuffer buffer;
+  rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+  writer.StartObject();
+  for (const auto &[steam_id, entry] : avatar_cache) {
+    writer.Key(std::to_string(steam_id).c_str());
+    writer.StartObject();
+    writer.Key("url");
+    writer.String(entry.first.c_str());
+    writer.Key("time");
+    writer.Int64(entry.second);
+    writer.EndObject();
+  }
+  writer.EndObject();
+  utils::io::write_file(AVATAR_CACHE_FILE,
+                        std::string(buffer.GetString(), buffer.GetSize()));
+}
+
+std::string steam_avatar_url(const uint64_t steam_id) {
+  if (!steam_id)
+    return {};
+
+  const int64_t now = std::time(nullptr);
+  {
+    std::scoped_lock lock(avatar_mutex);
+    load_avatar_cache();
+    const auto found = avatar_cache.find(steam_id);
+    if (found != avatar_cache.end() &&
+        now - found->second.second < AVATAR_CACHE_LIFETIME)
+      return found->second.first;
+  }
+
+  std::string url;
+  const std::optional<std::string> xml = utils::http::get_data(
+      "https://steamcommunity.com/profiles/" + std::to_string(steam_id) +
+          "/?xml=1",
+      {}, {}, 1);
+  if (xml) {
+    const std::string open = "<avatarFull><![CDATA[";
+    const size_t start = xml->find(open);
+    const size_t end =
+        start == std::string::npos ? start : xml->find("]]>", start);
+    if (start != std::string::npos && end != std::string::npos) {
+      url = xml->substr(start + open.size(), end - start - open.size());
+      if (!url.starts_with("https://"))
+        url.clear();
+    }
+  }
+
+  std::scoped_lock lock(avatar_mutex);
+  if (url.empty()) {
+    const auto found = avatar_cache.find(steam_id);
+    return found != avatar_cache.end() ? found->second.first : std::string{};
+  }
+  avatar_cache[steam_id] = {url, now};
+  save_avatar_cache();
+  return url;
+}
+
+std::optional<uint64_t> published_steam_id;
+
+std::string launcher_player_name() {
+  const std::optional<std::string> stored = utils::properties::load("playerName");
+  std::string name = stored ? sanitize_player_name(*stored) : std::string{};
+  if (name.empty())
+    name = sanitize_player_name(utils::nt::get_user_name());
+  return name.empty() ? std::string("Player") : name;
+}
+
+void run_friend_job(const std::string &action, const uint64_t target,
+                    const std::string &target_name) {
+  const std::string name = launcher_player_name();
+  bool changed{};
+  std::string status = "ok";
+
+  const friend_requests::event_handler apply =
+      [&changed](const friend_requests::friend_event &event) {
+        if (event.accepted)
+          friend_requests::add_local_friend(event.id, event.name);
+        else
+          friend_requests::remove_local_friend(event.id);
+        changed = true;
+      };
+
+  if (action != "sync") {
+    if (action == "remove") {
+      friend_requests::remove_local_friend(target);
+      changed = true;
+    }
+    status = action == "sendname"
+                 ? friend_requests::send_action(action, 0, target_name)
+                 : friend_requests::send_action(action, target, name);
+  }
+
+  const friend_requests::snapshot result = friend_requests::sync(name, apply);
+
+  std::vector<uint64_t> friend_ids;
+  {
+    std::string data;
+    rapidjson::Document doc;
+    if (utils::io::read_file("boiii_players/user/friends.json", &data) &&
+        !doc.Parse(data.c_str()).HasParseError() && doc.IsArray()) {
+      for (const auto &item : doc.GetArray()) {
+        if (!item.IsObject() || !item.HasMember("steam_id"))
+          continue;
+        const auto &value = item["steam_id"];
+        const uint64_t id =
+            value.IsUint64()   ? value.GetUint64()
+            : value.IsString() ? std::strtoull(value.GetString(), nullptr, 10)
+                               : 0;
+        if (id)
+          friend_ids.push_back(id);
+      }
+    }
+  }
+  std::vector<friend_requests::presence> presence =
+      friend_requests::lookup_presence(friend_ids);
+
+  const uint64_t own_steam_id =
+      steam_account::is_enabled() && steam_account::owns_game()
+          ? steam_account::get_steam_id()
+          : 0;
+  if (!published_steam_id || *published_steam_id != own_steam_id) {
+    if (friend_requests::send_action("steam", own_steam_id, name) == "ok")
+      published_steam_id = own_steam_id;
+  }
+
+  std::vector<uint64_t> profile_ids = friend_ids;
+  for (const auto &entry : result.incoming)
+    profile_ids.push_back(entry.id);
+  for (const auto &entry : result.outgoing)
+    profile_ids.push_back(entry.id);
+  {
+    std::string data;
+    rapidjson::Document doc;
+    if (utils::io::read_file("boiii_players/user/recent_players.json", &data) &&
+        !doc.Parse(data.c_str()).HasParseError() && doc.IsArray()) {
+      for (const auto &item : doc.GetArray()) {
+        if (profile_ids.size() >= 64)
+          break;
+        if (item.IsObject() && item.HasMember("steam_id") &&
+            item["steam_id"].IsUint64() &&
+            std::ranges::find(profile_ids, item["steam_id"].GetUint64()) ==
+                profile_ids.end())
+          profile_ids.push_back(item["steam_id"].GetUint64());
+      }
+    }
+  }
+
+  std::unordered_map<uint64_t, std::string> avatars;
+  for (const friend_requests::profile &entry :
+       friend_requests::lookup_profiles(profile_ids)) {
+    if (entry.online) {
+      const auto found =
+          std::ranges::find_if(presence, [&](const auto &item) {
+            return item.id == entry.id;
+          });
+      if (found == presence.end())
+        presence.push_back({entry.id, friend_requests::presence_state::online,
+                            {}});
+      else if (found->state == friend_requests::presence_state::offline)
+        found->state = friend_requests::presence_state::online;
+    }
+    const std::string url = steam_avatar_url(entry.steam_id);
+    if (!url.empty())
+      avatars[entry.id] = url;
+  }
+  const std::string self_avatar = steam_avatar_url(own_steam_id);
+
+  std::scoped_lock lock(friend_jobs.mutex);
+  friend_jobs.ok = result.ok;
+  if (result.ok) {
+    friend_jobs.incoming = result.incoming;
+    friend_jobs.outgoing = result.outgoing;
+  }
+  friend_jobs.changed = friend_jobs.changed || changed;
+  friend_jobs.presence = std::move(presence);
+  friend_jobs.avatars = std::move(avatars);
+  friend_jobs.self_avatar = self_avatar;
+  friend_jobs.last_action = action;
+  friend_jobs.last_target = target;
+  friend_jobs.last_status = action == "sync" && !result.ok ? "" : status;
+  friend_jobs.busy = false;
+}
+
+void write_request_entries(
+    rapidjson::Writer<rapidjson::StringBuffer> &writer,
+    const std::vector<friend_requests::request_entry> &entries) {
+  writer.StartArray();
+  for (const friend_requests::request_entry &entry : entries) {
+    writer.StartObject();
+    writer.Key("id");
+    writer.String(std::to_string(entry.id).c_str());
+    writer.Key("name");
+    writer.String(entry.name.c_str());
+    writer.Key("time");
+    writer.Int64(entry.time);
+    writer.EndObject();
+  }
+  writer.EndArray();
+}
+
+const char *cloud_identity_name(const auth::cloud_identity state) {
+  switch (state) {
+  case auth::cloud_identity::disabled:
+    return "disabled";
+  case auth::cloud_identity::unavailable:
+    return "unavailable";
+  case auth::cloud_identity::no_steam:
+    return "no_steam";
+  case auth::cloud_identity::not_owned:
+    return "not_owned";
+  case auth::cloud_identity::empty:
+    return "empty";
+  case auth::cloud_identity::synced:
+    return "synced";
+  case auth::cloud_identity::different:
+    return "different";
+  }
+  return "unavailable";
 }
 
 } // namespace
@@ -2309,6 +2576,41 @@ bool run() {
         std::filesystem::path("boiii_players") / "user" / "friends.json";
 
     window.get_html_frame()->register_callback(
+        "readRecentPlayers",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          std::string data;
+          rapidjson::Document doc;
+          if (!utils::io::read_file("boiii_players/user/recent_players.json",
+                                    &data) ||
+              doc.Parse(data.c_str()).HasParseError() || !doc.IsArray())
+            return CComVariant("[]");
+
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          writer.StartArray();
+          for (const auto &item : doc.GetArray()) {
+            if (!item.IsObject() || !item.HasMember("steam_id") ||
+                !item["steam_id"].IsUint64())
+              continue;
+            writer.StartObject();
+            writer.Key("steam_id");
+            writer.String(std::to_string(item["steam_id"].GetUint64()).c_str());
+            writer.Key("name");
+            writer.String(item.HasMember("name") && item["name"].IsString()
+                              ? item["name"].GetString()
+                              : "");
+            writer.Key("last_seen");
+            writer.Int64(item.HasMember("last_seen") &&
+                                 item["last_seen"].IsInt64()
+                             ? item["last_seen"].GetInt64()
+                             : 0);
+            writer.EndObject();
+          }
+          writer.EndArray();
+          return CComVariant(buffer.GetString());
+        });
+
+    window.get_html_frame()->register_callback(
         "readFriendIdentity",
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
           const game::XUID friend_code = auth::get_client_guid();
@@ -2513,6 +2815,217 @@ bool run() {
                                 std::string(buf.GetString(), buf.GetSize()));
 
           return CComVariant("ok");
+        });
+
+    window.get_html_frame()->register_callback(
+        "friendRequestsStart",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.size() < 2 || !params[0].is_string() ||
+              !params[1].is_string())
+            return CComVariant("error");
+
+          const std::string action = params[0].get_string();
+          static const std::set<std::string> actions = {
+              "sync",   "send",   "sendname", "accept",
+              "decline", "cancel", "remove"};
+          if (!actions.contains(action))
+            return CComVariant("error");
+
+          std::string target_name;
+          uint64_t target = 0;
+          if (action == "sendname") {
+            target_name = params[1].get_string();
+            utils::string::trim(target_name);
+            if (target_name.empty() || target_name.size() > 32)
+              return CComVariant("error");
+          } else {
+            target = std::strtoull(params[1].get_string().c_str(), nullptr, 10);
+            if (action != "sync" && target == 0)
+              return CComVariant("error");
+          }
+
+          {
+            std::scoped_lock lock(friend_jobs.mutex);
+            if (friend_jobs.busy)
+              return CComVariant("busy");
+            friend_jobs.busy = true;
+          }
+
+          std::thread([action, target, target_name] {
+            try {
+              run_friend_job(action, target, target_name);
+            } catch (...) {
+              std::scoped_lock lock(friend_jobs.mutex);
+              friend_jobs.last_action = action;
+              friend_jobs.last_target = target;
+              friend_jobs.last_status.clear();
+              friend_jobs.busy = false;
+            }
+          }).detach();
+          return CComVariant("ok");
+        });
+
+    window.get_html_frame()->register_callback(
+        "friendRequestsState",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          {
+            std::scoped_lock lock(friend_jobs.mutex);
+            writer.StartObject();
+            writer.Key("busy");
+            writer.Bool(friend_jobs.busy);
+            writer.Key("ok");
+            writer.Bool(friend_jobs.ok);
+            writer.Key("changed");
+            writer.Bool(friend_jobs.changed);
+            writer.Key("incoming");
+            write_request_entries(writer, friend_jobs.incoming);
+            writer.Key("outgoing");
+            write_request_entries(writer, friend_jobs.outgoing);
+            writer.Key("presence");
+            writer.StartObject();
+            for (const friend_requests::presence &entry :
+                 friend_jobs.presence) {
+              writer.Key(std::to_string(entry.id).c_str());
+              writer.StartObject();
+              writer.Key("state");
+              writer.String(
+                  entry.state == friend_requests::presence_state::joinable
+                      ? "joinable"
+                  : entry.state == friend_requests::presence_state::online
+                      ? "online"
+                      : "offline");
+              writer.Key("secret");
+              writer.String(entry.secret.c_str());
+              writer.EndObject();
+            }
+            writer.EndObject();
+            writer.Key("avatars");
+            writer.StartObject();
+            for (const auto &[id, url] : friend_jobs.avatars) {
+              writer.Key(std::to_string(id).c_str());
+              writer.String(url.c_str());
+            }
+            writer.EndObject();
+            writer.Key("selfAvatar");
+            writer.String(friend_jobs.self_avatar.c_str());
+            writer.Key("last");
+            writer.StartObject();
+            writer.Key("action");
+            writer.String(friend_jobs.last_action.c_str());
+            writer.Key("target");
+            writer.String(std::to_string(friend_jobs.last_target).c_str());
+            writer.Key("status");
+            writer.String(friend_jobs.last_status.c_str());
+            writer.EndObject();
+            writer.EndObject();
+            if (!friend_jobs.busy)
+              friend_jobs.changed = false;
+          }
+          return CComVariant(buffer.GetString());
+        });
+
+    window.get_html_frame()->register_callback(
+        "setPendingJoin",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.empty() || !params[0].is_string())
+            return CComVariant("error");
+          const std::string secret = params[0].get_string();
+          if (!secret.starts_with("ezz:1:") || secret.size() > 127)
+            return CComVariant("error");
+          SetEnvironmentVariableA("EZZ_PENDING_JOIN", secret.c_str());
+          return CComVariant("ok");
+        });
+
+    window.get_html_frame()->register_callback(
+        "getSteamIdentity",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          writer.StartObject();
+          writer.Key("enabled");
+          writer.Bool(steam_account::is_enabled());
+          writer.Key("state");
+          writer.String(cloud_identity_name(auth::get_cloud_identity()));
+          writer.Key("name");
+          writer.String(steam_account::is_enabled()
+                            ? steam_account::get_persona_name().c_str()
+                            : "");
+          writer.Key("hasLocal");
+          writer.Bool(auth::has_local_identity());
+          writer.EndObject();
+          return CComVariant(buffer.GetString());
+        });
+
+    window.get_html_frame()->register_callback(
+        "steamConnect",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          std::string status = "ok";
+          std::string identity = "synced";
+          std::string name;
+
+          steam_account::set_enabled(true);
+          if (!steam_account::is_available()) {
+            status = "no_steam";
+          } else if (!steam_account::owns_game()) {
+            status = "not_owned";
+          } else {
+            name = steam_account::get_persona_name();
+            switch (auth::get_cloud_identity()) {
+            case auth::cloud_identity::different:
+              identity = "different";
+              break;
+            case auth::cloud_identity::empty:
+              identity =
+                  auth::upload_identity_to_cloud() ? "uploaded" : "local";
+              break;
+            case auth::cloud_identity::synced:
+              identity = "synced";
+              break;
+            default:
+              identity = "local";
+              break;
+            }
+          }
+
+          if (status != "ok")
+            steam_account::set_enabled(false);
+
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          writer.StartObject();
+          writer.Key("status");
+          writer.String(status.c_str());
+          writer.Key("identity");
+          writer.String(identity.c_str());
+          writer.Key("name");
+          writer.String(name.c_str());
+          writer.EndObject();
+          return CComVariant(buffer.GetString());
+        });
+
+    window.get_html_frame()->register_callback(
+        "steamDisconnect",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          steam_account::set_enabled(false);
+          return CComVariant("ok");
+        });
+
+    window.get_html_frame()->register_callback(
+        "steamIdentityAction",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.empty() || !params[0].is_string())
+            return CComVariant("error");
+          const std::string action = params[0].get_string();
+          bool result{};
+          if (action == "use")
+            result = auth::use_cloud_identity();
+          else if (action == "local")
+            result = auth::use_local_identity();
+          else if (action == "upload")
+            result = auth::upload_identity_to_cloud();
+          return CComVariant(result ? "ok" : "error");
         });
 
     window.get_html_frame()->register_callback(

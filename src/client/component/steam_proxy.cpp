@@ -11,6 +11,7 @@
 #include <steam/interface.hpp>
 #include <steam/steam.hpp>
 
+#include "steam_account.hpp"
 #include "steam_proxy.hpp"
 
 #include "scheduler.hpp"
@@ -32,7 +33,8 @@ steam::interface client_friends{};
 steam::interface client_ugc{};
 
 constexpr uint32_t workshop_app_id = 311210;
-constexpr uint32_t launch_app_id = 480;
+constexpr uint32_t launch_app_id = 311210;
+std::atomic_bool presence_active{false};
 
 // real ISteamFriends from steamclient64.dll for rich presence/invites
 steam::interface steam_friends_real{};
@@ -64,13 +66,7 @@ struct game_rich_presence_join_requested_t {
   char connect[256];
 };
 
-utils::hook::detour steam_bgetcallback_hook;
-
-bool steam_bgetcallback_stub(int32_t pipe, callback_msg_t *msg) {
-  const bool result = steam_bgetcallback_hook.invoke<bool>(pipe, msg);
-  if (!result || !msg)
-    return result;
-
+void handle_callback(const callback_msg_t *msg) {
   if (msg->callback_id == k_GameRichPresenceJoinRequested && msg->data &&
       msg->data_size >=
           static_cast<int>(sizeof(game_rich_presence_join_requested_t))) {
@@ -84,11 +80,40 @@ bool steam_bgetcallback_stub(int32_t pipe, callback_msg_t *msg) {
       pending_connect_friend_id = join->steam_id_friend;
     }
   }
-
-  return result;
 }
 
-std::atomic_bool hook_installed{false};
+__declspec(noinline) bool seh_next_callback(void *get, void *free_last,
+                                            const int32_t pipe,
+                                            callback_msg_t *msg) {
+  __try {
+    if (!reinterpret_cast<bool (*)(int32_t, callback_msg_t *)>(get)(pipe,
+                                                                   msg))
+      return false;
+    handle_callback(msg);
+    reinterpret_cast<bool (*)(int32_t)>(free_last)(pipe);
+    return true;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+}
+
+void pump_callbacks() {
+  if (!steam_client_module || !steam_pipe)
+    return;
+
+  static void *const get =
+      steam_client_module.get_proc<void *>("Steam_BGetCallback");
+  static void *const free_last =
+      steam_client_module.get_proc<void *>("Steam_FreeLastCallback");
+  if (!get || !free_last)
+    return;
+
+  callback_msg_t msg{};
+  for (int i = 0; i < 64; ++i) {
+    if (!seh_next_callback(get, free_last, steam_pipe, &msg))
+      break;
+  }
+}
 
 enum class ownership_state {
   success,
@@ -96,11 +121,6 @@ enum class ownership_state {
   nosteam,
   error,
 };
-
-bool is_disabled() {
-  static const bool disabled = utils::flags::has_flag("nosteam");
-  return disabled;
-}
 
 void set_pipe_app_id(const uint32_t app_id) {
   if (!client_utils) {
@@ -186,9 +206,6 @@ void *load_client_engine() {
 }
 
 void load_client() {
-  if (is_disabled())
-    return;
-
   SetEnvironmentVariableA("SteamAppId", game::APP_ID_STR.data());
 
   const std::filesystem::path steam_path =
@@ -271,8 +288,12 @@ ownership_state start_mod_unsafe(const std::string &title, size_t app_id) {
 
   app_id = launch_app_id;
 
-  if (is_disabled()) {
+  if (!steam_account::is_enabled()) {
     return ownership_state::success;
+  }
+
+  if (!steam_account::owns_game()) {
+    return ownership_state::unowned;
   }
 
   set_pipe_app_id(static_cast<uint32_t>(app_id));
@@ -296,6 +317,7 @@ ownership_state start_mod_unsafe(const std::string &title, size_t app_id) {
                            cmdline, our_directory, &game_id.bits, title.data(),
                            0, 0, 0);
 
+  presence_active = true;
   return ownership_state::success;
 }
 
@@ -368,7 +390,11 @@ struct component final : client_component {
 
 const utils::nt::library &get_overlay_module() { return steam_overlay_module; }
 
+bool is_presence_active() { return presence_active; }
+
 bool set_rich_presence(const std::string &key, const std::string &value) {
+  if (!presence_active)
+    return false;
   if (steam_friends_real) {
     try {
       return steam_friends_real.invoke<bool>(43, key.c_str(), value.c_str());
@@ -386,6 +412,8 @@ bool set_rich_presence(const std::string &key, const std::string &value) {
 }
 
 void clear_rich_presence() {
+  if (!presence_active)
+    return;
   if (steam_friends_real) {
     try {
       steam_friends_real.invoke<void>(44);
@@ -519,76 +547,11 @@ void access_subscribed_items(
   subscribed_items.access(callback);
 }
 
-void access_steam_friends(
-    const std::function<void(
-        const std::vector<std::pair<uint64_t, std::string>> &)> &callback) {
-  std::vector<std::pair<uint64_t, std::string>> result;
-  try {
-    if (!client_friends) {
-      callback(result);
-      return;
-    }
-
-    const int count = client_friends.invoke<int>("GetFriendCount", 0x04);
-    if (count <= 0) {
-      callback(result);
-      return;
-    }
-
-    for (int i = 0; i < count; ++i) {
-      const unsigned long long id =
-          client_friends.invoke<uint64_t>("GetFriendByIndex", i, 0x04);
-      if (id == 0)
-        continue;
-
-      steam::steam_id sid{};
-      sid.bits = id;
-      const int state =
-          client_friends.invoke<int>("GetFriendPersonaState", sid);
-      if (state == 0)
-        continue;
-
-      const char *name =
-          client_friends.invoke<const char *>("GetFriendPersonaName", sid);
-      result.emplace_back(id, name ? name : "Unknown");
-    }
-  } catch (...) {
-  }
-  callback(result);
-}
-
 std::string get_pending_game_invite(uint64_t *out_friend_id) {
   if (out_friend_id)
     *out_friend_id = 0;
 
-  // check +connect from command line (launched from Steam invite)
-  static bool checked_cmdline = false;
-  if (!checked_cmdline) {
-    checked_cmdline = true;
-    const CHAR *cmd = GetCommandLineA();
-    if (cmd) {
-      std::string cmdline(cmd);
-      const size_t pos = cmdline.find("+connect ");
-      if (pos != std::string::npos) {
-        std::string addr = cmdline.substr(pos + 9);
-        size_t end = addr.find(' ');
-        if (end != std::string::npos)
-          addr = addr.substr(0, end);
-        if (!addr.empty())
-          return addr;
-      }
-    }
-  }
-
-  // fallback: try to install hook if not done yet (e.g. post_unpack was too
-  // early)
-  if (!hook_installed.load() && steam_client_module) {
-    void *bget = steam_client_module.get_proc<void *>("Steam_BGetCallback");
-    if (bget) {
-      steam_bgetcallback_hook.create(bget, &steam_bgetcallback_stub);
-      hook_installed.store(true);
-    }
-  }
+  pump_callbacks();
 
   {
     std::scoped_lock lock(pending_connect_mutex);
@@ -609,100 +572,6 @@ std::string get_pending_game_invite() {
   return get_pending_game_invite(nullptr);
 }
 
-uint64_t get_own_steam_id() {
-  const auto valid_individual_id = [](const uint64_t id) {
-    return (id >> 56) == 1 && ((id >> 52) & 0xF) == 1 &&
-           ((id >> 32) & 0xFFFFF) == 1 && (id & 0xFFFFFFFF) != 0;
-  };
-  const auto accept = [&](const uint64_t id) {
-    return valid_individual_id(id) ? id : uint64_t{};
-  };
-
-  // Prefer the active Steam client identity.
-  if (client_user) {
-    try {
-      unsigned long long id = client_user.invoke<uint64_t>("GetSteamID");
-      if (const uint64_t accepted = accept(id))
-        return accepted;
-    } catch (...) {
-    }
-  }
-
-  // Try SteamClient017 path
-  if (steam_client && global_user && steam_pipe) {
-    try {
-      steam::interface rc(static_cast<void *>(steam_client));
-      void *user_iface =
-          rc.invoke<void *>(5, global_user, steam_pipe, "SteamUser021");
-      if (user_iface) {
-        steam::interface su(user_iface);
-        // ISteamUser021: GetHSteamUser=0, BLoggedOn=1, GetSteamID=2.
-        const unsigned long long id = su.invoke<uint64_t>(2);
-        if (const uint64_t accepted = accept(id))
-          return accepted;
-      }
-    } catch (...) {
-    }
-  }
-
-  // Steam's ActiveUser registry value is the same identity displayed by the
-  // launcher as the Friend Code. It is safer than accepting an arbitrary
-  // value returned by a mismatched Steam interface revision.
-  HKEY key{};
-  if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess",
-                    0, KEY_READ, &key) == ERROR_SUCCESS) {
-    DWORD account_id{};
-    DWORD type{};
-    DWORD size = sizeof(account_id);
-    const LSTATUS result =
-        RegQueryValueExW(key, L"ActiveUser", nullptr, &type,
-                         reinterpret_cast<BYTE *>(&account_id), &size);
-    RegCloseKey(key);
-    if (result == ERROR_SUCCESS && type == REG_DWORD && account_id != 0) {
-      const unsigned long long id = 76561197960265728ULL + account_id;
-      if (const uint64_t accepted = accept(id))
-        return accepted;
-    }
-  }
-
-  // ActiveUser can be zero while Steam is starting or in offline mode.
-  try {
-    const std::filesystem::path path =
-        std::filesystem::path(steam::SteamAPI_GetSteamInstallPath()) /
-        "config" / "loginusers.vdf";
-    std::ifstream file(path, std::ios::binary);
-    if (file) {
-      const std::string data((std::istreambuf_iterator<char>(file)), {});
-      const std::regex account_block(
-          R"steam("([0-9]{17})"\s*\{([\s\S]*?)\})steam", std::regex::icase);
-      const std::regex most_recent(R"steam("MostRecent"\s*"1")steam",
-                                   std::regex::icase);
-      uint64_t first_valid{};
-      for (std::sregex_iterator it =
-               std::sregex_iterator(data.begin(), data.end(), account_block);
-           it != std::sregex_iterator(); ++it) {
-        const unsigned long long id =
-            std::strtoull((*it)[1].str().c_str(), nullptr, 10);
-        if (!valid_individual_id(id))
-          continue;
-        if (!first_valid)
-          first_valid = id;
-        if (std::regex_search((*it)[2].str(), most_recent))
-          return accept(id);
-      }
-      if (first_valid)
-        return accept(first_valid);
-    }
-  } catch (...) {
-  }
-
-  // Last resort: accept the emulated identity only if it is a real SteamID64.
-  const uint64_t emulated =
-      steam::SteamUser() ? steam::SteamUser()->GetSteamID().bits : 0;
-  return accept(emulated);
-}
-
-void clear_invite_presence() { set_rich_presence("boiii_invite", ""); }
 } // namespace steam_proxy
 
 REGISTER_COMPONENT(steam_proxy::component)

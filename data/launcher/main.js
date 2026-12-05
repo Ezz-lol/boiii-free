@@ -4875,6 +4875,80 @@
   refreshModsGrid();
 
   var _friendsData = [];
+  var _friendPresence = {};
+  var _friendAvatars = {};
+  var _selfAvatar = "";
+  var _friendRequests = { incoming: [], outgoing: [] };
+  var _friendsTab = "friends";
+  var _recentPlayers = [];
+  var _friendJobQueue = [];
+  var _friendJobRunning = false;
+  var _steamInfo = { enabled: false, state: "disabled", name: "" };
+
+  var DEFAULT_AVATARS = [
+    "battery",
+    "blackjack",
+    "firebreak",
+    "nomad",
+    "outrider",
+    "prophet",
+    "reaper",
+    "ruin",
+    "seraph",
+    "spectre",
+  ];
+
+  var COPY_ICON =
+    '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>';
+  var friendsSearchInput = document.getElementById("friendsSearchInput");
+
+  function defaultAvatar(id) {
+    var text = String(id || "0");
+    var hash = 0;
+    for (var i = 0; i < text.length; i++) {
+      hash = (hash * 31 + text.charCodeAt(i)) % 2147483647;
+    }
+    return "avatars/" + DEFAULT_AVATARS[hash % DEFAULT_AVATARS.length] + ".jpg";
+  }
+
+  function avatarHtml(id, url) {
+    var src = url || defaultAvatar(id);
+    return (
+      '<div class="friend-avatar has-image"><img src="' +
+      escapeHtml(src) +
+      '" alt="" data-fallback="' +
+      escapeHtml(defaultAvatar(id)) +
+      '" /></div>'
+    );
+  }
+
+  function wireAvatarFallbacks(root) {
+    var images = root.querySelectorAll("img[data-fallback]");
+    for (var i = 0; i < images.length; i++) {
+      images[i].onerror = function () {
+        var fallback = this.getAttribute("data-fallback");
+        if (fallback && this.getAttribute("src") !== fallback) {
+          this.setAttribute("src", fallback);
+        }
+      };
+    }
+  }
+
+  function copyText(text, message) {
+    try {
+      if (window.clipboardData) window.clipboardData.setData("Text", text);
+      else if (navigator.clipboard) navigator.clipboard.writeText(text);
+      showToast(message);
+    } catch (e) {}
+  }
+
+  function readPlayerNameSafe() {
+    try {
+      var ex = getExternal();
+      if (ex && ex.readPlayerName) return ex.readPlayerName() || "";
+    } catch (e) {}
+    return "";
+  }
 
   function loadFriendIdentity() {
     try {
@@ -4885,10 +4959,22 @@
       var nameEl = document.getElementById("friendIdentityName");
       var codeEl = document.getElementById("friendIdentityCode");
       var copyBtn = document.getElementById("friendCodeCopyBtn");
-      if (nameEl && identity.name) nameEl.textContent = identity.name;
       var avatarEl = document.getElementById("friendIdentityAvatar");
-      if (avatarEl && identity.name) {
-        avatarEl.innerHTML = AVATAR_ICON;
+      var steamEl = document.getElementById("friendIdentitySteam");
+      if (nameEl) nameEl.textContent = readPlayerNameSafe() || "Your BOIII identity";
+      if (avatarEl) {
+        avatarEl.className = "friend-avatar friend-avatar-lg has-image";
+        avatarEl.innerHTML =
+          '<img src="' +
+          escapeHtml(_selfAvatar || defaultAvatar(code)) +
+          '" alt="" data-fallback="' +
+          escapeHtml(defaultAvatar(code)) +
+          '" />';
+        wireAvatarFallbacks(avatarEl);
+      }
+      if (steamEl) {
+        steamEl.hidden = !(_steamInfo.enabled && _steamInfo.name);
+        steamEl.textContent = _steamInfo.name ? "Steam: " + _steamInfo.name : "";
       }
       if (codeEl) codeEl.textContent = code || "Unavailable";
       if (copyBtn) {
@@ -4906,6 +4992,16 @@
         if (raw && typeof raw === "string" && raw.length > 0) {
           _friendsData = JSON.parse(raw);
           if (!Array.isArray(_friendsData)) _friendsData = [];
+          var ownCode = "";
+          try {
+            ownCode = String(JSON.parse(ex.readFriendIdentity() || "{}").friend_code || "");
+          } catch (e) {}
+          if (ownCode) {
+            var others = [];
+            for (var i = 0; i < _friendsData.length; i++)
+              if (String(_friendsData[i].steam_id) !== ownCode) others.push(_friendsData[i]);
+            _friendsData = others;
+          }
         } else {
           _friendsData = [];
         }
@@ -4916,41 +5012,212 @@
     renderFriendsList();
   }
 
-  var COPY_ICON =
-    '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>';
-  var friendsSearchInput = document.getElementById("friendsSearchInput");
+  function presenceOf(sid) {
+    var pres = _friendPresence[sid] || {};
+    var state = pres.state || "offline";
+    return {
+      state: state,
+      secret: pres.secret || "",
+      text:
+        state === "joinable"
+          ? "In a party you can join"
+          : state === "online"
+          ? "Online"
+          : "Offline",
+    };
+  }
 
-  var AVATAR_ICON =
-    '<svg viewBox="0 0 32 32"><circle cx="16" cy="12" r="5.5" /><path d="M5.5 29c1.3-6 5.4-9.2 10.5-9.2S25.2 23 26.5 29z" /></svg>';
+  function friendItemHtml(f) {
+    var sid = f.steam_id !== undefined ? String(f.steam_id) : "";
+    var nm = f.name || "Unknown";
+    var pres = presenceOf(sid);
+    return (
+      '<div class="friend-item is-' +
+      pres.state +
+      '" data-steamid="' +
+      escapeHtml(sid) +
+      '"><div class="friend-avatar-wrap">' +
+      avatarHtml(sid, _friendAvatars[sid]) +
+      '<span class="friend-presence-dot is-' +
+      pres.state +
+      '"></span></div><div class="friend-info"><div class="friend-name">' +
+      escapeHtml(nm) +
+      '</div><div class="friend-steamid friend-status-text is-' +
+      pres.state +
+      '">' +
+      escapeHtml(pres.text) +
+      "</div></div>" +
+      (pres.state === "joinable" && pres.secret
+        ? '<button type="button" class="btn btn-primary btn-sm friend-join-btn" data-secret="' +
+          escapeHtml(pres.secret) +
+          '" data-name="' +
+          escapeHtml(nm) +
+          '">Join</button>'
+        : "") +
+      '<button type="button" class="btn btn-icon btn-sm friend-copy-btn" data-copy-sid="' +
+      escapeHtml(sid) +
+      '" title="Copy friend code">' +
+      COPY_ICON +
+      '</button><button type="button" class="btn btn-icon btn-sm btn-remove friend-remove-btn" data-remove-sid="' +
+      escapeHtml(sid) +
+      '" data-remove-name="' +
+      escapeHtml(nm) +
+      '" title="Remove friend">' +
+      TRASH_ICON +
+      "</button></div>"
+    );
+  }
 
-  function copyText(text, message) {
+  function loadRecentPlayers() {
+    var ex = getExternal();
     try {
-      if (window.clipboardData) window.clipboardData.setData("Text", text);
-      else if (navigator.clipboard) navigator.clipboard.writeText(text);
-      showToast(message);
-    } catch (e) {}
+      _recentPlayers = ex && ex.readRecentPlayers ? JSON.parse(ex.readRecentPlayers() || "[]") : [];
+    } catch (e) {
+      _recentPlayers = [];
+    }
+    if (!Array.isArray(_recentPlayers)) _recentPlayers = [];
+    var recentCount = document.getElementById("recentCount");
+    if (recentCount) recentCount.textContent = String(_recentPlayers.length);
+  }
+
+  function timeAgo(seconds) {
+    var minutes = Math.max(0, Math.floor((new Date().getTime() / 1000 - seconds) / 60));
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return minutes + "m ago";
+    if (minutes < 1440) return Math.floor(minutes / 60) + "h ago";
+    return Math.floor(minutes / 1440) + "d ago";
+  }
+
+  function requestStateOf(sid) {
+    for (var i = 0; i < _friendRequests.incoming.length; i++)
+      if (String(_friendRequests.incoming[i].id) === sid) return "incoming";
+    for (var o = 0; o < _friendRequests.outgoing.length; o++)
+      if (String(_friendRequests.outgoing[o].id) === sid) return "outgoing";
+    return "";
+  }
+
+  function isFriendCode(sid) {
+    for (var i = 0; i < _friendsData.length; i++)
+      if (String(_friendsData[i].steam_id) === sid) return true;
+    return false;
+  }
+
+  function renderRecentList(list, query) {
+    var onlineEl = document.getElementById("friendsOnlineCount");
+    if (onlineEl) onlineEl.textContent = "";
+    if (_recentPlayers.length === 0) {
+      list.innerHTML =
+        '<div class="friends-empty"><div class="friends-empty-text">No recent players</div><div class="friends-empty-sub">Players you meet in matches show up here.</div></div>';
+      return;
+    }
+
+    var html = "";
+    for (var i = 0; i < _recentPlayers.length; i++) {
+      var p = _recentPlayers[i];
+      var sid = String(p.steam_id);
+      var nm = p.name || "Unknown";
+      if (query && nm.toLowerCase().indexOf(query) === -1 && sid.indexOf(query) === -1) continue;
+      var state = presenceOf(sid).state === "offline" ? "offline" : "online";
+      var request = requestStateOf(sid);
+      var action;
+      if (isFriendCode(sid)) action = '<span class="recent-tag">Friend</span>';
+      else if (request === "outgoing") action = '<span class="recent-tag">Requested</span>';
+      else if (request === "incoming")
+        action =
+          '<button type="button" class="btn btn-primary btn-sm recent-action-btn" data-action="accept" data-id="' +
+          escapeHtml(sid) +
+          '">Accept</button>';
+      else
+        action =
+          '<button type="button" class="btn btn-sm recent-action-btn" data-action="send" data-id="' +
+          escapeHtml(sid) +
+          '">Add friend</button>';
+      html +=
+        '<div class="friend-item is-' +
+        state +
+        '"><div class="friend-avatar-wrap">' +
+        avatarHtml(sid, _friendAvatars[sid]) +
+        '<span class="friend-presence-dot is-' +
+        state +
+        '"></span></div><div class="friend-info"><div class="friend-name">' +
+        escapeHtml(nm) +
+        '</div><div class="friend-steamid friend-status-text is-' +
+        state +
+        '">' +
+        (state === "online" ? "Online &middot; " : "") +
+        "Played " +
+        escapeHtml(timeAgo(p.last_seen || 0)) +
+        "</div></div>" +
+        action +
+        '<button type="button" class="btn btn-icon btn-sm friend-copy-btn" data-copy-sid="' +
+        escapeHtml(sid) +
+        '" title="Copy friend code">' +
+        COPY_ICON +
+        "</button></div>";
+    }
+
+    list.innerHTML =
+      html ||
+      '<div class="friends-empty"><div class="friends-empty-text">No matches</div><div class="friends-empty-sub">No recent player matches that search.</div></div>';
+    wireAvatarFallbacks(list);
+
+    var copyBtns = list.querySelectorAll(".friend-copy-btn");
+    for (var ci = 0; ci < copyBtns.length; ci++) {
+      copyBtns[ci].onclick = function () {
+        copyText(this.getAttribute("data-copy-sid") || "", "Friend code copied");
+      };
+    }
+
+    var actionBtns = list.querySelectorAll(".recent-action-btn");
+    for (var ai = 0; ai < actionBtns.length; ai++) {
+      actionBtns[ai].onclick = function () {
+        var action = this.getAttribute("data-action");
+        this.disabled = true;
+        startFriendJob(action, this.getAttribute("data-id"), function (last) {
+          if (last.status === "ok" && action === "send") showToast("Friend request sent");
+          else if (last.status === "accepted" || (last.status === "ok" && action === "accept"))
+            showToast("You're now friends");
+          else if (last.status === "")
+            showMessage("Friends", "Couldn't reach the master server. Try again later.");
+          else if (last.status !== "ok")
+            showMessage("Friends", FRIEND_RESULT_MESSAGES[last.status] || "Something went wrong. Try again.");
+        });
+      };
+    }
   }
 
   function renderFriendsList() {
     var list = document.getElementById("friendsList");
     var countEl = document.getElementById("friendsCount");
+    var onlineEl = document.getElementById("friendsOnlineCount");
     if (!list) return;
     if (countEl) countEl.textContent = String(_friendsData.length);
 
+    if (_friendsTab === "recent") {
+      renderRecentList(
+        list,
+        friendsSearchInput ? friendsSearchInput.value.replace(/^\s+|\s+$/g, "").toLowerCase() : ""
+      );
+      return;
+    }
+
     if (_friendsData.length === 0) {
+      if (onlineEl) onlineEl.textContent = "";
       list.innerHTML =
-        '<div class="friends-empty"><div class="friends-empty-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M16 11h6M19 8v6" /></svg></div><div class="friends-empty-text">No friends yet</div><div class="friends-empty-sub">Add someone with their friend code to see them here.</div></div>';
+        '<div class="friends-empty"><div class="friends-empty-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M16 11h6M19 8v6" /></svg></div><div class="friends-empty-text">No friends yet</div><div class="friends-empty-sub">Send a request with a friend code or a player name.</div></div>';
       return;
     }
 
     var query = friendsSearchInput
       ? friendsSearchInput.value.replace(/^\s+|\s+$/g, "").toLowerCase()
       : "";
-    var html = "";
-    var shown = 0;
+    var groups = { joinable: [], online: [], offline: [] };
+    var onlineCount = 0;
     for (var i = 0; i < _friendsData.length; i++) {
       var f = _friendsData[i];
       var sid = f.steam_id !== undefined ? String(f.steam_id) : "";
+      var state = presenceOf(sid).state;
+      if (state !== "offline") onlineCount++;
       var nm = f.name || "Unknown";
       if (
         query &&
@@ -4958,40 +5225,67 @@
         sid.indexOf(query) === -1
       )
         continue;
-      shown++;
-      html +=
-        '<div class="friend-item" data-steamid="' +
-        escapeHtml(sid) +
-        '"><div class="friend-avatar">' +
-        AVATAR_ICON +
-        '</div><div class="friend-info"><div class="friend-name">' +
-        escapeHtml(nm) +
-        '</div><div class="friend-steamid">' +
-        escapeHtml(sid) +
-        '</div></div><button type="button" class="btn btn-icon btn-sm friend-copy-btn" data-copy-sid="' +
-        escapeHtml(sid) +
-        '" title="Copy friend code">' +
-        COPY_ICON +
-        '</button><button type="button" class="btn btn-icon btn-sm btn-remove friend-remove-btn" data-remove-sid="' +
-        escapeHtml(sid) +
-        '" data-remove-name="' +
-        escapeHtml(nm) +
-        '" title="Remove friend">' +
-        TRASH_ICON +
-        "</button></div>";
+      groups[state].push(f);
     }
+    if (onlineEl)
+      onlineEl.textContent = onlineCount > 0 ? onlineCount + " online" : "";
+
+    var sections = [
+      ["joinable", "Joinable"],
+      ["online", "Online"],
+      ["offline", "Offline"],
+    ];
+    var html = "";
+    for (var s = 0; s < sections.length; s++) {
+      var entries = groups[sections[s][0]];
+      if (entries.length === 0) continue;
+      entries.sort(function (a, b) {
+        return String(a.name || "").toLowerCase() <
+          String(b.name || "").toLowerCase()
+          ? -1
+          : 1;
+      });
+      html +=
+        '<div class="friends-section-title">' +
+        sections[s][1] +
+        " &middot; " +
+        entries.length +
+        "</div>";
+      for (var e = 0; e < entries.length; e++) html += friendItemHtml(entries[e]);
+    }
+
     list.innerHTML =
-      shown > 0
-        ? html
-        : '<div class="friends-empty"><div class="friends-empty-text">No matches</div><div class="friends-empty-sub">No friend matches that search.</div></div>';
+      html ||
+      '<div class="friends-empty"><div class="friends-empty-text">No matches</div><div class="friends-empty-sub">No friend matches that search.</div></div>';
+    wireAvatarFallbacks(list);
+
+    var joinBtns = list.querySelectorAll(".friend-join-btn");
+    for (var ji = 0; ji < joinBtns.length; ji++) {
+      joinBtns[ji].onclick = function () {
+        var secret = this.getAttribute("data-secret") || "";
+        var who = this.getAttribute("data-name") || "your friend";
+        showConfirm(
+          "Join " + escapeHtml(who),
+          "Start the game and join <strong>" +
+            escapeHtml(who) +
+            "</strong>'s party?",
+          function () {
+            var ex = getExternal();
+            if (!ex || !ex.setPendingJoin || ex.setPendingJoin(secret) !== "ok") {
+              showMessage("Join", "Couldn't join this party.");
+              return;
+            }
+            document.getElementById("playBtn").click();
+          },
+          "Join"
+        );
+      };
+    }
 
     var copyBtns = list.querySelectorAll(".friend-copy-btn");
     for (var ci = 0; ci < copyBtns.length; ci++) {
       copyBtns[ci].onclick = function () {
-        copyText(
-          this.getAttribute("data-copy-sid") || "",
-          "Friend code copied"
-        );
+        copyText(this.getAttribute("data-copy-sid") || "", "Friend code copied");
       };
     }
 
@@ -5005,7 +5299,7 @@
             "Remove friend",
             "Remove <strong>" +
               escapeHtml(btn.getAttribute("data-remove-name") || sid) +
-              "</strong> from your friends list?",
+              "</strong> from your friends? You'll also be removed from their list.",
             function () {
               try {
                 var ex = getExternal();
@@ -5015,6 +5309,7 @@
                 return String(f.steam_id) !== sid;
               });
               renderFriendsList();
+              startFriendJob("remove", sid);
             },
             "Remove"
           );
@@ -5025,63 +5320,435 @@
 
   if (friendsSearchInput) friendsSearchInput.oninput = renderFriendsList;
 
+  var FRIEND_RESULT_MESSAGES = {
+    exists: "You already sent this player a friend request.",
+    self: "That's your own friend code.",
+    limit: "Too many pending friend requests. Try again later.",
+    missing: "That friend request is no longer available.",
+    expired: "The master server didn't accept the request in time. Try again.",
+    invalid: "The master server rejected the request.",
+    notfound:
+      "No online player has that name. They need the launcher or game open, or you can use their friend code.",
+    ambiguous:
+      "More than one online player has that name. Use their friend code instead.",
+  };
+
+  function startFriendJob(action, target, done) {
+    _friendJobQueue.push({ action: action, target: target, done: done });
+    runNextFriendJob();
+  }
+
+  function runNextFriendJob() {
+    if (_friendJobRunning || _friendJobQueue.length === 0) return;
+    var ex = getExternal();
+    if (!ex || !ex.friendRequestsStart) {
+      _friendJobQueue = [];
+      return;
+    }
+    var job = _friendJobQueue.shift();
+    var started = "";
+    try {
+      started = ex.friendRequestsStart(
+        job.action,
+        job.target ? String(job.target) : "0"
+      );
+    } catch (e) {}
+    if (started === "busy") {
+      _friendJobQueue.unshift(job);
+      setTimeout(runNextFriendJob, 500);
+      return;
+    }
+    if (started !== "ok") {
+      if (job.done) job.done({ status: "invalid" });
+      runNextFriendJob();
+      return;
+    }
+    _friendJobRunning = true;
+    pollFriendJob(job);
+  }
+
+  function pollFriendJob(job) {
+    setTimeout(function () {
+      var state = {};
+      try {
+        state = JSON.parse(getExternal().friendRequestsState() || "{}");
+      } catch (e) {}
+      if (state.busy) {
+        pollFriendJob(job);
+        return;
+      }
+      _friendJobRunning = false;
+      applyFriendState(state);
+      if (job.done) job.done(state.last || {});
+      runNextFriendJob();
+    }, 400);
+  }
+
+  function applyFriendState(state) {
+    if (state.ok) {
+      _friendRequests.incoming = state.incoming || [];
+      _friendRequests.outgoing = state.outgoing || [];
+    }
+    if (state.presence) _friendPresence = state.presence;
+    if (state.avatars) _friendAvatars = state.avatars;
+    if (typeof state.selfAvatar === "string" && state.selfAvatar !== _selfAvatar) {
+      _selfAvatar = state.selfAvatar;
+      loadFriendIdentity();
+    }
+    if (state.changed) loadFriendsList();
+    else renderFriendsList();
+    renderFriendRequests();
+  }
+
+  function syncFriendRequests() {
+    if (_friendJobRunning || _friendJobQueue.length > 0) return;
+    startFriendJob("sync", "0");
+  }
+
+  function renderFriendRequests() {
+    var list = document.getElementById("friendRequestsList");
+    var countEl = document.getElementById("friendRequestsCount");
+    var badge = document.getElementById("friendRequestsBadge");
+    var incoming = _friendRequests.incoming;
+    var outgoing = _friendRequests.outgoing;
+
+    if (countEl) countEl.textContent = String(incoming.length);
+    if (badge) {
+      badge.textContent = incoming.length > 9 ? "9+" : String(incoming.length);
+      badge.className = "nav-badge" + (incoming.length > 0 ? " visible" : "");
+    }
+    if (!list) return;
+
+    if (incoming.length === 0 && outgoing.length === 0) {
+      list.innerHTML =
+        '<div class="friend-request-empty">No pending friend requests.</div>';
+      return;
+    }
+
+    var html = "";
+    for (var i = 0; i < incoming.length; i++) {
+      var inc = incoming[i];
+      html +=
+        '<div class="friend-request-item">' +
+        avatarHtml(inc.id, _friendAvatars[inc.id]) +
+        '<div class="friend-info"><div class="friend-name">' +
+        escapeHtml(inc.name || "Unknown") +
+        '</div><div class="friend-steamid">Wants to add you</div></div>' +
+        '<button type="button" class="btn btn-primary btn-sm friend-request-btn" data-action="accept" data-id="' +
+        escapeHtml(inc.id) +
+        '">Accept</button><button type="button" class="btn btn-sm friend-request-btn" data-action="decline" data-id="' +
+        escapeHtml(inc.id) +
+        '">Decline</button></div>';
+    }
+    for (var o = 0; o < outgoing.length; o++) {
+      var out = outgoing[o];
+      html +=
+        '<div class="friend-request-item">' +
+        avatarHtml(out.id, _friendAvatars[out.id]) +
+        '<div class="friend-info"><div class="friend-name">' +
+        escapeHtml(out.name || out.id) +
+        '</div><div class="friend-steamid">Request sent</div></div>' +
+        '<button type="button" class="btn btn-sm friend-request-btn" data-action="cancel" data-id="' +
+        escapeHtml(out.id) +
+        '">Cancel</button></div>';
+    }
+    list.innerHTML = html;
+    wireAvatarFallbacks(list);
+
+    var buttons = list.querySelectorAll(".friend-request-btn");
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].onclick = function () {
+        var action = this.getAttribute("data-action");
+        var id = this.getAttribute("data-id");
+        this.disabled = true;
+        startFriendJob(action, id, function (last) {
+          if (last.status === "") {
+            showMessage("Friends", "Couldn't reach the master server. Try again later.");
+          } else if (action === "accept" && last.status === "ok") {
+            showToast("Friend added");
+          } else if (last.status && last.status !== "ok") {
+            showMessage(
+              "Friends",
+              FRIEND_RESULT_MESSAGES[last.status] || "Something went wrong. Try again."
+            );
+          }
+        });
+      };
+    }
+  }
+
   var friendAddBtn = document.getElementById("friendAddBtn");
   if (friendAddBtn) {
     friendAddBtn.onclick = function () {
-      var nameInput = document.getElementById("friendNameInput");
       var sidInput = document.getElementById("friendCodeInput");
-      if (!nameInput || !sidInput) return;
+      if (!sidInput) return;
 
-      var name = nameInput.value.replace(/^\s+|\s+$/g, "");
       var sid = sidInput.value.replace(/^\s+|\s+$/g, "");
-
-      if (!name || !sid) {
-        showMessage(
-          "Add Friend",
-          "Please enter both a display name and a BOIII Friend Code."
-        );
+      if (!sid) {
+        showMessage("Add Friend", "Enter a friend code or a player name.");
         return;
       }
-      if (!/^\d{5,20}$/.test(sid)) {
-        showMessage("Add Friend", "BOIII Friend Code must be a numeric value.");
-        return;
+      var byCode = /^\d{5,20}$/.test(sid);
+      for (var i = 0; i < _friendsData.length; i++) {
+        var known = _friendsData[i];
+        if (
+          (byCode && String(known.steam_id) === sid) ||
+          (!byCode && String(known.name || "").toLowerCase() === sid.toLowerCase())
+        ) {
+          showMessage("Add Friend", "This player is already your friend.");
+          return;
+        }
       }
 
-      try {
-        var ex = getExternal();
-        if (ex && ex.addFriend) {
-          var result = ex.addFriend(sid, name);
-          if (result === "duplicate") {
-            showMessage(
-              "Add Friend",
-              "This BOIII Friend Code is already in your friends list."
-            );
-            return;
-          } else if (result === "error") {
-            showMessage(
-              "Add Friend",
-              "Failed to add friend. Please check the inputs."
+      friendAddBtn.disabled = true;
+      startFriendJob(byCode ? "send" : "sendname", sid, function (last) {
+        friendAddBtn.disabled = false;
+        if (last.status === "ok") {
+          sidInput.value = "";
+          showToast("Friend request sent");
+        } else if (last.status === "accepted") {
+          sidInput.value = "";
+          showToast("You're now friends");
+        } else if (last.status === "") {
+          showMessage("Add Friend", "Couldn't reach the master server. Try again later.");
+        } else {
+          showMessage(
+            "Add Friend",
+            FRIEND_RESULT_MESSAGES[last.status] || "Couldn't send the friend request."
+          );
+        }
+      });
+    };
+    var fc = document.getElementById("friendCodeInput");
+    if (fc)
+      fc.onkeydown = function (e) {
+        if ((e.keyCode || e.which) === 13) friendAddBtn.click();
+      };
+  }
+
+  var STEAM_STATUS_TEXT = {
+    synced: "Your friend code follows your Steam account to any PC.",
+    empty: "Your identity gets saved to Steam Cloud when you start the game.",
+    different:
+      "Your Steam account has another identity saved. You can switch to it in Settings.",
+    no_steam: "Steam isn't running right now.",
+    not_owned: "Black Ops III isn't on this Steam account.",
+  };
+
+  function loadSteamIdentity() {
+    var ex = getExternal();
+    var homeBtn = document.getElementById("homeSteamBtn");
+    if (!ex || !ex.getSteamIdentity) {
+      if (homeBtn) homeBtn.hidden = true;
+      return;
+    }
+    try {
+      _steamInfo = JSON.parse(ex.getSteamIdentity() || "{}");
+    } catch (e) {
+      _steamInfo = { enabled: false, state: "disabled", name: "" };
+    }
+    if (homeBtn) {
+      homeBtn.hidden = false;
+      homeBtn.className = "btn btn-steam" + (_steamInfo.enabled ? " is-connected" : "");
+      homeBtn.title = _steamInfo.enabled
+        ? (STEAM_STATUS_TEXT[_steamInfo.state] || "Steam connected") + " Click to disconnect."
+        : "Use the same friend code on every PC, and join friends from Steam.";
+    }
+    var homeText = document.getElementById("homeSteamText");
+    if (homeText) homeText.textContent = _steamInfo.enabled ? _steamInfo.name || "Steam" : "Connect Steam";
+    renderIdentitySetting();
+    loadFriendIdentity();
+  }
+
+  function switchIdentity(action, done) {
+    var ex = getExternal();
+    var ok = ex && ex.steamIdentityAction && ex.steamIdentityAction(action) === "ok";
+    _selfAvatar = "";
+    loadSteamIdentity();
+    loadFriendsList();
+    syncFriendRequests();
+    if (ok) showToast(action === "use" ? "Now using your Steam identity" : "Now using this PC's identity");
+    else showMessage("Identity", "Couldn't switch identity. Try again.");
+    if (done) done(ok);
+  }
+
+  function renderIdentitySetting() {
+    var section = document.getElementById("settingsIdentitySection");
+    if (!section) return;
+    var label = document.getElementById("settingsIdentityLabel");
+    var desc = document.getElementById("settingsIdentityDesc");
+    var btn = document.getElementById("settingsIdentityBtn");
+    var mode = "";
+    if (_steamInfo.enabled && _steamInfo.state === "different") mode = "use";
+    else if (_steamInfo.enabled && _steamInfo.state === "synced" && _steamInfo.hasLocal) mode = "local";
+    section.hidden = !mode;
+    if (!mode) return;
+    if (mode === "use") {
+      label.textContent = "Using this PC's identity";
+      desc.textContent =
+        "Your Steam account has a different identity saved from another PC. Switching changes your friend code and your progress on servers.";
+      btn.textContent = "Use Steam identity";
+    } else {
+      label.textContent = "Using your Steam identity";
+      desc.textContent = "This PC's previous identity is still saved here. You can switch back to it any time.";
+      btn.textContent = "Switch back";
+    }
+    btn.onclick = function () {
+      showConfirm(
+        "Switch identity",
+        mode === "use"
+          ? "Your friend code and server progress will change to the ones saved on your Steam account. This PC's identity stays saved, and you can switch back here."
+          : "Your friend code and server progress will change back to this PC's identity. Your Steam identity stays on your Steam account.",
+        function () {
+          switchIdentity(mode);
+        },
+        "Switch"
+      );
+    };
+  }
+
+  function setSteamStep(name, state) {
+    var step = document.querySelector('.steam-step[data-step="' + name + '"]');
+    if (!step) return;
+    step.className = "steam-step" + (state ? " is-" + state : "");
+  }
+
+  function openSteamPopup() {
+    var popup = document.getElementById("steamPopup");
+    if (!popup) return;
+    var benefits = document.getElementById("steamBenefits");
+    var steps = document.getElementById("steamSteps");
+    var result = document.getElementById("steamResult");
+    var connectBtn = document.getElementById("steamPopupConnect");
+    var cancelBtn = document.getElementById("steamPopupCancel");
+    var busy = false;
+
+    benefits.hidden = false;
+    steps.hidden = true;
+    result.textContent = "";
+    connectBtn.style.display = "";
+    connectBtn.disabled = false;
+    connectBtn.lastChild.textContent = "Connect Steam";
+    cancelBtn.textContent = "Not now";
+    setSteamStep("steam", "");
+    setSteamStep("owner", "");
+    setSteamStep("identity", "");
+    popup.classList.add("active");
+
+    function close() {
+      if (busy) return;
+      popup.classList.remove("active");
+    }
+    cancelBtn.onclick = close;
+    document.getElementById("steamPopupClose").onclick = close;
+    popup.onclick = function (e) {
+      if (e.target === popup) close();
+    };
+
+    function finish(message) {
+      busy = false;
+      result.textContent = message;
+      cancelBtn.textContent = "Close";
+      loadSteamIdentity();
+      syncFriendRequests();
+    }
+
+    connectBtn.onclick = function () {
+      if (busy) return;
+      busy = true;
+      connectBtn.disabled = true;
+      benefits.hidden = true;
+      steps.hidden = false;
+      setSteamStep("steam", "active");
+
+      setTimeout(function () {
+        var response = {};
+        try {
+          response = JSON.parse(getExternal().steamConnect() || "{}");
+        } catch (e) {
+          response = { status: "no_steam" };
+        }
+
+        if (response.status === "no_steam") {
+          setSteamStep("steam", "failed");
+          connectBtn.disabled = false;
+          finish("Steam isn't running or you're not signed in. Open Steam and try again.");
+          return;
+        }
+
+        setSteamStep("steam", "done");
+        setSteamStep("owner", "active");
+        setTimeout(function () {
+          if (response.status === "not_owned") {
+            setSteamStep("owner", "failed");
+            finish(
+              "Black Ops III isn't on this Steam account, so Steam features stay off. Everything else works as normal."
             );
             return;
           }
-        }
-      } catch (e) {
-        showMessage("Add Friend", "An error occurred while adding the friend.");
+
+          setSteamStep("owner", "done");
+          setSteamStep("identity", "active");
+          setTimeout(function () {
+            setSteamStep("identity", "done");
+            connectBtn.style.display = "none";
+            var who = response.name ? " as " + response.name : "";
+            var messages = {
+              synced: "Connected" + who + ". Your friend code already follows your Steam account.",
+              uploaded: "Connected" + who + ". Your friend code is now saved to your Steam account.",
+              switched:
+                "Connected" +
+                who +
+                ". Switched to the identity saved on your Steam account. This PC's old one is backed up.",
+              local:
+                "Connected" +
+                who +
+                ". Steam Cloud isn't available for Black Ops III, so your friend code stays on this PC.",
+            };
+            if (response.identity === "different") {
+              finish(
+                "Connected" +
+                  who +
+                  ". Your Steam account already has an identity saved from another PC. Switch to it, or keep this PC's identity. Your progress on servers is tied to the identity you use. You can change this later in Settings."
+              );
+              cancelBtn.textContent = "Keep this PC's";
+              connectBtn.style.display = "";
+              connectBtn.disabled = false;
+              connectBtn.lastChild.textContent = "Use Steam identity";
+              connectBtn.onclick = function () {
+                switchIdentity("use", function () {
+                  popup.classList.remove("active");
+                });
+              };
+              return;
+            }
+            finish(messages[response.identity] || "Connected" + who + ".");
+          }, 600);
+        }, 600);
+      }, 400);
+    };
+  }
+
+  var homeSteamBtn = document.getElementById("homeSteamBtn");
+  if (homeSteamBtn) {
+    homeSteamBtn.onclick = function () {
+      if (!_steamInfo || !_steamInfo.enabled) {
+        openSteamPopup();
         return;
       }
-
-      nameInput.value = "";
-      sidInput.value = "";
-      loadFriendsList();
-      showToast(name + " added");
+      showConfirm(
+        "Disconnect Steam",
+        "Steam invites and your Steam picture turn off. Your friend code stays the same on this PC.",
+        function () {
+          var ex = getExternal();
+          if (ex && ex.steamDisconnect) ex.steamDisconnect();
+          _selfAvatar = "";
+          loadSteamIdentity();
+          syncFriendRequests();
+        },
+        "Disconnect"
+      );
     };
-    var friendInputKey = function (e) {
-      if ((e.keyCode || e.which) === 13) friendAddBtn.click();
-    };
-    var fn = document.getElementById("friendNameInput");
-    var fc = document.getElementById("friendCodeInput");
-    if (fn) fn.onkeydown = friendInputKey;
-    if (fc) fc.onkeydown = friendInputKey;
   }
 
   var friendCodeCopyBtn = document.getElementById("friendCodeCopyBtn");
@@ -5096,19 +5763,39 @@
   var origSetPage = setPage;
   setPage = function (targetPage) {
     origSetPage(targetPage);
+    if (targetPage === "settings") loadSteamIdentity();
     if (targetPage === "friends") {
+      loadRecentPlayers();
       loadFriendsList();
+      loadSteamIdentity();
+      syncFriendRequests();
     }
   };
 
+  var friendsTabs = document.querySelectorAll(".friends-tab");
+  for (var ft = 0; ft < friendsTabs.length; ft++) {
+    friendsTabs[ft].onclick = function () {
+      _friendsTab = this.getAttribute("data-friends-tab");
+      for (var t = 0; t < friendsTabs.length; t++)
+        friendsTabs[t].className = "friends-tab" + (friendsTabs[t] === this ? " active" : "");
+      if (friendsSearchInput)
+        friendsSearchInput.placeholder = _friendsTab === "recent" ? "Search recent players" : "Search friends";
+      if (_friendsTab === "recent") loadRecentPlayers();
+      renderFriendsList();
+    };
+  }
+
+  loadRecentPlayers();
   loadFriendsList();
-  loadFriendIdentity();
+  loadSteamIdentity();
+  renderFriendRequests();
+  setTimeout(syncFriendRequests, 1500);
   setInterval(function () {
-    if (activePage === "friends" && !document.hidden) {
-      loadFriendsList();
-      loadFriendIdentity();
-    }
-  }, 5000);
+    if (!document.hidden && activePage === "friends") syncFriendRequests();
+  }, 20000);
+  setInterval(function () {
+    if (document.hidden || activePage !== "friends") syncFriendRequests();
+  }, 60000);
 
   function versionTagFromStored(value) {
     if (!value) return value;
