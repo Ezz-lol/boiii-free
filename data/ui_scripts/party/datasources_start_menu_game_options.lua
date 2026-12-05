@@ -45,6 +45,7 @@ end
 local function addScorestreakOption(options)
   if
     Engine.CurrentSessionMode() == Enum.eModes.MODE_MULTIPLAYER
+    and not game.isarenamode()
     and not Engine.IsDemoPlaying()
     and Engine.DvarBool(nil, "cl_connected_to_dedi")
     and LUI.createMenu.BoiiiScorestreakSlots
@@ -146,6 +147,7 @@ local customStartMenuGameOptions = ListHelper_SetupDataSource("StartMenuGameOpti
     if
       not Engine.IsVisibilityBitSet(controller, Enum.UIVisibilityBit.BIT_ROUND_END_KILLCAM)
       and not Engine.IsVisibilityBitSet(controller, Enum.UIVisibilityBit.BIT_FINAL_KILLCAM)
+      and not game.isarenamode()
       and CoD.IsTeamChangeAllowed()
     then
       table.insert(options, { models = { displayText = "MPUI_CHANGE_TEAM_BUTTON_CAPS", action = ChooseTeam } })

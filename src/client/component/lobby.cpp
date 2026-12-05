@@ -52,7 +52,8 @@ void build_host_route_list_stub(ControllerIndex_t controllerIndex,
 
 utils::hook::detour server_status_not_running_hook;
 void server_status_not_running_stub(session::LobbyGameData *gameData) {
-  if (!party::cl_connected_to_dedi.get_bool()) {
+  if (!party::cl_connected_to_dedi.get_bool() ||
+      party::in_arena_waiting_room_session()) {
     server_status_not_running_hook.invoke<void>(gameData);
   }
 }
@@ -63,7 +64,8 @@ void server_status_not_running_stub(session::LobbyGameData *gameData) {
 bool is_local_host_stub(const session::LobbySession *lobbySession) {
   return session::LobbySession_IsLocalHost(lobbySession) ||
          (party::cl_connected_to_dedi.get_bool() &&
-          nat::in_game_lobby_of(party::get_connect_host()));
+          nat::in_game_lobby_of(party::get_connect_host()) &&
+          !party::in_arena_waiting_room_session());
 }
 
 utils::hook::detour connect_from_lobby_hook;
@@ -72,7 +74,8 @@ void connect_from_lobby_stub(ControllerIndex_t controllerIndex,
                              const net::netadr_t *addr, int numPublicSlots,
                              int numPrivateSlots, const char *mapname,
                              const char *gametype, const char *usermap) {
-  if (!party::is_direct_connect() && party::is_dedi_server(*addr)) {
+  if (!party::is_direct_connect() && party::is_dedi_server(*addr) &&
+      !party::in_arena_waiting_room_session()) {
     return;
   }
   connect_from_lobby_hook.invoke<void>(controllerIndex, hostInfo, addr,
