@@ -255,6 +255,12 @@ luaReturnCount_e connectsocialfriend(lua_State *luaVM) {
   });
 }
 
+luaReturnCount_e isarenamode(lua_State *luaVM) {
+  return call(luaVM, [] {
+    return game::com::Com_SessionMode_GetGameMode() == game::eGameModes::LEAGUE;
+  });
+}
+
 luaReturnCount_e ishost(lua_State *luaVM) {
   return call(luaVM, []() -> bool { return getinfo::is_host(); });
 }
@@ -710,12 +716,14 @@ luaReturnCount_e addrawserverfavorite(lua_State *luaVM) {
 luaReturnCount_e getrawserverinfo(lua_State *luaVM) {
   return call(luaVM, [](const int32_t index) -> table {
     table t = table();
+    bool arena = false;
     const steam::gameserveritem_t *item =
-        steam::get_raw_internet_server_item(index);
+        steam::get_raw_internet_server_item(index, &arena);
     if (!item) {
       return t;
     }
 
+    t.set("arena", arena);
     t.set("name", std::string(item->m_szServerName));
     t.set("map", std::string(item->m_szMap));
     t.set("desc", std::string(item->m_szGameDescription));
@@ -778,6 +786,7 @@ public:
         lua_state::luaL_LoggedReg<"game", "connectsocialfriend",
                                   connectsocialfriend>(),
         lua_state::luaL_LoggedReg<"game", "ishost", ishost>(),
+        lua_state::luaL_LoggedReg<"game", "isarenamode", isarenamode>(),
         lua_state::luaL_LoggedReg<"game", "purchasecodpoints",
                                   purchasecodpoints>(),
         lua_state::luaL_LoggedReg<"game", "setstoreprice", setstoreprice>(),

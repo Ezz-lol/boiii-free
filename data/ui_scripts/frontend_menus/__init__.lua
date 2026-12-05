@@ -396,7 +396,7 @@ local addCustomButtons = function(controller, menuId, buttonTable, isLeader)
 
     lobbyMapVote(shouldShowMapVote)
     shouldShowMapVote = false
-  elseif menuId == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id then
+  elseif menuId == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id and not Engine.LobbyConnectedToDedicatedHost() then
     utils.AddLargeButton(controller, buttonTable, CoD.LobbyButtons.MP_START_GAME, 1)
     utils.AddSmallButton(controller, buttonTable, CoD.LobbyButtons.GameSettingsFlyoutArenas, 2)
 

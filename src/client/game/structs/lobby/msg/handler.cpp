@@ -7,6 +7,25 @@ namespace lobby {
 
 namespace msg {
 
+namespace {
+constexpr bool valid_vote_group(const session::ItemVote &vote) {
+  return validate(vote.itemGroup) ||
+         (vote.itemType != VoteItemType::ATTACHMENT_GROUP &&
+          vote.itemGroup == itemGroup_t::INVALID);
+}
+
+bool package_vote_group(LobbyMsg &message, session::ItemVote &vote) {
+  // The wire field is signed 16-bit. Decode it independently of the
+  // previous high bytes of the 32-bit enum, including for a missing group.
+  int16_t group = static_cast<int16_t>(vote.itemGroup);
+  if (!message.package_short("itemgroup", &group)) {
+    return false;
+  }
+  vote.itemGroup = static_cast<itemGroup_t>(group);
+  return valid_vote_group(vote);
+}
+} // namespace
+
 bool package_nominees(LobbyMsg &lobbyMsg, LobbyClientPool<XUID> &nominees) {
   bool result = lobbyMsg.package_arrayStart("nomineelist");
   for (ClientNum_t nomineeIdx = ClientNum_t::CLIENT_INDEX_0; result;
@@ -270,9 +289,7 @@ bool Msg_LobbyStateGame::package(LobbyMsg &lobbyMsg) {
                                  reinterpret_cast<int16_t *>(&vote.itemType)) &&
           validate(vote.itemType) &&
           lobbyMsg.package_uint("item", &vote.itemIndex) &&
-          lobbyMsg.package_short(
-              "itemgroup", reinterpret_cast<int16_t *>(&vote.itemGroup)) &&
-          validate(vote.itemGroup) &&
+          package_vote_group(lobbyMsg, vote) &&
           lobbyMsg.package_short(
               "attachment", reinterpret_cast<int16_t *>(&vote.attachment)) &&
           validate(vote.attachment) &&
@@ -364,9 +381,7 @@ bool Msg_LobbyStateGame::package(LobbyMsg &lobbyMsg) {
                                  reinterpret_cast<int16_t *>(&vote.itemType)) &&
           validate(vote.itemType) &&
           lobbyMsg.package_uint("item", &vote.itemIndex) &&
-          lobbyMsg.package_short(
-              "itemgroup", reinterpret_cast<int16_t *>(&vote.itemGroup)) &&
-          validate(vote.itemGroup) &&
+          package_vote_group(lobbyMsg, vote) &&
           lobbyMsg.package_short(
               "attachment", reinterpret_cast<int16_t *>(&vote.attachment)) &&
           lobbyMsg.package_short("votetype",
@@ -565,7 +580,7 @@ bool Msg_ClientReliableData::package(LobbyMsg &lobbyMsg) {
                 validate(itemVote.itemType) &&
                 lobbyMsg.package_uint("item", &itemVote.itemIndex) &&
                 lobbyMsg.package_int("itemgroup", &itemVote.itemGroup) &&
-                validate(itemVote.itemGroup) &&
+                valid_vote_group(itemVote) &&
                 lobbyMsg.package_int("attachment", &itemVote.attachment) &&
                 validate(itemVote.attachment) &&
                 lobbyMsg.package_int("votetype", &itemVote.voteType) &&
