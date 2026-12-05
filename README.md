@@ -221,7 +221,6 @@ Launch BOIII with these arguments for extra features:
 | `-unsafe-lua`         | Allow mods to use unsafe Lua functions (required for some mods like All-Around Enhancement).                                                                                                                                                 |
 | `-unsafe-gsc-network` | Allow GSC scripts to use HTTP and MySQL on your game. Always allowed on dedicated servers.                                                                                                                                                   |
 | `-dedicated`          | Launch as a dedicated server.                                                                                                                                                                                                                |
-| `-nosteam`            | Start without connecting to the Steam client.                                                                                                                                                                                                |
 | `-nointro`            | Skip intro videos.                                                                                                                                                                                                                           |
 | `-windowed`           | Launch in windowed mode.                                                                                                                                                                                                                     |
 | `-borderless`         | Launch in borderless fullscreen mode.                                                                                                                                                                                                        |
@@ -278,27 +277,22 @@ friends system instead:
 
 ![Friends page](docs/images/launcher-friends.jpg)
 
-1. **Add each other in the launcher.** Both players have to add each other as
-   friends. A friend only shows up once it's mutual.
-2. **The host opens their party.** Start the game, go to the mode you want to
-   play (Zombies, Multiplayer, ...) and keep your party open so friends can
-   join.
-3. **Join your friend.** Either:
-   - Open the **Social** tab, select your friend and choose **Join**, or
-   - Open the **Server Browser**, switch to the **Friends** tab and join from
-     there.
-4. **Or invite them.** The host can invite a friend from the Social tab. The
-   friend gets a notification and can join from **Social > Friends**.
+1. **Add each other.** In the launcher, open **Friends** and send a request with
+   your friend's code (or their name while they're online). They accept it in
+   the launcher or in game under **Social > Requests**.
+2. **The host opens their party.** Select **Party is closed** to switch it to
+   **Party is open**. It's in **Social > Manage Party**, the lobby menu and the
+   pause menu.
+3. **Join your friend.** Use **Social > Friends**, the **Friends** tab of the
+   **Server Browser**, the **Join** button in the launcher or **Join** on
+   Discord. You can join while they're in a lobby or mid-match.
+4. **Or invite them.** Select your friend in **Social > Friends** and choose
+   **Invite to Party**.
 
-> [!TIP]
->
-> If you can't see your friend or can't join:
->
-> - Make sure both of you are online and added each other in the launcher.
-> - Make sure the host is in a lobby with their party open, not in the main
->   menu.
-> - If the host is playing a mod or custom map, the joining player gets a prompt
->   to download it. Accept it so you don't end up missing files.
+![Friends in the same party](docs/images/ingame-friends-party.jpg)
+
+The full guide with screenshots and troubleshooting is in
+[docs/friends.md](docs/friends.md).
 
 ---
 
