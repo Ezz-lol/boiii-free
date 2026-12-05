@@ -49,18 +49,14 @@ struct route {
   std::string name;
 };
 
-struct precache_source {
-  game::bg::cache::BGCacheInfo *cache;
-  std::vector<BGCacheInfoDef> defs;
-};
-
 std::recursive_mutex mutex;
 std::map<std::string, std::filesystem::path, std::greater<>> folders;
 std::vector<std::string> loaded;
 std::vector<std::string> priorities;
 size_t ui_owner = SIZE_MAX;
 std::unordered_map<const void *, std::string> sound_owners;
-std::map<std::string, std::map<std::string, precache_source>> precaches;
+std::map<std::string, std::map<std::string, std::vector<BGCacheInfoDef>>>
+    precaches;
 std::deque<std::vector<BGCacheInfoDef>> merged_precaches;
 std::deque<std::string> stream_names;
 std::unordered_map<const char *, const char *> stream_originals;
@@ -388,19 +384,19 @@ void merge_precache(const XAssetEntry *entry) {
     return;
   }
 
-  std::unordered_set<const void *> live{cache};
-  for (const auto &item : game::db::xasset::pool::g_assetEntryPool->pool) {
-    if (item.entry.inuse && item.entry.asset.type == XAssetType::BG_CACHE) {
-      live.insert(item.entry.asset.header.data);
-    }
-  }
-
   std::scoped_lock lock(mutex);
-  std::map<std::string, precache_source> &sources = precaches[cache->name];
-  sources[loading_zone()] = {cache, {cache->def, cache->def + cache->defCount}};
-  std::erase_if(sources, [&](const auto &source) {
-    return !zone_alive(source.first) || !live.contains(source.second.cache);
-  });
+  std::map<std::string, std::vector<BGCacheInfoDef>> &sources =
+      precaches[cache->name];
+  if (std::ranges::none_of(merged_precaches, [&](const auto &merged) {
+        return merged.data() == cache->def;
+      })) {
+    sources[loading_zone()] = {cache->def, cache->def + cache->defCount};
+  }
+  std::erase_if(sources,
+                [](const auto &source) { return !zone_alive(source.first); });
+  if (sources.empty()) {
+    return;
+  }
 
   size_t top = ui_owner;
   for (const auto &[zone, source] : sources) {
@@ -418,7 +414,7 @@ void merge_precache(const XAssetEntry *entry) {
       if ((zone_priority(zone).value_or(SIZE_MAX) == top) != owner_pass) {
         continue;
       }
-      for (const BGCacheInfoDef &def : source.defs) {
+      for (const BGCacheInfoDef &def : source) {
         if (owner_pass || top == SIZE_MAX || !is_menu(def.type)) {
           unique.try_emplace({def.type, def.name}, def);
         }
@@ -429,9 +425,18 @@ void merge_precache(const XAssetEntry *entry) {
   for (const auto &[key, def] : unique) {
     merged.push_back(def);
   }
-  for (const auto &[zone, source] : sources) {
-    source.cache->def = merged.data();
-    source.cache->defCount = static_cast<int32_t>(merged.size());
+  const auto apply = [&](game::bg::cache::BGCacheInfo *target) {
+    target->def = merged.data();
+    target->defCount = static_cast<int32_t>(merged.size());
+  };
+  apply(cache);
+  const std::string_view name = cache->name;
+  for (auto &item : game::db::xasset::pool::g_assetEntryPool->pool) {
+    game::bg::cache::BGCacheInfo *live = item.entry.asset.header.bgCache;
+    if (item.entry.asset.type == XAssetType::BG_CACHE &&
+        live && live->name && name == live->name) {
+      apply(live);
+    }
   }
 }
 
