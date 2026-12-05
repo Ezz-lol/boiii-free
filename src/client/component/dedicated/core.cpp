@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include <game/utils.hpp>
 #include <loader/component_loader.hpp>
 
 #include "../scheduler.hpp"
@@ -42,8 +43,10 @@ void spawn_server_stub(game::ControllerIndex_t controllerIndex,
                        const char *server, game::MapPreload preload,
                        bool savegame) {
   game::com::Com_SessionMode_SetNetworkMode(game::eNetworkModes::ONLINE);
-  game::com::Com_SessionMode_SetGameMode(
-      game::eGameModes::MATCHMAKING_PLAYLIST);
+  const auto mode = game::get_dvar_string("sv_lobby_mode") == "arena"
+                        ? game::eGameModes::LEAGUE
+                        : game::eGameModes::MATCHMAKING_PLAYLIST;
+  game::com::Com_SessionMode_SetGameMode(mode);
 
   spawn_server_hook.invoke(controllerIndex, server, preload, savegame);
 }

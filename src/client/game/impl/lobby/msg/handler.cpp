@@ -1177,6 +1177,16 @@ void HandleLobbyStateGame(ControllerIndex_t controllerIndex,
       if (*session->lobbyData.type == LobbyType::GAME) {
         const uint32_t updated = client::LobbyClient_UpdateGameData(
             controllerIndex, session, &msgData.dataGame);
+        if (game::is_client() && !isHost &&
+            msgData.core.lobbyMode == LobbyMode::ARENA &&
+            msgData.dataGame.gameType[0] != '\0') {
+          const auto &type = msgData.dataGame.gameType;
+          const size_t length = strnlen(type, sizeof(type));
+          if (length < sizeof(type) && game::get_dvar_string("ui_gametype") !=
+                                           std::string_view(type, length)) {
+            game::Dvar_SetFromStringByName("ui_gametype", type, true);
+          }
+        }
         ui::LobbyUI_SetUIScreenFromState(LobbyType::GAME,
                                          msgData.core.uiScreen);
         if (updated != 0) {
@@ -1254,8 +1264,11 @@ void HandleLobbyStateGame(ControllerIndex_t controllerIndex,
 
               lua::Lua_EndTable(event._vm);
               lua::Lua_BeginTable("RestrictedItemVotes", event._vm);
+              lua::hks::lua_Integer index = 1;
               for (const session::ItemVote &vote :
                    lobbyGame.get_pregameVotes()) {
+                lua::Lua_BeginTable(index++, event._vm);
+                lua::Lua_SetTableID64("xuid", vote.clientXuid, event._vm);
                 lua::Lua_SetTableInt(
                     "itemType", static_cast<int32_t>(vote.itemType), event._vm);
                 lua::Lua_SetTableInt("itemIndex",
@@ -1266,6 +1279,7 @@ void HandleLobbyStateGame(ControllerIndex_t controllerIndex,
                                      event._vm);
                 lua::Lua_SetTableInt(
                     "voteType", static_cast<int32_t>(vote.voteType), event._vm);
+                lua::Lua_EndTable(event._vm);
               }
 
               lua::Lua_EndTable(event._vm);

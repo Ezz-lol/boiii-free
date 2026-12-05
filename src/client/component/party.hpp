@@ -32,5 +32,6 @@ void clear_server_info();
 
 game::net::netadr_t get_connect_host();
 bool is_direct_connect();
+bool in_arena_waiting_room_session();
 bool is_dedi_server(const game::net::netadr_t &addr);
 } // namespace party

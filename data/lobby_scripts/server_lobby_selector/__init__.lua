@@ -29,6 +29,10 @@ Lobby.Process.CreateDedicatedModsLobby = function(controller, toTarget)
       toTarget = LobbyData.UITargets.UI_MPLOBBYONLINEMODGAME
     elseif lobby_mode == "arena" then
       toTarget = LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME
+      local slots = Engine.DvarInt(nil, "com_maxclients")
+      if slots >= 1 and slots <= 18 then
+        toTarget.maxClients = slots
+      end
     end
   end
   local playlistID = Dvar.sv_playlist

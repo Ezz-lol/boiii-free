@@ -25,6 +25,7 @@
 #include <utils/string.hpp>
 
 #include <game/impl/cl/cl.hpp>
+#include <game/symbols/lobby/client/core.hpp>
 #include <game/ui_scripting/execution.hpp>
 
 #include <frozen/string.h>
@@ -79,6 +80,7 @@ std::optional<float> parse_scale(const std::string &value) {
 }
 
 bool direct_connect = false;
+std::optional<game::net::netadr_t> arena_waiting_room;
 
 struct server_query {
   bool sent{false};
@@ -447,7 +449,8 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
                      const std::string_view &gametype,
                      const std::string_view &usermap_id,
                      const std::string_view &mod_id,
-                     const std::string_view &lobby_view) {
+                     const std::string_view &lobby_view,
+                     const game::eGameModes game_mode) {
   // The lambdas below run later, so they need their own copies
   const std::string map{mapname};
   const std::string type{gametype};
@@ -455,13 +458,26 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
   const std::string mod{mod_id};
   const std::string lobby{lobby_view};
   const auto connect = [=] {
-    game::com::Com_SessionMode_SetGameMode(
-        game::eGameModes::MATCHMAKING_PLAYLIST);
+    game::com::Com_SessionMode_SetGameMode(game_mode);
     const auto connect_direct = [=] {
       connect_to_lobby(
           game::com::Com_LocalClient_GetControllerIndex(game::LOCAL_CLIENT_0),
           addr, map, type, usermap, mod);
     };
+    if (map.empty()) {
+      if (game_mode == game::eGameModes::LEAGUE) {
+        arena_waiting_room = addr;
+      }
+      if (game_mode == game::eGameModes::LEAGUE && !type.empty()) {
+        game::Dvar_SetFromStringByName("ui_gametype", type.c_str(), true);
+      }
+      nat::join_match_lobby(addr, [] {
+        game::println("Connect failed: Could not join the dedicated lobby.");
+        toast::show("Connect failed", "Could not join the dedicated lobby.",
+                    "t7_icon_connect_overlays");
+      });
+      return;
+    }
     if (lobby.empty()) {
       with_party_lobby([=] {
         if (is_connecting_to_dedi) {
@@ -596,7 +612,10 @@ void handle_connect_query_response(const bool success,
                 "t7_icon_connect_overlays");
     return;
   }
-  if (mapname.empty()) {
+  // A dedicated host can advertise its game lobby before loading a map.
+  const bool waiting_for_map = mapname.empty() && is_connecting_to_dedi &&
+                               info.get("sv_running") == "0" && lobby == "game";
+  if (mapname.empty() && !waiting_for_map) {
     const char *msg = "Invalid map.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
@@ -604,7 +623,7 @@ void handle_connect_query_response(const bool success,
   }
 
   const std::string gametype = info.get("gametype");
-  if (gametype.empty()) {
+  if (gametype.empty() && !waiting_for_map) {
     const char *msg = "Invalid gametype.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
@@ -633,9 +652,18 @@ void handle_connect_query_response(const bool success,
       static_cast<game::eModes>(std::atoi(playmode.data()));
   // const game::XUID xuid = strtoull(info.get("xuid").data(), nullptr, 16);
 
+  const bool arena =
+      is_connecting_to_dedi && mode == game::eModes::MULTIPLAYER &&
+      (info.get("arena") == "1" ||
+       info.get("gamemode") ==
+           std::to_string(static_cast<int>(game::eGameModes::LEAGUE)));
+  const auto game_mode =
+      arena ? game::eGameModes::LEAGUE : game::eGameModes::MATCHMAKING_PLAYLIST;
+
   // Stock maps have no usermap entry, so the id stays empty
   const game::ugc::OptionalUGCItemRef usermap_item =
-      game::ugc::UGC_GetUsermapByInternalName(mapname);
+      waiting_for_map ? game::ugc::OptionalUGCItemRef{}
+                      : game::ugc::UGC_GetUsermapByInternalName(mapname);
   const std::string usermap_id =
       usermap_item.has_value() ? usermap_item->get().publisherId : "";
   const std::string addr_str = target.toString();
@@ -645,16 +673,18 @@ void handle_connect_query_response(const bool success,
         workshop::set_pending_mod_reconnect(addr_str);
 
         if (mapname == "core_frontend" ||
-            (workshop::check_valid_usermap_id(mapname, usermap_id, workshop_id,
-                                              base_uri) &&
+            ((waiting_for_map ||
+              workshop::check_valid_usermap_id(mapname, usermap_id, workshop_id,
+                                               base_uri)) &&
              workshop::check_valid_mod_id(mod_id, {}, base_uri) &&
              workshop::check_valid_mod_stack(mod_stack_list) &&
-             workshop::check_matching_content(mod_id, server_mod, mapname,
-                                              workshop_id, server_map,
-                                              base_uri))) {
+             workshop::check_matching_content(
+                 mod_id, server_mod, mapname, workshop_id,
+                 waiting_for_map ? workshop::content_info{} : server_map,
+                 base_uri))) {
           mod_stack::set(mod_stack_list);
           connect_in_mode(target, mode, mapname, gametype, usermap_id, mod_id,
-                          lobby);
+                          lobby, game_mode);
         } else {
           const char *msg = utils::string::va(
               "Missing or invalid workshop/map dependencies for server %s.",
@@ -670,6 +700,7 @@ void handle_connect_query_response(const bool success,
 }
 
 void connect_finish(const game::net::netadr_t &target) {
+  arena_waiting_room.reset();
   connect_host = target;
 
   profile_infos::clear_profile_infos();
@@ -841,6 +872,16 @@ get_connected_server(game::LocalClientNum_t localClientNum) {
 game::net::netadr_t get_connect_host() { return connect_host; }
 
 bool is_direct_connect() { return direct_connect; }
+
+bool in_arena_waiting_room_session() {
+  if (!arena_waiting_room || !is_dedi_server(*arena_waiting_room) ||
+      !nat::in_game_lobby_of(*arena_waiting_room)) {
+    return false;
+  }
+  const auto *session =
+      game::lobby::client::LobbyClient_GetSession(game::lobby::LobbyType::GAME);
+  return session && session->mode == game::lobby::LobbyMode::ARENA;
+}
 
 bool is_dedi_server(const game::net::netadr_t &addr) {
   return dedi_server && network::are_addresses_equal(*dedi_server, addr);
