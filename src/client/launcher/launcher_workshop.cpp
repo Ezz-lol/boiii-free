@@ -1100,8 +1100,10 @@ void register_callbacks(html_frame *frame) {
             return CComVariant("error");
         }
         std::error_code ec;
-        std::filesystem::remove_all(
-            game::get_game_path() / "workshop_downloads" / id, ec);
+        const auto root = game::get_game_path() / "workshop_downloads";
+        std::filesystem::remove_all(root / id, ec);
+        std::error_code ignored;
+        std::filesystem::remove(root / (id + ".type"), ignored);
         return CComVariant(ec ? "error" : "ok");
       });
 

@@ -1858,7 +1858,7 @@
         escapeHtml(u.title || "Workshop item " + u.id) +
         '</div><div class="dl-meta">Unfinished download &middot; ' +
         escapeHtml(formatSize(u.size || 0)) +
-        " of partial files &middot; ID " +
+        " downloaded so far &middot; ID " +
         escapeHtml(u.id) +
         '</div></div><div class="dl-actions">' +
         '<button type="button" class="btn btn-sm btn-primary" data-dl-action="retry" data-dl-id="' +
@@ -1867,7 +1867,7 @@
         escapeHtml(u.title || "") +
         '"' +
         (u.busy ? " disabled" : "") +
-        '>Download again</button><button type="button" class="btn btn-sm btn-danger" data-dl-action="discard" data-dl-id="' +
+        '>Resume</button><button type="button" class="btn btn-sm btn-danger" data-dl-action="discard" data-dl-id="' +
         escapeHtml(u.id) +
         '"' +
         (u.busy ? " disabled" : "") +

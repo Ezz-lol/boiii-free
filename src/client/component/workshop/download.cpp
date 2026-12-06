@@ -8,6 +8,7 @@
 #include <component/scheduler.hpp>
 #include <component/toast.hpp>
 
+#include <utils/io.hpp>
 #include <utils/nt.hpp>
 #include <utils/string.hpp>
 
@@ -54,7 +55,14 @@ download_with_steamcmd(const download_job &job,
     return {};
   };
 
-  steamcmd::clear_downloads(dir);
+  for (std::filesystem::path stale = find_content(); !stale.empty();
+       stale = find_content()) {
+    std::error_code ec;
+    if (!std::filesystem::remove_all(stale, ec) || ec) {
+      steamcmd::clear_downloads(dir);
+      break;
+    }
+  }
   const int32_t max_tries = get_workshop_retry_attempts();
   int32_t fast_fails = 0;
   for (int tries = 1; find_content().empty(); ++tries) {
@@ -238,9 +246,10 @@ download_result download_item(const download_job &job,
 
   const std::filesystem::path staging =
       game_path / "workshop_downloads" / job.id;
+  const std::filesystem::path marker = staging.string() + ".type";
   std::error_code ec;
-  std::filesystem::remove_all(staging, ec);
   std::filesystem::create_directories(staging, ec);
+  utils::io::write_file(marker, job.type == game::ZoneType::USERMAP ? "2" : "1");
 
   cdn_progress progress;
   std::atomic<bool> done{false};
@@ -279,10 +288,12 @@ download_result download_item(const download_job &job,
   done = true;
   reporter.join();
 
+  std::filesystem::path content = staging;
   if (result != download_result::success && !cancelled(job)) {
     game::println("[ Workshop ] Falling back to SteamCMD for {}", job.id);
-    std::filesystem::remove_all(staging, ec);
-    result = download_with_steamcmd(job, staging);
+    content = game_path / "workshop_downloads" / (job.id + "_steamcmd");
+    std::filesystem::remove_all(content, ec);
+    result = download_with_steamcmd(job, content);
   }
 
   if (cancelled(job)) {
@@ -294,15 +305,19 @@ download_result download_item(const download_job &job,
       job.report({.message = "Installing..."});
     }
     const std::filesystem::path target =
-        install_folder(staging, job.id, job.type);
+        install_folder(content, job.id, job.type);
     if (target.empty()) {
       result = download_result::install_failed;
     } else if (installed != nullptr) {
       *installed = target;
     }
+    std::filesystem::remove_all(staging, ec);
+    std::filesystem::remove(marker, ec);
   }
 
-  std::filesystem::remove_all(staging, ec);
+  if (content != staging) {
+    std::filesystem::remove_all(content, ec);
+  }
   return result;
 }
 
@@ -378,6 +393,8 @@ const char *state_name(const item_state state) {
     return "done";
   case item_state::failed:
     return "failed";
+  case item_state::unfinished:
+    return "unfinished";
   default:
     return "cancelled";
   }
@@ -462,8 +479,33 @@ std::vector<entry> list() {
     out.push_back(e);
     out.back().position = ++position;
   }
+  std::set<std::string> partial;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator
+           it(game::get_game_path() / "workshop_downloads", ec),
+       end;
+       !ec && it != end; it.increment(ec)) {
+    const std::string id = it->path().filename().string();
+    if (it->is_directory(ec) && utils::string::is_numeric(id)) {
+      partial.insert(id);
+    }
+  }
+  for (const entry &e : out) {
+    partial.erase(e.id);
+  }
   for (const entry &e : history) {
     out.push_back(e);
+    if (partial.erase(e.id) && e.state != item_state::done) {
+      out.back().state = item_state::unfinished;
+    }
+  }
+  for (const std::string &id : partial) {
+    const std::string type = utils::io::read_file(
+        game::get_game_path() / "workshop_downloads" / (id + ".type"));
+    out.push_back({.id = id,
+                   .type = type == "2" ? game::ZoneType::USERMAP
+                                       : game::ZoneType::MOD,
+                   .state = item_state::unfinished});
   }
   return out;
 }
