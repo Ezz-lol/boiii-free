@@ -186,7 +186,11 @@ int32_t prepare_zones_stub(XZoneInfo *zones, const int32_t count, char *,
   const bool core_slot = std::ranges::any_of(input, [](const XZoneInfo &zone) {
     return zone.allocFlags == CORE_MOD_FLAGS;
   });
-  const bool load_started = load_pending.exchange(false);
+  // Unload-only calls run before the mode zones are freed, so a core_mod
+  // loaded there would sit above them on the zone memory stack.
+  const bool loads_zones = std::ranges::any_of(
+      input, [](const XZoneInfo &zone) { return zone.name != nullptr; });
+  const bool load_started = loads_zones && load_pending.exchange(false);
   const bool add_core = load_started && !core_slot && !main_has("core_mod");
   if (load_started && !core_slot && !add_core) {
     load_pending = true;
@@ -215,14 +219,16 @@ int32_t prepare_zones_stub(XZoneInfo *zones, const int32_t count, char *,
     });
   };
 
+  bool core_added = !add_core;
   for (const XZoneInfo &zone : input) {
+    if (!core_added && zone.name) {
+      add_extras("core_mod", CORE_MOD_FLAGS);
+      core_added = true;
+    }
     plan.push_back(zone);
     if (zone.name && is_mod_zone(zone.name)) {
       add_extras(zone.name, zone.allocFlags);
     }
-  }
-  if (add_core) {
-    add_extras("core_mod", CORE_MOD_FLAGS);
   }
   for (const char *mode : MODES) {
     if (contains(std::format("{}_common", mode)) &&
@@ -554,6 +560,14 @@ void capture_script_copy(const XAssetEntry *entry) {
   }
   std::string data(reinterpret_cast<const char *>(tree->buffer), tree->len);
   std::scoped_lock lock(mutex);
+  // An earlier zone's script can be relinked while a later zone is loading,
+  // and must not replace that zone's own copy.
+  if (std::ranges::any_of(script_copies_, [&](const script_copy &copy) {
+        return copy.zone != zone && copy.name == tree->name &&
+               copy.data == data;
+      })) {
+    return;
+  }
   std::erase_if(script_copies_, [&](const script_copy &copy) {
     return copy.zone == zone && copy.name == tree->name;
   });
