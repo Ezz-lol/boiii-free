@@ -5661,7 +5661,9 @@
       steps.hidden = false;
       setSteamStep("steam", "active");
 
-      setTimeout(function () {
+      var deadline = Date.now() + 90000;
+      var waited = false;
+      var attempt = function () {
         var response = {};
         try {
           response = JSON.parse(getExternal().steamConnect() || "{}");
@@ -5669,12 +5671,31 @@
           response = { status: "no_steam" };
         }
 
-        if (response.status === "no_steam") {
+        var waiting = { starting: "Starting Steam...", signed_out: "Waiting for Steam to be ready. Sign in if it asks you to..." };
+        if (waiting[response.status] || (waited && response.status === "no_steam")) {
+          if (Date.now() < deadline) {
+            waited = true;
+            result.textContent = waiting[response.status] || "Connecting to Steam...";
+            setTimeout(attempt, 2000);
+            return;
+          }
+        }
+
+        var failures = {
+          not_installed: "Steam isn't installed on this PC. Install Steam, then try again.",
+          starting: "Steam didn't finish starting. Open Steam, sign in, then try again.",
+          signed_out: "Steam is open but the launcher couldn't connect to it. Make sure you're signed in, then try again.",
+          elevated:
+            "Steam is running as administrator, so the launcher can't talk to it. Restart Steam normally (not as administrator), then try again.",
+          no_steam: "Couldn't connect to Steam. Make sure Steam is open and signed in, then try again.",
+        };
+        if (failures[response.status]) {
           setSteamStep("steam", "failed");
           connectBtn.disabled = false;
-          finish("Steam isn't running or you're not signed in. Open Steam and try again.");
+          finish(failures[response.status]);
           return;
         }
+        result.textContent = "";
 
         setSteamStep("steam", "done");
         setSteamStep("owner", "active");
@@ -5725,7 +5746,8 @@
             finish(messages[response.identity] || "Connected" + who + ".");
           }, 600);
         }, 600);
-      }, 400);
+      };
+      setTimeout(attempt, 400);
     };
   }
 
@@ -5736,9 +5758,33 @@
         openSteamPopup();
         return;
       }
+      var state = _steamInfo.state;
+      var usingSteam = state === "synced";
+      var canLocal = usingSteam && _steamInfo.hasLocal;
+      var canSteam = state === "different";
+      var note = "";
+      if (usingSteam && !canLocal) note = "This PC already uses the identity saved on your Steam account.";
+      else if (canSteam)
+        note = "Your Steam account has a different identity saved from another PC. Switching changes your friend code and server progress.";
+      else if (!usingSteam) note = "No identity is saved on your Steam account yet, so this PC's identity is used.";
+      var toggle =
+        '<div class="identity-toggle-label">Identity in use</div>' +
+        '<div class="identity-toggle">' +
+        '<button type="button" class="btn btn-sm' +
+        (usingSteam ? "" : " btn-primary") +
+        '" data-identity="local"' +
+        (!usingSteam || canLocal ? "" : " disabled") +
+        ">This PC</button>" +
+        '<button type="button" class="btn btn-sm' +
+        (usingSteam ? " btn-primary" : "") +
+        '" data-identity="use"' +
+        (usingSteam || canSteam ? "" : " disabled") +
+        ">Steam</button></div>" +
+        (note ? '<div class="identity-toggle-note">' + escapeHtml(note) + "</div>" : "") +
+        '<div class="identity-toggle-note">Disconnecting turns off Steam invites and your Steam picture. Your friend code stays the same on this PC.</div>';
       showConfirm(
-        "Disconnect Steam",
-        "Steam invites and your Steam picture turn off. Your friend code stays the same on this PC.",
+        "Steam account" + (_steamInfo.name ? " · " + _steamInfo.name : ""),
+        toggle,
         function () {
           var ex = getExternal();
           if (ex && ex.steamDisconnect) ex.steamDisconnect();
@@ -5748,6 +5794,25 @@
         },
         "Disconnect"
       );
+      var body = document.getElementById("confirmPopupBody");
+      var buttons = body ? body.querySelectorAll("[data-identity]") : [];
+      for (var i = 0; i < buttons.length; i++) {
+        buttons[i].onclick = function () {
+          if (this.disabled || this.className.indexOf("btn-primary") >= 0) return;
+          var action = this.getAttribute("data-identity");
+          document.getElementById("confirmPopup").classList.remove("active");
+          showConfirm(
+            "Switch identity",
+            action === "use"
+              ? "Your friend code and server progress will change to the ones saved on your Steam account. This PC's identity stays saved, and you can switch back."
+              : "Your friend code and server progress will change back to this PC's identity. Your Steam identity stays on your Steam account.",
+            function () {
+              switchIdentity(action);
+            },
+            "Switch"
+          );
+        };
+      }
     };
   }
 

@@ -5398,3 +5398,30 @@ body.reduced-motion *::after {
 .friend-item .recent-action-btn {
   opacity: 1;
 }
+
+.identity-toggle-label {
+  font-size: 12px;
+  opacity: 0.7;
+  margin-bottom: 6px;
+}
+
+.identity-toggle {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.identity-toggle .btn {
+  flex: 1;
+}
+
+.identity-toggle .btn:disabled:not(.btn-primary) {
+  opacity: 0.45;
+}
+
+.identity-toggle-note {
+  font-size: 12px;
+  opacity: 0.75;
+  margin-top: 6px;
+  line-height: 1.45;
+}
