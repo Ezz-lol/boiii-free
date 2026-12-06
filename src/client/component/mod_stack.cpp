@@ -439,8 +439,8 @@ void merge_precache(const XAssetEntry *entry) {
   const std::string_view name = cache->name;
   for (auto &item : game::db::xasset::pool::g_assetEntryPool->pool) {
     game::bg::cache::BGCacheInfo *live = item.entry.asset.header.bgCache;
-    if (item.entry.asset.type == XAssetType::BG_CACHE &&
-        live && live->name && name == live->name) {
+    if (item.entry.asset.type == XAssetType::BG_CACHE && live && live->name &&
+        name == live->name) {
       apply(live);
     }
   }
