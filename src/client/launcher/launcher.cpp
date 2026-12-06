@@ -772,7 +772,8 @@ struct friend_job_state {
 
 friend_job_state friend_jobs;
 
-constexpr const char *AVATAR_CACHE_FILE = "boiii_players/user/avatar_cache.json";
+constexpr const char *AVATAR_CACHE_FILE =
+    "boiii_players/user/avatar_cache.json";
 constexpr int64_t AVATAR_CACHE_LIFETIME = 60 * 60 * 24;
 
 std::mutex avatar_mutex;
@@ -831,10 +832,10 @@ std::string steam_avatar_url(const uint64_t steam_id) {
   }
 
   std::string url;
-  const std::optional<std::string> xml = utils::http::get_data(
-      "https://steamcommunity.com/profiles/" + std::to_string(steam_id) +
-          "/?xml=1",
-      {}, {}, 1);
+  const std::optional<std::string> xml =
+      utils::http::get_data("https://steamcommunity.com/profiles/" +
+                                std::to_string(steam_id) + "/?xml=1",
+                            {}, {}, 1);
   if (xml) {
     const std::string open = "<avatarFull><![CDATA[";
     const size_t start = xml->find(open);
@@ -860,7 +861,8 @@ std::string steam_avatar_url(const uint64_t steam_id) {
 std::optional<uint64_t> published_steam_id;
 
 std::string launcher_player_name() {
-  const std::optional<std::string> stored = utils::properties::load("playerName");
+  const std::optional<std::string> stored =
+      utils::properties::load("playerName");
   std::string name = stored ? sanitize_player_name(*stored) : std::string{};
   if (name.empty())
     name = sanitize_player_name(utils::nt::get_user_name());
@@ -904,10 +906,10 @@ void run_friend_job(const std::string &action, const uint64_t target,
         if (!item.IsObject() || !item.HasMember("steam_id"))
           continue;
         const auto &value = item["steam_id"];
-        const uint64_t id =
-            value.IsUint64()   ? value.GetUint64()
-            : value.IsString() ? std::strtoull(value.GetString(), nullptr, 10)
-                               : 0;
+        const uint64_t id = value.IsUint64() ? value.GetUint64()
+                            : value.IsString()
+                                ? std::strtoull(value.GetString(), nullptr, 10)
+                                : 0;
         if (id)
           friend_ids.push_back(id);
       }
@@ -951,13 +953,11 @@ void run_friend_job(const std::string &action, const uint64_t target,
   for (const friend_requests::profile &entry :
        friend_requests::lookup_profiles(profile_ids)) {
     if (entry.online) {
-      const auto found =
-          std::ranges::find_if(presence, [&](const auto &item) {
-            return item.id == entry.id;
-          });
+      const auto found = std::ranges::find_if(
+          presence, [&](const auto &item) { return item.id == entry.id; });
       if (found == presence.end())
-        presence.push_back({entry.id, friend_requests::presence_state::online,
-                            {}});
+        presence.push_back(
+            {entry.id, friend_requests::presence_state::online, {}});
       else if (found->state == friend_requests::presence_state::offline)
         found->state = friend_requests::presence_state::online;
     }
@@ -2826,7 +2826,7 @@ bool run() {
 
           const std::string action = params[0].get_string();
           static const std::set<std::string> actions = {
-              "sync",   "send",   "sendname", "accept",
+              "sync",    "send",   "sendname", "accept",
               "decline", "cancel", "remove"};
           if (!actions.contains(action))
             return CComVariant("error");

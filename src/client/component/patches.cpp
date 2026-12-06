@@ -73,8 +73,8 @@ void vertex_type_error_stub(const char *, int32_t, int32_t, const char *fmt,
 void *character_item_stub(const uint32_t character, const uint32_t type,
                           const uint32_t index, const game::eModes mode) {
   static uint8_t empty[0xA8]{};
-  void *item = game::bg::BG_GetCharacterCustomizationItem(character, type,
-                                                          index, mode);
+  void *item =
+      game::bg::BG_GetCharacterCustomizationItem(character, type, index, mode);
   return item ? item : empty;
 }
 

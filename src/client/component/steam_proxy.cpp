@@ -86,8 +86,7 @@ __declspec(noinline) bool seh_next_callback(void *get, void *free_last,
                                             const int32_t pipe,
                                             callback_msg_t *msg) {
   __try {
-    if (!reinterpret_cast<bool (*)(int32_t, callback_msg_t *)>(get)(pipe,
-                                                                   msg))
+    if (!reinterpret_cast<bool (*)(int32_t, callback_msg_t *)>(get)(pipe, msg))
       return false;
     handle_callback(msg);
     reinterpret_cast<bool (*)(int32_t)>(free_last)(pipe);

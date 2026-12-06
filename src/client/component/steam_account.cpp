@@ -45,8 +45,7 @@ __declspec(noinline) bool seh_bool_u32(void *iface, const size_t index,
   }
 }
 
-__declspec(noinline) bool seh_bool(void *iface, const size_t index,
-                                   bool *out) {
+__declspec(noinline) bool seh_bool(void *iface, const size_t index, bool *out) {
   __try {
     *out = reinterpret_cast<bool (*)(void *)>(vtable(iface)[index])(iface);
     return true;
@@ -81,9 +80,9 @@ __declspec(noinline) bool seh_file_write(void *iface, const char *name,
                                          const void *data, const int32_t size,
                                          bool *out) {
   __try {
-    *out = reinterpret_cast<bool (*)(void *, const char *, const void *,
-                                     int32_t)>(vtable(iface)[0])(iface, name,
-                                                                 data, size);
+    *out =
+        reinterpret_cast<bool (*)(void *, const char *, const void *, int32_t)>(
+            vtable(iface)[0])(iface, name, data, size);
     return true;
   } __except (EXCEPTION_EXECUTE_HANDLER) {
     return false;
@@ -215,10 +214,10 @@ bool open_session() {
       session.user, session.pipe, "STEAMAPPS_INTERFACE_VERSION008");
   session.storage = session.client->GetISteamRemoteStorage(
       session.user, session.pipe, "STEAMREMOTESTORAGE_INTERFACE_VERSION014");
-  session.user_iface = session.client->GetISteamUser(
-      session.user, session.pipe, "SteamUser021");
-  session.friends = session.client->GetISteamFriends(
-      session.user, session.pipe, "SteamFriends015");
+  session.user_iface =
+      session.client->GetISteamUser(session.user, session.pipe, "SteamUser021");
+  session.friends = session.client->GetISteamFriends(session.user, session.pipe,
+                                                     "SteamFriends015");
   return true;
 }
 
@@ -303,8 +302,7 @@ std::optional<std::string> cloud_read(const std::string &name) {
 
   std::string data(static_cast<size_t>(size), '\0');
   int32_t read{};
-  if (!seh_file_read(session.storage, name.c_str(), data.data(), size,
-                     &read) ||
+  if (!seh_file_read(session.storage, name.c_str(), data.data(), size, &read) ||
       read != size)
     return std::nullopt;
 

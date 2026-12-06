@@ -713,7 +713,7 @@ cloud_identity get_cloud_identity() {
   if (!cloud_key)
     return cloud_identity::empty;
   return cloud_key->get_hash() == get_client_guid() ? cloud_identity::synced
-                                                     : cloud_identity::different;
+                                                    : cloud_identity::different;
 }
 
 bool use_cloud_identity() {

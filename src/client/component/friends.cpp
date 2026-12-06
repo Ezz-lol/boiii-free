@@ -376,7 +376,8 @@ void sync_friend_requests() {
     }
     changed = incoming.size() != incoming_requests.size() ||
               !std::ranges::equal(incoming, incoming_requests, {},
-                                  &friend_request::steam_id, &friend_request::steam_id);
+                                  &friend_request::steam_id,
+                                  &friend_request::steam_id);
     incoming_requests = std::move(incoming);
   }
   if (changed)
@@ -385,11 +386,11 @@ void sync_friend_requests() {
   for (const friend_requests::request_entry &entry : fresh) {
     scheduler::once(
         [entry] {
-          toast::show("Friend request",
-                      (entry.name.empty() ? std::string("A player")
-                                          : entry.name) +
-                          " wants to be your friend.",
-                      "uie_t7_icon_menu_invite_sent");
+          toast::show(
+              "Friend request",
+              (entry.name.empty() ? std::string("A player") : entry.name) +
+                  " wants to be your friend.",
+              "uie_t7_icon_menu_invite_sent");
         },
         scheduler::pipeline::main);
   }
@@ -457,7 +458,8 @@ std::vector<friend_request> get_friend_requests() {
 
 bool has_friend_request(const game::XUID steam_id) {
   std::scoped_lock lock(request_notice_mutex);
-  return std::ranges::find(incoming_requests, steam_id, &friend_request::steam_id) !=
+  return std::ranges::find(incoming_requests, steam_id,
+                           &friend_request::steam_id) !=
          incoming_requests.end();
 }
 
@@ -477,8 +479,8 @@ void answer_friend_request(const game::XUID steam_id, const bool accept) {
   std::string name;
   {
     std::scoped_lock lock(request_notice_mutex);
-    const auto found =
-        std::ranges::find(incoming_requests, steam_id, &friend_request::steam_id);
+    const auto found = std::ranges::find(incoming_requests, steam_id,
+                                         &friend_request::steam_id);
     if (found == incoming_requests.end())
       return;
     name = found->name.empty() ? std::string("A player") : found->name;
@@ -516,8 +518,8 @@ std::string get_known_name(const game::XUID steam_id) {
   std::string name = entry ? entry->name : std::string();
   if (name.empty() || name == "Unknown") {
     std::scoped_lock lock(request_notice_mutex);
-    const auto found =
-        std::ranges::find(incoming_requests, steam_id, &friend_request::steam_id);
+    const auto found = std::ranges::find(incoming_requests, steam_id,
+                                         &friend_request::steam_id);
     if (found != incoming_requests.end())
       name = found->name;
   }
@@ -591,8 +593,8 @@ void send_friend_request(const game::XUID steam_id, const std::string &name) {
         friend_requests::send_action("send", steam_id, sender);
     scheduler::once(
         [steam_id, name, status] {
-          const std::string target = name.empty() ? get_known_name(steam_id)
-                                                  : name;
+          const std::string target =
+              name.empty() ? get_known_name(steam_id) : name;
           if (status == "ok" || status == "exists") {
             toast::success("Friends", "Friend request sent to " + target + ".");
           } else if (status == "accepted") {

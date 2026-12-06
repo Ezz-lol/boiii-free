@@ -249,7 +249,8 @@ download_result download_item(const download_job &job,
   const std::filesystem::path marker = staging.string() + ".type";
   std::error_code ec;
   std::filesystem::create_directories(staging, ec);
-  utils::io::write_file(marker, job.type == game::ZoneType::USERMAP ? "2" : "1");
+  utils::io::write_file(marker,
+                        job.type == game::ZoneType::USERMAP ? "2" : "1");
 
   cdn_progress progress;
   std::atomic<bool> done{false};
@@ -502,10 +503,10 @@ std::vector<entry> list() {
   for (const std::string &id : partial) {
     const std::string type = utils::io::read_file(
         game::get_game_path() / "workshop_downloads" / (id + ".type"));
-    out.push_back({.id = id,
-                   .type = type == "2" ? game::ZoneType::USERMAP
-                                       : game::ZoneType::MOD,
-                   .state = item_state::unfinished});
+    out.push_back(
+        {.id = id,
+         .type = type == "2" ? game::ZoneType::USERMAP : game::ZoneType::MOD,
+         .state = item_state::unfinished});
   }
   return out;
 }

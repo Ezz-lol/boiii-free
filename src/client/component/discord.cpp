@@ -10,8 +10,8 @@
 
 #include <game/utils.hpp>
 
-#include <discord_rpc.h>
 #include <discord_register.h>
+#include <discord_rpc.h>
 
 #include <utils/cryptography.hpp>
 #include <utils/nt.hpp>
@@ -242,8 +242,7 @@ std::string safe_dvar_string(const char *name) {
 std::string join_secret;
 std::string party_id;
 
-void apply_join_party(DiscordRichPresence &dp, int party_size,
-                      int party_max) {
+void apply_join_party(DiscordRichPresence &dp, int party_size, int party_max) {
   join_secret = join_links::get_secret();
   if (join_secret.empty())
     return;
@@ -431,8 +430,8 @@ void register_launch_command() {
       utils::nt::library::get_by_address(register_launch_command);
   if (!self)
     return;
-  const std::string command = utils::string::va(
-      "\"%s\" -launch", self.get_path().string().c_str());
+  const std::string command =
+      utils::string::va("\"%s\" -launch", self.get_path().string().c_str());
   Discord_Register(DISCORD_APP_ID, command.c_str());
 }
 } // namespace

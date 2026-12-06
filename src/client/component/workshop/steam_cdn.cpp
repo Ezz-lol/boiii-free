@@ -450,8 +450,7 @@ bool parse_manifest(const std::string_view &blob,
           else if (cf == 2 && cwt == 5 && chunk.end - chunk.p >= 4) {
             c.crc = rd_u32(chunk.p);
             chunk.p += 4;
-          }
-          else if (cf == 3 && cwt == 0)
+          } else if (cf == 3 && cwt == 0)
             c.offset = chunk.var();
           else if (cf == 4 && cwt == 0)
             c.original = static_cast<uint32_t>(chunk.var());
@@ -1084,10 +1083,10 @@ bool write_file(const context &ctx, const file_mapping &file,
   workers.reserve(count);
   for (size_t i = 0; i < count; ++i) {
     workers.emplace_back([&] {
-      HANDLE handle = CreateFileW(
-          path.c_str(), GENERIC_READ | GENERIC_WRITE,
-          FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-          FILE_ATTRIBUTE_NORMAL, nullptr);
+      HANDLE handle =
+          CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
       CURL *curl = new_binary_session();
       while (!failed && !ctx.cancelled()) {
         const size_t index = next++;

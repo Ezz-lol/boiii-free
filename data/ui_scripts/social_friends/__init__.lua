@@ -303,7 +303,6 @@ local customSocialPlayers = {
       return currentList.players[offset % currentList.numElementsInList + 1].model
     end
 
-
     list.updateModels(controller, list, 0, list.numElementsInList)
     if list.socialUpdateSubscription then
       list:removeSubscription(list.socialUpdateSubscription)

@@ -72,8 +72,7 @@ std::optional<sockaddr_in> resolve(const std::string &host) {
   hints.ai_family = AF_INET;
   hints.ai_socktype = SOCK_DGRAM;
   addrinfo *result{};
-  if (getaddrinfo(name.c_str(), port.c_str(), &hints, &result) != 0 ||
-      !result)
+  if (getaddrinfo(name.c_str(), port.c_str(), &hints, &result) != 0 || !result)
     return std::nullopt;
 
   sockaddr_in address{};
@@ -148,11 +147,10 @@ public:
       const std::string_view packet(buffer.data() + 4,
                                     static_cast<size_t>(length - 4));
       const size_t separator = packet.find_first_of(" \n");
-      return std::make_pair(
-          std::string(packet.substr(0, separator)),
-          separator == std::string_view::npos
-              ? std::string{}
-              : std::string(packet.substr(separator + 1)));
+      return std::make_pair(std::string(packet.substr(0, separator)),
+                            separator == std::string_view::npos
+                                ? std::string{}
+                                : std::string(packet.substr(separator + 1)));
     }
     return std::nullopt;
   }
@@ -376,8 +374,7 @@ std::vector<presence> lookup_presence(const std::vector<uint64_t> &ids) {
         entry.state = presence_state::online;
       } else if (packet->first == "friendPresence" && fields.size() >= 5) {
         entry.state = presence_state::joinable;
-        entry.secret =
-            "ezz:1:" + fields[3] + ":" + fields[4] + ":" + fields[2];
+        entry.secret = "ezz:1:" + fields[3] + ":" + fields[4] + ":" + fields[2];
       } else if (packet->first != "friendOffline") {
         continue;
       }
@@ -417,7 +414,8 @@ std::vector<profile> lookup_profiles(const std::vector<uint64_t> &ids) {
     if (!response)
       continue;
 
-    const std::vector<std::string> lines = utils::string::split(*response, '\n');
+    const std::vector<std::string> lines =
+        utils::string::split(*response, '\n');
     for (size_t i = 1; i < lines.size(); ++i) {
       std::string rest;
       const std::vector<std::string> fields = split_fields(lines[i], 3, &rest);
@@ -452,11 +450,10 @@ void add_local_friend(const uint64_t id, const std::string &name) {
 
   rapidjson::Value entry(rapidjson::kObjectType);
   entry.AddMember("steam_id", rapidjson::Value(id), doc.GetAllocator());
-  entry.AddMember(
-      "name",
-      rapidjson::Value(name.empty() ? "Unknown" : name.c_str(),
-                       doc.GetAllocator()),
-      doc.GetAllocator());
+  entry.AddMember("name",
+                  rapidjson::Value(name.empty() ? "Unknown" : name.c_str(),
+                                   doc.GetAllocator()),
+                  doc.GetAllocator());
   doc.PushBack(entry, doc.GetAllocator());
 
   std::error_code ec;

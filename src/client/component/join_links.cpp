@@ -56,7 +56,8 @@ std::optional<parsed_secret> parse(std::string secret) {
     return std::nullopt;
 
   result.token = body.substr(0, token_end);
-  const std::string address = body.substr(token_end + 1, host_start - token_end - 1);
+  const std::string address =
+      body.substr(token_end + 1, host_start - token_end - 1);
   result.host = std::strtoull(body.c_str() + host_start + 1, nullptr, 10);
   result.address = network::address_from_string(address);
   if (result.token.empty() || !network::is_connectable_address(result.address))
@@ -78,7 +79,8 @@ std::string build_secret(int *party_size) {
     token_field = token;
     address = endpoint;
     *party_size = static_cast<int>(nat::get_lobby_peers().size()) + 1;
-  } else if (game::com::Com_IsInGame() && !party::get_server_hostname().empty()) {
+  } else if (game::com::Com_IsInGame() &&
+             !party::get_server_hostname().empty()) {
     const game::net::netadr_t server = party::get_connected_server();
     if (!network::is_connectable_address(server))
       return {};
@@ -89,15 +91,14 @@ std::string build_secret(int *party_size) {
   }
 
   const std::string secret = std::string(SECRET_PREFIX) + token_field + ":" +
-                             address + ":" +
-                             std::to_string(auth::get_guid());
+                             address + ":" + std::to_string(auth::get_guid());
   return secret.size() <= MAX_SECRET_LENGTH ? secret : std::string{};
 }
 
 void publish_steam(const std::string &secret) {
-  const std::string connect =
-      secret.empty() ? std::string{}
-                     : std::string(STEAM_CONNECT_PREFIX) + secret;
+  const std::string connect = secret.empty()
+                                  ? std::string{}
+                                  : std::string(STEAM_CONNECT_PREFIX) + secret;
   if (connect == published_connect)
     return;
   published_connect = connect;
