@@ -253,6 +253,10 @@ void apply_join_party(DiscordRichPresence &dp, int party_size, int party_max) {
                       join_secret.substr(0, address_end)));
   dp.partyId = party_id.c_str();
   dp.joinSecret = join_secret.c_str();
+  dp.button1_label = nullptr;
+  dp.button1_url = nullptr;
+  dp.button2_label = nullptr;
+  dp.button2_url = nullptr;
   dp.partyPrivacy = DISCORD_PARTY_PUBLIC;
   dp.partySize = std::max(party_size, 1);
   dp.partyMax = std::max(party_max, dp.partySize);
