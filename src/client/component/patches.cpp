@@ -70,6 +70,14 @@ void vertex_type_error_stub(const char *, int32_t, int32_t, const char *fmt,
   game::println("Skipped surface: {}", buffer);
 }
 
+void *character_item_stub(const uint32_t character, const uint32_t type,
+                          const uint32_t index, const game::eModes mode) {
+  static uint8_t empty[0xA8]{};
+  void *item = game::bg::BG_GetCharacterCustomizationItem(character, type,
+                                                          index, mode);
+  return item ? item : empty;
+}
+
 void com_error_stub(const char *file, int32_t line, game::errorParm code,
                     const char *fmt, ...) {
   void *callerAddr = _ReturnAddress();
@@ -409,6 +417,9 @@ struct component final : generic_component {
     if (game::is_client()) {
       utils::hook::call(game::gfx::draw::RB_CheckVertexType.offset(0xB9),
                         vertex_type_error_stub);
+      utils::hook::call(
+          game::live::stats::LiveStats_ValidateCharacterItems.offset(0x32A),
+          character_item_stub);
     }
     utils::hook::nop(game::com::Com_Error_PrintErrorCall.get(), 5);
     utils::hook::nop(game::com::Com_ErrorCleanup_PrintErrorCall.get(), 5);

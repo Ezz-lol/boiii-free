@@ -49,6 +49,9 @@ WEAK symbol<void(const level::trajectory_t *tr, int32_t atTime, vec3_t *result)>
 WEAK symbol<db::xasset::CharacterBodyType *(
     eModes mode, const uint32_t playerRoleTemplateIndex)>
     BG_GetCharacterBodyType{0x1400ADD00, 0x140047EB0};
+WEAK symbol<void *(uint32_t characterIndex, uint32_t itemType,
+                   uint32_t itemIndex, eModes mode)>
+    BG_GetCharacterCustomizationItem{0x1400AD3D0, 0x0};
 
 WEAK symbol<qboolean(int32_t wheel0, int32_t wheel1, int32_t wheel2)>
     BG_VehicleWheelsCollinear{0x142650E20, 0x1406D09C0};

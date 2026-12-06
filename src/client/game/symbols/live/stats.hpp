@@ -8,6 +8,7 @@ namespace stats {
 WEAK symbol<bool(const ControllerIndex_t controllerIndex,
                  eNetworkModes networkMode)>
     LiveStats_Core_Ready{0x141E9CFA0, 0x0};
+WEAK symbol<void()> LiveStats_ValidateCharacterItems{0x141E9DC60, 0x0};
 WEAK symbol<bool(const ControllerIndex_t controllerIndex,
                  eNetworkModes networkMode)>
     LiveStats_Loadouts_Ready{0x141EA2A00, 0x0};
