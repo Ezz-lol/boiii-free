@@ -168,7 +168,14 @@ void start_download(const std::string_view &id, game::ZoneType zoneType);
 bool cancel_download();
 
 namespace queue {
-enum class item_state { queued, downloading, done, failed, cancelled };
+enum class item_state {
+  queued,
+  downloading,
+  done,
+  failed,
+  cancelled,
+  unfinished
+};
 
 struct entry {
   std::string id;

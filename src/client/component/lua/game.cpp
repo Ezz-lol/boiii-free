@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include <game/impl/db/db.hpp>
 #include <game/ui_scripting/execution.hpp>
 #include <game/utils.hpp>
 
@@ -47,20 +48,11 @@ template <typename F> luaReturnCount_e call(lua_State *luaVM, F f) {
 }
 
 bool is_mod_rawfile(const std::string &name) {
-  const void *data =
-      DB_FindXAssetHeader(XAssetType::RAWFILE, name.c_str(), false, 0).data;
-  if (!data) {
-    return false;
-  }
-  for (const pool::XAssetEntryPoolEntry &item : pool::g_assetEntryPool->pool) {
-    const XAssetEntry &entry = item.entry;
-    if (entry.inuse && entry.asset.type == XAssetType::RAWFILE &&
-        entry.asset.header.data == data) {
-      return (*xzone::g_zoneNames)[entry.zoneIndex].zoneType ==
+  const XAssetEntry *entry =
+      game::db::xasset::DB_FindXAssetEntry(XAssetType::RAWFILE, name.c_str());
+  return entry && entry->zoneIndex &&
+         (*xzone::g_zoneNames)[entry->zoneIndex].zoneType ==
              game::ZoneType::MOD;
-    }
-  }
-  return false;
 }
 
 table social_player(const game::XUID id, const std::string &name) {
@@ -72,6 +64,7 @@ table social_player(const game::XUID id, const std::string &name) {
   player.set("status", entry ? static_cast<int>(entry->state) : 0);
   player.set("server", entry ? entry->server_address : std::string());
   player.set("invited", friends::has_invited_us(id));
+  player.set("request", !entry && friends::has_friend_request(id));
   return player;
 }
 
@@ -148,7 +141,34 @@ luaReturnCount_e getrecentcount(lua_State *luaVM) {
 }
 
 luaReturnCount_e refreshfriends(lua_State *luaVM) {
-  return call(luaVM, [] { friends::refresh_presence(); });
+  return call(luaVM, [] {
+    friends::refresh_presence();
+    friends::sync_requests_soon();
+  });
+}
+
+luaReturnCount_e getfriendrequestcount(lua_State *luaVM) {
+  return call(luaVM, []() -> int32_t {
+    return static_cast<int32_t>(friends::get_friend_requests().size());
+  });
+}
+
+luaReturnCount_e getfriendrequest(lua_State *luaVM) {
+  return call(luaVM, [](const int index) -> table {
+    const std::vector<friends::friend_request> requests =
+        friends::get_friend_requests();
+    if (index < 0 || index >= static_cast<int>(requests.size()))
+      return table();
+    return social_player(requests[index].steam_id, requests[index].name);
+  });
+}
+
+luaReturnCount_e answerfriendrequest(lua_State *luaVM) {
+  return call(luaVM, [](const std::string &id_str, const bool accept) {
+    const uint64_t id = std::strtoull(id_str.c_str(), nullptr, 10);
+    if (id)
+      friends::answer_friend_request(id, accept);
+  });
 }
 
 luaReturnCount_e addfriend(lua_State *luaVM) {
@@ -160,7 +180,7 @@ luaReturnCount_e addfriend(lua_State *luaVM) {
                 } catch (...) {
                   return;
                 }
-                friends::add_friend(steam_id, name);
+                friends::send_friend_request(steam_id, name);
               });
 }
 
@@ -743,6 +763,12 @@ public:
         lua_state::luaL_LoggedReg<"game", "getrecentplayer", getrecentplayer>(),
         lua_state::luaL_LoggedReg<"game", "getrecentcount", getrecentcount>(),
         lua_state::luaL_LoggedReg<"game", "refreshfriends", refreshfriends>(),
+        lua_state::luaL_LoggedReg<"game", "getfriendrequestcount",
+                                  getfriendrequestcount>(),
+        lua_state::luaL_LoggedReg<"game", "getfriendrequest",
+                                  getfriendrequest>(),
+        lua_state::luaL_LoggedReg<"game", "answerfriendrequest",
+                                  answerfriendrequest>(),
         lua_state::luaL_LoggedReg<"game", "addfriend", addfriend>(),
         lua_state::luaL_LoggedReg<"game", "removefriend", removefriend>(),
         lua_state::luaL_LoggedReg<"game", "invitefriend", invitefriend>(),

@@ -3639,7 +3639,15 @@ body.reduced-motion .nav-logo-text em {
   flex-direction: column;
   flex-shrink: 0;
   width: 340px;
+  min-height: 0;
   margin-right: 18px;
+  padding-right: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.friends-side > * {
+  flex-shrink: 0;
 }
 
 .friend-identity-card {
@@ -3695,9 +3703,12 @@ body.reduced-motion .nav-logo-text em {
 .friend-identity-code {
   margin-top: 2px;
   font-family: var(--mono);
-  font-size: 19px;
+  overflow: hidden;
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--accent-text);
   -webkit-user-select: text;
   -moz-user-select: text;
@@ -3707,6 +3718,44 @@ body.reduced-motion .nav-logo-text em {
 
 .friend-code-hint {
   margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+
+
+.friend-requests-card .friends-add-label {
+  display: flex;
+  align-items: center;
+}
+
+.friend-requests-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+}
+
+.friend-request-item {
+  display: flex;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.friend-request-item:first-child {
+  border-top: none;
+}
+
+.friend-request-item .friend-info {
+  margin-left: 0;
+}
+
+.friend-request-item .btn {
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.friend-request-empty {
   font-size: 12px;
   color: var(--text-3);
 }
@@ -3727,13 +3776,22 @@ body.reduced-motion .nav-logo-text em {
 
 .friends-add-row input {
   width: 100%;
-  height: 38px;
-  margin-bottom: 8px;
+  height: 40px;
+  margin-bottom: 12px;
 }
 
 .friends-add-row .btn {
-  height: 38px;
-  margin-top: 2px;
+  height: 40px;
+}
+
+.friend-code-box > div {
+  overflow: hidden;
+  min-width: 0;
+}
+
+.friend-code-box .btn {
+  flex-shrink: 0;
+  margin-left: 14px;
 }
 
 .friend-avatar {
@@ -3883,7 +3941,8 @@ body.reduced-motion .nav-logo-text em {
 }
 
 .friend-item .btn {
-  margin-left: 6px;
+  flex-shrink: 0;
+  margin-left: 10px;
   opacity: 0.55;
   transition: opacity 0.15s ease, border-color 0.18s ease, box-shadow 0.18s ease,
     transform 0.18s var(--ease);
@@ -4951,4 +5010,391 @@ body.reduced-motion *::after {
   .news-body {
     max-height: 140px;
   }
+}
+
+.steam-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: linear-gradient(135deg, #1b2838 0%, #2a475e 100%);
+  border: 1px solid rgba(102, 192, 244, 0.35);
+  border-radius: var(--r);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.steam-btn:hover {
+  border-color: #66c0f4;
+  box-shadow: 0 0 0 3px rgba(102, 192, 244, 0.18), 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.steam-btn:active {
+  transform: translateY(1px);
+}
+
+.steam-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.steam-btn .steam-logo {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: #fff;
+}
+
+.steam-btn .steam-logo + span {
+  margin-left: 9px;
+}
+
+.popup-actions .steam-btn {
+  height: 34px;
+  margin-left: 10px;
+}
+
+.popup-actions .btn + .btn {
+  margin-left: 10px;
+}
+
+.btn-steam {
+  color: #fff;
+  background: linear-gradient(145deg, #2a475e, #1b2838);
+  border-color: rgba(102, 192, 244, 0.5);
+}
+
+.btn-steam:hover {
+  border-color: rgba(102, 192, 244, 0.95);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 18px rgba(102, 192, 244, 0.4),
+    0 5px 14px rgba(0, 0, 0, 0.4);
+}
+
+.settings-section[hidden],
+.btn-steam[hidden] {
+  display: none;
+}
+
+.btn-steam .steam-logo {
+  width: 18px;
+  height: 18px;
+  color: #fff;
+}
+
+.btn-steam span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn-steam.is-connected {
+  color: #c7d5e0;
+  background: linear-gradient(145deg, rgba(42, 71, 94, 0.75), rgba(23, 26, 33, 0.85));
+}
+
+.btn-steam.is-connected .steam-logo {
+  color: #66c0f4;
+}
+
+
+
+.friend-identity-steam[hidden] {
+  display: none;
+}
+
+
+
+
+
+
+.friend-identity-steam {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #66c0f4;
+}
+
+.friend-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.friend-avatar.has-image {
+  align-items: stretch;
+}
+
+.friend-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.friend-avatar-wrap .friend-presence-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  background: #52525b;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+}
+
+.friend-presence-dot.is-online {
+  background: #facc15;
+}
+
+.friend-presence-dot.is-joinable {
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+}
+
+.friend-item.is-offline .friend-avatar {
+  filter: grayscale(0.7);
+  opacity: 0.7;
+}
+
+.friend-item.is-joinable {
+  background: linear-gradient(90deg, rgba(34, 197, 94, 0.08), transparent 60%);
+  border-color: rgba(34, 197, 94, 0.18);
+}
+
+.friend-status-text.is-online {
+  color: #facc15;
+}
+
+.friend-status-text.is-joinable {
+  color: #4ade80;
+}
+
+.friends-section-title {
+  margin: 10px 4px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.friends-section-title:first-child {
+  margin-top: 2px;
+}
+
+.friends-online-count {
+  margin-left: 10px;
+  font-size: 12px;
+  color: #4ade80;
+}
+
+.friend-request-item .friend-avatar {
+  width: 34px;
+  height: 34px;
+  margin-right: 10px;
+  border-radius: 10px;
+}
+
+.steam-popup {
+  position: relative;
+  max-width: 470px;
+  overflow: hidden;
+}
+
+.steam-popup .popup-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+}
+
+.steam-popup-hero {
+  display: flex;
+  align-items: center;
+  padding: 22px 48px 18px 22px;
+  background: linear-gradient(135deg, #171a21 0%, #1b2838 55%, #2a475e 100%);
+  border-bottom: 1px solid rgba(102, 192, 244, 0.25);
+}
+
+.steam-popup-hero .steam-logo {
+  flex-shrink: 0;
+  margin-right: 14px;
+  width: 46px;
+  height: 46px;
+  color: #fff;
+}
+
+.steam-popup-hero h3 {
+  margin: 0;
+  font-size: 17px;
+  color: #fff;
+}
+
+.steam-popup-hero p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #8f98a0;
+}
+
+.steam-benefits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steam-benefits li {
+  position: relative;
+  margin-bottom: 10px;
+  padding-left: 24px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.steam-benefits li::before {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 15px;
+  height: 15px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  color: #1b2838;
+  text-align: center;
+  background: #66c0f4;
+  border-radius: 50%;
+  content: "\2713";
+}
+
+.steam-benefits li strong {
+  color: var(--text);
+}
+
+.steam-steps[hidden],
+.steam-benefits[hidden] {
+  display: none;
+}
+
+.steam-step {
+  display: flex;
+  align-items: center;
+  padding: 9px 0;
+  font-size: 13px;
+  color: var(--text-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.steam-step:last-child {
+  border-bottom: none;
+}
+
+.steam-step-icon {
+  flex-shrink: 0;
+  margin-right: 10px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.steam-step.is-active {
+  color: var(--text);
+}
+
+.steam-step.is-active .steam-step-icon {
+  border-color: #66c0f4;
+  border-right-color: transparent;
+  animation: steam-spin 0.8s linear infinite;
+}
+
+.steam-step.is-done {
+  color: var(--text);
+}
+
+.steam-step.is-done .steam-step-icon {
+  background: #22c55e;
+  border-color: #22c55e;
+}
+
+.steam-step.is-failed {
+  color: #f87171;
+}
+
+.steam-step.is-failed .steam-step-icon {
+  background: #ef4444;
+  border-color: #ef4444;
+}
+
+@keyframes steam-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.steam-result {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.steam-result:empty {
+  display: none;
+}
+
+
+.friends-tabs {
+  display: flex;
+  align-items: center;
+}
+
+.friends-tab {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+
+.friends-tab + .friends-tab {
+  margin-left: 6px;
+}
+
+.friends-tab:hover {
+  color: var(--text);
+}
+
+.friends-tab.active {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--line);
+}
+
+.friends-tab .friends-count {
+  margin-left: 8px;
+}
+
+.recent-tag {
+  flex-shrink: 0;
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.friend-item .recent-action-btn {
+  opacity: 1;
 }

@@ -8,6 +8,7 @@
 #include "party.hpp"
 #include "profile_infos.hpp"
 #include "scheduler.hpp"
+#include "steam_account.hpp"
 #include "weapon_kits.hpp"
 
 #include <game/utils.hpp>
@@ -151,6 +152,39 @@ bool write_key(const std::filesystem::path &key_path,
   return true;
 }
 
+constexpr const char *CLOUD_KEY_NAME = "ezz_identity.key";
+
+bool uses_cloud_identity(const game::ControllerIndex_t controllerIndex) {
+  return controllerIndex == game::CONTROLLER_INDEX_0 && !game::alias() &&
+         steam_account::is_enabled();
+}
+
+std::optional<utils::cryptography::ecc::key> read_cloud_key() {
+  const std::optional<std::string> data =
+      steam_account::cloud_read(CLOUD_KEY_NAME);
+  if (!data)
+    return std::nullopt;
+
+  utils::cryptography::ecc::key key{};
+  key.deserialize(*data);
+  if (!key.is_valid())
+    return std::nullopt;
+  return key;
+}
+
+void upload_key_if_missing(const utils::cryptography::ecc::key &key) {
+  static std::atomic_bool started{};
+  if (started.exchange(true))
+    return;
+
+  std::thread([serialized = key.serialize()] {
+    if (!steam_account::owns_game())
+      return;
+    if (!steam_account::cloud_read(CLOUD_KEY_NAME))
+      steam_account::cloud_write(CLOUD_KEY_NAME, serialized);
+  }).detach();
+}
+
 utils::cryptography::ecc::key
 load_or_generate_key(game::ControllerIndex_t controllerIndex) {
   const std::unique_lock lock(key_file_mutex);
@@ -178,6 +212,18 @@ load_or_generate_key(game::ControllerIndex_t controllerIndex) {
     }
 
     return key;
+  }
+
+  if (uses_cloud_identity(controllerIndex)) {
+    if (const std::optional<utils::cryptography::ecc::key> cloud_key =
+            read_cloud_key()) {
+      game::println("Restoring cryptographic key from Steam Cloud.");
+      if (!write_key(key_path, *cloud_key) ||
+          !write_key(backup_path, *cloud_key)) {
+        game::println("Failed to write cryptographic key!");
+      }
+      return *cloud_key;
+    }
   }
 
   key = utils::cryptography::ecc::generate_key(
@@ -209,7 +255,10 @@ get_key_internal(game::ControllerIndex_t controllerIndex) {
 }
 
 utils::cryptography::ecc::key get_key(game::ControllerIndex_t controllerIndex) {
-  return get_key_internal(controllerIndex);
+  utils::cryptography::ecc::key key = get_key_internal(controllerIndex);
+  if (uses_cloud_identity(controllerIndex))
+    upload_key_if_missing(key);
+  return key;
 }
 
 inline constexpr size_t CHALLENGE_LENGTH = 32;
@@ -604,8 +653,8 @@ void direct_connect_bots_stub(const game::net::netadr_t address) {
   handle_new_player(address);
 }
 
-alwaysinline const game::LocalClientPool<game::XUID> &client_guids() {
-  static const game::LocalClientPool<game::XUID> guids = {
+game::LocalClientPool<game::XUID> &client_guids() {
+  static game::LocalClientPool<game::XUID> guids = {
       get_key(game::CONTROLLER_INDEX_0).get_hash(),
       get_key(game::CONTROLLER_INDEX_1).get_hash()};
 
@@ -638,6 +687,104 @@ game::XUID get_client_guid(game::ControllerIndex_t controllerIndex) {
                               ? controllerIndex
                               : game::CONTROLLER_INDEX_0];
   }
+}
+
+std::string get_public_key() {
+  return get_key(game::CONTROLLER_INDEX_0).get_public_key();
+}
+
+std::string sign_message(const std::string &message) {
+  return utils::cryptography::ecc::sign_message(
+      get_key(game::CONTROLLER_INDEX_0), message);
+}
+
+cloud_identity get_cloud_identity() {
+  if (!steam_account::is_enabled())
+    return cloud_identity::disabled;
+  if (game::alias())
+    return cloud_identity::unavailable;
+  if (!steam_account::is_available())
+    return cloud_identity::no_steam;
+  if (!steam_account::owns_game())
+    return cloud_identity::not_owned;
+
+  const std::optional<utils::cryptography::ecc::key> cloud_key =
+      read_cloud_key();
+  if (!cloud_key)
+    return cloud_identity::empty;
+  return cloud_key->get_hash() == get_client_guid() ? cloud_identity::synced
+                                                    : cloud_identity::different;
+}
+
+bool use_cloud_identity() {
+  if (game::alias())
+    return false;
+
+  const std::optional<utils::cryptography::ecc::key> cloud_key =
+      read_cloud_key();
+  if (!cloud_key)
+    return false;
+
+  {
+    const std::unique_lock lock(key_file_mutex);
+    const std::filesystem::path key_path =
+        key_file_path(game::CONTROLLER_INDEX_0);
+    std::filesystem::path backup_path = key_path;
+    backup_path += ".bak";
+
+    utils::cryptography::ecc::key current{};
+    if (load_key(key_path, current) &&
+        current.get_hash() != cloud_key->get_hash()) {
+      std::filesystem::path saved_path = key_path;
+      saved_path += ".local";
+      if (!write_key(saved_path, current))
+        return false;
+    }
+
+    if (!write_key(key_path, *cloud_key) || !write_key(backup_path, *cloud_key))
+      return false;
+  }
+
+  client_guids()[game::CONTROLLER_INDEX_0] = cloud_key->get_hash();
+  return true;
+}
+
+bool has_local_identity() {
+  if (game::alias())
+    return false;
+  std::filesystem::path saved_path = key_file_path(game::CONTROLLER_INDEX_0);
+  saved_path += ".local";
+  utils::cryptography::ecc::key saved{};
+  return load_key(saved_path, saved) && saved.get_hash() != get_client_guid();
+}
+
+bool use_local_identity() {
+  if (game::alias())
+    return false;
+
+  utils::cryptography::ecc::key saved{};
+  {
+    const std::unique_lock lock(key_file_mutex);
+    const std::filesystem::path key_path =
+        key_file_path(game::CONTROLLER_INDEX_0);
+    std::filesystem::path backup_path = key_path;
+    backup_path += ".bak";
+    std::filesystem::path saved_path = key_path;
+    saved_path += ".local";
+    if (!load_key(saved_path, saved) || !write_key(key_path, saved) ||
+        !write_key(backup_path, saved))
+      return false;
+  }
+
+  client_guids()[game::CONTROLLER_INDEX_0] = saved.get_hash();
+  return true;
+}
+
+bool upload_identity_to_cloud() {
+  if (game::alias() || !steam_account::owns_game())
+    return false;
+  return steam_account::cloud_write(
+      CLOUD_KEY_NAME, get_key(game::CONTROLLER_INDEX_0).serialize());
 }
 
 game::XUID get_guid(game::ControllerIndex_t controllerIndex) {

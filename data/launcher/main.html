@@ -77,6 +77,7 @@
                 /></svg
             ></span>
             <span class="nav-label">Friends</span>
+            <span class="nav-badge" id="friendRequestsBadge"></span>
           </button>
           <button
             type="button"
@@ -239,14 +240,6 @@
                     </div>
                     <div
                       class="launch-option-card"
-                      data-option="nosteam"
-                      title="Launch without connecting to Steam"
-                    >
-                      <span class="launch-option-dot"></span
-                      ><span class="launch-option-name">No Steam</span>
-                    </div>
-                    <div
-                      class="launch-option-card"
                       data-option="noplugins"
                       title="Disable loading of custom plugins (plugins are enabled by default)"
                     >
@@ -393,6 +386,9 @@
                       />
                     </svg>
                     <span>Forum</span>
+                  </button>
+                  <button type="button" class="btn btn-steam" id="homeSteamBtn" hidden>
+                    <svg class="steam-logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="currentColor"/><circle cx="21.5" cy="11.5" r="4.6" fill="none" stroke="#1b2838" stroke-width="2.2"/><circle cx="21.5" cy="11.5" r="1.9" fill="#1b2838"/><path d="M3 18.5l7.6 3.1" stroke="#1b2838" stroke-width="2.4" stroke-linecap="round"/><circle cx="12.4" cy="22.3" r="3.3" fill="none" stroke="#1b2838" stroke-width="2"/><path d="M14.6 20.4l4.6-6.3" stroke="#1b2838" stroke-width="2.2" stroke-linecap="round"/></svg><span id="homeSteamText">Connect Steam</span>
                   </button>
                 </div>
               </section>
@@ -883,8 +879,9 @@
             <div class="page-header">
               <h2 class="page-title">Friends</h2>
               <p class="page-sub">
-                Manage your friends list. Add friends by their BOIII Friend Code
-                to see them here.
+                Send a friend request with a friend code, or with a name if
+                they're online. Once they accept, you show up in each other's
+                friends list.
               </p>
             </div>
 
@@ -892,19 +889,13 @@
               <div class="friends-side">
                 <div class="friend-identity-card">
                   <div class="friend-identity-top">
-                    <div class="friend-avatar" id="friendIdentityAvatar">
-                      <svg viewBox="0 0 32 32">
-                        <circle cx="16" cy="12" r="5.5" />
-                        <path
-                          d="M5.5 29c1.3-6 5.4-9.2 10.5-9.2S25.2 23 26.5 29z"
-                        />
-                      </svg>
-                    </div>
+                    <div class="friend-avatar friend-avatar-lg" id="friendIdentityAvatar"></div>
                     <div class="friend-identity-meta">
                       <div class="friends-add-label">Your profile</div>
                       <div class="friend-identity-name" id="friendIdentityName">
                         Your BOIII identity
                       </div>
+                      <div class="friend-identity-steam" id="friendIdentitySteam" hidden></div>
                     </div>
                   </div>
                   <div class="friend-code-box">
@@ -927,9 +918,6 @@
                       </svg>
                     </button>
                   </div>
-                  <p class="friend-code-hint">
-                    Share this code so friends can add you.
-                  </p>
                 </div>
 
                 <div class="friends-add-card">
@@ -937,17 +925,10 @@
                   <div class="friends-add-row">
                     <input
                       type="text"
-                      id="friendNameInput"
-                      placeholder="Display name"
+                      id="friendCodeInput"
+                      placeholder="Friend code or player name"
                       autocomplete="off"
                       maxlength="32"
-                    />
-                    <input
-                      type="text"
-                      id="friendCodeInput"
-                      placeholder="Friend code"
-                      autocomplete="off"
-                      maxlength="20"
                     />
                     <button
                       type="button"
@@ -957,16 +938,34 @@
                       <svg viewBox="0 0 24 24">
                         <path d="M12 5v14M5 12h14" />
                       </svg>
-                      <span>Add friend</span>
+                      <span>Send request</span>
                     </button>
                   </div>
+                  <p class="friend-code-hint">
+                    Names work when the other player is online.
+                  </p>
+                </div>
+
+                <div class="friends-add-card friend-requests-card">
+                  <div class="friends-add-label">
+                    Friend requests
+                    <span class="friends-count" id="friendRequestsCount">0</span>
+                  </div>
+                  <div class="friend-requests-list" id="friendRequestsList"></div>
                 </div>
               </div>
 
               <div class="friends-list-container">
                 <div class="friends-list-header">
-                  <span class="friends-list-title">Friends</span>
-                  <span class="friends-count" id="friendsCount">0</span>
+                  <div class="friends-tabs">
+                    <button type="button" class="friends-tab active" data-friends-tab="friends">
+                      Friends <span class="friends-count" id="friendsCount">0</span>
+                    </button>
+                    <button type="button" class="friends-tab" data-friends-tab="recent">
+                      Recent <span class="friends-count" id="recentCount">0</span>
+                    </button>
+                  </div>
+                  <span class="friends-online-count" id="friendsOnlineCount"></span>
                   <input
                     type="text"
                     class="friends-search"
@@ -1042,6 +1041,17 @@
                     >
                       Change
                     </button>
+                  </div>
+                </div>
+
+                <div class="settings-section" id="settingsIdentitySection" hidden>
+                  <div class="settings-section-title">Identity</div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-label" id="settingsIdentityLabel"></div>
+                      <div class="settings-row-desc" id="settingsIdentityDesc"></div>
+                    </div>
+                    <button type="button" class="btn" id="settingsIdentityBtn"></button>
                   </div>
                 </div>
 
@@ -3621,6 +3631,37 @@
           <button type="button" class="btn btn-primary" id="messagePopupOk">
             OK
           </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="popup-backdrop" id="steamPopup">
+      <div class="popup steam-popup">
+        <button type="button" class="popup-close" id="steamPopupClose">&times;</button>
+        <div class="steam-popup-hero">
+          <svg class="steam-logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="currentColor"/><circle cx="21.5" cy="11.5" r="4.6" fill="none" stroke="#1b2838" stroke-width="2.2"/><circle cx="21.5" cy="11.5" r="1.9" fill="#1b2838"/><path d="M3 18.5l7.6 3.1" stroke="#1b2838" stroke-width="2.4" stroke-linecap="round"/><circle cx="12.4" cy="22.3" r="3.3" fill="none" stroke="#1b2838" stroke-width="2"/><path d="M14.6 20.4l4.6-6.3" stroke="#1b2838" stroke-width="2.2" stroke-linecap="round"/></svg>
+          <div>
+            <h3>Connect your Steam account</h3>
+            <p>Optional, and free if you own Black Ops III on Steam.</p>
+          </div>
+        </div>
+        <div class="popup-content">
+          <ul class="steam-benefits" id="steamBenefits">
+            <li><strong>Same identity on every PC.</strong> Your friend code and server progress follow your Steam account.</li>
+            <li><strong>Steam invites.</strong> Friends can join you straight from Steam.</li>
+            <li><strong>Playing Black Ops III.</strong> Your Steam profile shows you in game.</li>
+            <li><strong>Your Steam picture.</strong> Friends see your Steam avatar.</li>
+          </ul>
+          <div class="steam-steps" id="steamSteps" hidden>
+            <div class="steam-step" data-step="steam"><span class="steam-step-icon"></span>Checking that Steam is running</div>
+            <div class="steam-step" data-step="owner"><span class="steam-step-icon"></span>Verifying you own Black Ops III</div>
+            <div class="steam-step" data-step="identity"><span class="steam-step-icon"></span>Linking your identity</div>
+          </div>
+          <div class="steam-result" id="steamResult"></div>
+        </div>
+        <div class="popup-actions">
+          <button type="button" class="btn" id="steamPopupCancel">Not now</button>
+          <button type="button" class="steam-btn" id="steamPopupConnect"><svg class="steam-logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="currentColor"/><circle cx="21.5" cy="11.5" r="4.6" fill="none" stroke="#1b2838" stroke-width="2.2"/><circle cx="21.5" cy="11.5" r="1.9" fill="#1b2838"/><path d="M3 18.5l7.6 3.1" stroke="#1b2838" stroke-width="2.4" stroke-linecap="round"/><circle cx="12.4" cy="22.3" r="3.3" fill="none" stroke="#1b2838" stroke-width="2"/><path d="M14.6 20.4l4.6-6.3" stroke="#1b2838" stroke-width="2.2" stroke-linecap="round"/></svg><span>Connect Steam</span></button>
         </div>
       </div>
     </div>

@@ -3,13 +3,19 @@
 #include <loader/component_loader.hpp>
 
 #include "discord.hpp"
+#include "join_links.hpp"
 #include "party.hpp"
 #include "scheduler.hpp"
 #include <component/lua/lua_state.hpp>
 
 #include <game/utils.hpp>
 
+#include <discord_register.h>
 #include <discord_rpc.h>
+
+#include <utils/cryptography.hpp>
+#include <utils/nt.hpp>
+#include <utils/string.hpp>
 
 #include <ctime>
 #include <unordered_map>
@@ -233,6 +239,25 @@ std::string safe_dvar_string(const char *name) {
   return buf;
 }
 
+std::string join_secret;
+std::string party_id;
+
+void apply_join_party(DiscordRichPresence &dp, int party_size, int party_max) {
+  join_secret = join_links::get_secret();
+  if (join_secret.empty())
+    return;
+
+  const auto address_end = join_secret.rfind(':');
+  party_id = utils::string::va(
+      "ezz-%08X", utils::cryptography::jenkins_one_at_a_time::compute(
+                      join_secret.substr(0, address_end)));
+  dp.partyId = party_id.c_str();
+  dp.joinSecret = join_secret.c_str();
+  dp.partyPrivacy = DISCORD_PARTY_PUBLIC;
+  dp.partySize = std::max(party_size, 1);
+  dp.partyMax = std::max(party_max, dp.partySize);
+}
+
 void update_discord() {
   try {
     DiscordRichPresence dp{};
@@ -264,6 +289,8 @@ void update_discord() {
       dp.largeImageKey = "logo";
       dp.largeImageText = "Playing BO3 via Ezz!";
       dp.smallImageKey = "sexy";
+      if (ui_level)
+        apply_join_party(dp, join_links::get_party_size(), 18);
       Discord_UpdatePresence(&dp);
       return;
     }
@@ -378,6 +405,7 @@ void update_discord() {
       dp.partyMax = max_clients;
     }
 
+    apply_join_party(dp, party_size, max_clients > 0 ? max_clients : 18);
     Discord_UpdatePresence(&dp);
   } catch (...) {
   }
@@ -390,6 +418,21 @@ void ready(const DiscordUser *request) {
 
 void errored(const int error_code, const char *message) {
   game::println("Discord: Error ({}): {}", error_code, message);
+}
+
+void join_game(const char *secret) {
+  if (secret && *secret)
+    join_links::queue(secret);
+}
+
+void register_launch_command() {
+  const utils::nt::library self =
+      utils::nt::library::get_by_address(register_launch_command);
+  if (!self)
+    return;
+  const std::string command =
+      utils::string::va("\"%s\" -launch", self.get_path().string().c_str());
+  Discord_Register(DISCORD_APP_ID, command.c_str());
 }
 } // namespace
 
@@ -442,8 +485,10 @@ public:
       handlers.ready = ready;
       handlers.errored = errored;
       handlers.disconnected = errored;
+      handlers.joinGame = join_game;
 
-      Discord_Initialize(DISCORD_APP_ID, &handlers, 1, nullptr);
+      register_launch_command();
+      Discord_Initialize(DISCORD_APP_ID, &handlers, 0, nullptr);
 
       scheduler::loop(Discord_RunCallbacks, scheduler::pipeline::async, 1s);
       scheduler::loop(update_discord, scheduler::pipeline::main, 5s);

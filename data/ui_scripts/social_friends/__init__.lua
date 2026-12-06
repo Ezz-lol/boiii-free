@@ -11,6 +11,15 @@ require("ui.uieditor.actions")
 require("ui.uieditor.widgets.Social.Social_PlayersListButton")
 require("ui.uieditor.widgets.Social.Social_InfoPane")
 
+local boiiiPresenceText = {}
+local stockPlatformPresence = PlatformPresenceToLocalizedString
+PlatformPresenceToLocalizedString = function(text)
+  if boiiiPresenceText[text] then
+    return text
+  end
+  return stockPlatformPresence(text)
+end
+
 local friendEmblems = {
   "uie_t7_mp_hud_faction_icon_faction1",
   "uie_t7_mp_hud_faction_icon_faction2_widget",
@@ -109,7 +118,7 @@ end
 
 local function isOurTab()
   local tab = currentTab()
-  return tab == "friends" or tab == "recent"
+  return tab == "friends" or tab == "recent" or tab == "requests"
 end
 
 local function hexOf(xuid)
@@ -117,7 +126,11 @@ local function hexOf(xuid)
 end
 
 local function presenceForFriend(friend)
-  if friend.invited and friend.status == 2 then
+  if friend.request then
+    return Enum.PresencePrimary.PRESENCE_PRIMARY_ONLINE,
+      Enum.PresenceActivity.PRESENCE_ACTIVITY_ONLINE_NOT_IN_TITLE,
+      "^3Friend request"
+  elseif friend.invited and friend.status == 2 then
     return Enum.PresencePrimary.PRESENCE_PRIMARY_TITLE,
       Enum.PresenceActivity.PRESENCE_ACTIVITY_MENU_INLOBBY,
       "^2Invited you to play"
@@ -198,6 +211,7 @@ local function updatePlayerSlot(controller, slot, player)
   if player.seen then
     presence = (player.friend and "Friend, " or "") .. "last seen " .. player.seen
   end
+  boiiiPresenceText[presence] = true
   local values = {
     xuid = xuid,
     boiiiFriendIcon = friendEmblems[stableIndex(player.steam_id, #friendEmblems)],
@@ -219,11 +233,39 @@ local function updatePlayerSlot(controller, slot, player)
   slot.properties.showlastmet = player.seen and 1 or 0
 end
 
+local socialTabsList = nil
+
+local function requestsTabName()
+  local requests = game.getfriendrequestcount()
+  return requests > 0 and "REQUESTS (" .. requests .. ")" or "REQUESTS"
+end
+
+local function refreshRequestsTab()
+  local entries = socialTabsList and socialTabsList.SocialTabs
+  if not entries then
+    return
+  end
+  for _, entry in ipairs(entries) do
+    if entry.properties and entry.properties.tabId == "requests" then
+      local model = Engine.GetModel(entry.model, "tabName")
+      if model then
+        Engine.SetModelValue(model, requestsTabName())
+      end
+      return
+    end
+  end
+end
+
 local function sourceForTab(tab)
   if tab == "recent" then
     return {
       count = game.getrecentcount,
       get = game.getrecentplayer,
+    }
+  elseif tab == "requests" then
+    return {
+      count = game.getfriendrequestcount,
+      get = game.getfriendrequest,
     }
   end
   return {
@@ -245,7 +287,7 @@ local customSocialPlayers = {
     list.playerCount = list.boiiiPlayers.count()
     list.players = {}
     local socialRoot = Engine.CreateModel(Engine.GetGlobalModel(), "socialRoot")
-    local tabRoot = Engine.CreateModel(socialRoot, tab == "recent" and "recentPlayers" or "friends")
+    local tabRoot = Engine.CreateModel(socialRoot, tab == "friends" and "friends" or "recentPlayers")
     local updateModel = Engine.CreateModel(Engine.CreateModel(socialRoot, "friends"), "update")
     for index = 1, list.numElementsInList do
       list.players[index] = createPlayerSlot(tabRoot, index)
@@ -266,9 +308,14 @@ local customSocialPlayers = {
       list:removeSubscription(list.socialUpdateSubscription)
     end
     list.socialUpdateSubscription = list:subscribeToModel(updateModel, function()
+      refreshRequestsTab()
       if list.boiiiPlayers then
         list.boiiiPlayers = sourceForTab(currentTab())
         RefreshListFindSelectedXuid(controller, list)
+        local widget = list:getParent()
+        if widget then
+          widget:processEvent({ name = "update_state", menu = list.menu })
+        end
       end
     end, false)
     if not list.boiiiFriendsRefreshTimer then
@@ -321,10 +368,7 @@ BoiiiSocialPlayersList = customSocialPlayers
 DataSources.SocialPlayersList = customSocialPlayers
 
 local function ourPlayerCount()
-  if currentTab() == "recent" then
-    return game.getrecentcount()
-  end
-  return game.getfriendcount()
+  return sourceForTab(currentTab()).count()
 end
 
 local nativeHasFriends = HasFriends
@@ -336,6 +380,9 @@ HasFriends = function(controller)
 end
 
 HasRecentPlayers = function()
+  if currentTab() == "requests" then
+    return game.getfriendrequestcount() > 0
+  end
   return game.getrecentcount() > 0
 end
 
@@ -417,6 +464,22 @@ local function detailsButtons(controller)
     end
   end
 
+  if player.request then
+    add(
+      "Accept Friend Request",
+      goBackAfter(function(p)
+        game.answerfriendrequest(p.steamId, true)
+      end)
+    )
+    add(
+      "Decline Friend Request",
+      goBackAfter(function(p)
+        game.answerfriendrequest(p.steamId, false)
+      end),
+      true
+    )
+  end
+
   if player.friend and player.server ~= "" and not inParty and not inGameLobby then
     add(player.invited and "Accept Invite" or "MENU_JOIN_GAME", function(menu, element, controllerIndex)
       joinPlayer(params.hex)
@@ -451,11 +514,9 @@ local function detailsButtons(controller)
     player.friend and not (inParty or inGameLobby)
   )
 
-  -- Recent players already come with a name and friend code, so they can be
-  -- added straight to the friends list
-  if not player.friend then
+  if not player.friend and not player.request then
     add(
-      "Add Friend",
+      "Send Friend Request",
       goBackAfter(function(p)
         game.addfriend(p.steamId, player.name)
       end),
@@ -499,17 +560,51 @@ if nativeDetailsButtons then
   )
 end
 
-local nativeSocialTabs = DataSources.SocialTabs
-if nativeSocialTabs then
-  local nativePrepare = nativeSocialTabs.prepare
-  nativeSocialTabs.prepare = function(controller, list, filter)
-    nativePrepare(controller, list, filter)
-    for _, item in ipairs(list.SocialTabs or {}) do
-      if item.properties and item.properties.tabId == "party" then
-        item.properties.disabled = false
-      end
+if DataSources.SocialTabs then
+  DataSources.SocialTabs = ListHelper_SetupDataSource("SocialTabs", function(_, list)
+    socialTabsList = list
+    local tabModel = Engine.CreateModel(Engine.CreateModel(Engine.GetGlobalModel(), "socialRoot"), "tab")
+    local selected = Engine.GetModelValue(tabModel) or "friends"
+    local tabs = {
+      { models = { tabIcon = CoD.buttonStrings.shoulderl }, properties = { m_mouseDisabled = true } },
+    }
+    if not Engine.IsInGame() then
+      table.insert(tabs, {
+        models = { tabName = Engine.Localize("MENU_TAB_PARTY_CAPS"), tabWidget = "CoD.Social_Party_PC" },
+        properties = { tabId = "party", disabled = false },
+      })
     end
+    table.insert(tabs, {
+      models = { tabName = Engine.Localize("MENU_FRIENDS_CAPS"), tabWidget = "CoD.Social_Friends" },
+      properties = { tabId = "friends" },
+    })
+    table.insert(tabs, {
+      models = { tabName = Engine.Localize("MENU_TAB_PLAYERS_CAPS"), tabWidget = "CoD.Social_RecentPlayers" },
+      properties = { tabId = "recent" },
+    })
+    table.insert(tabs, {
+      models = {
+        tabName = requestsTabName(),
+        tabWidget = "CoD.Social_RecentPlayers",
+      },
+      properties = { tabId = "requests" },
+    })
+    table.insert(tabs, { models = { tabIcon = CoD.buttonStrings.shoulderr }, properties = { m_mouseDisabled = true } })
+    for _, tab in ipairs(tabs) do
+      tab.properties.selectIndex = tab.properties.tabId == selected
+    end
+    return tabs
+  end, true)
+end
+
+require("ui.uieditor.widgets.Social.Social_RecentPlayers")
+local nativeRecentPlayersNew = CoD.Social_RecentPlayers.new
+CoD.Social_RecentPlayers.new = function(menu, controller)
+  local widget = nativeRecentPlayersNew(menu, controller)
+  if currentTab() == "requests" and widget.noRecentPlayers then
+    widget.noRecentPlayers:setText("You have no friend requests.")
   end
+  return widget
 end
 
 if Engine.GetCurrentMap() ~= "core_frontend" then

@@ -49,18 +49,14 @@ struct route {
   std::string name;
 };
 
-struct precache_source {
-  game::bg::cache::BGCacheInfo *cache;
-  std::vector<BGCacheInfoDef> defs;
-};
-
 std::recursive_mutex mutex;
 std::map<std::string, std::filesystem::path, std::greater<>> folders;
 std::vector<std::string> loaded;
 std::vector<std::string> priorities;
 size_t ui_owner = SIZE_MAX;
 std::unordered_map<const void *, std::string> sound_owners;
-std::map<std::string, std::map<std::string, precache_source>> precaches;
+std::map<std::string, std::map<std::string, std::vector<BGCacheInfoDef>>>
+    precaches;
 std::deque<std::vector<BGCacheInfoDef>> merged_precaches;
 std::deque<std::string> stream_names;
 std::unordered_map<const char *, const char *> stream_originals;
@@ -190,7 +186,11 @@ int32_t prepare_zones_stub(XZoneInfo *zones, const int32_t count, char *,
   const bool core_slot = std::ranges::any_of(input, [](const XZoneInfo &zone) {
     return zone.allocFlags == CORE_MOD_FLAGS;
   });
-  const bool load_started = load_pending.exchange(false);
+  // Unload-only calls run before the mode zones are freed, so a core_mod
+  // loaded there would sit above them on the zone memory stack.
+  const bool loads_zones = std::ranges::any_of(
+      input, [](const XZoneInfo &zone) { return zone.name != nullptr; });
+  const bool load_started = loads_zones && load_pending.exchange(false);
   const bool add_core = load_started && !core_slot && !main_has("core_mod");
   if (load_started && !core_slot && !add_core) {
     load_pending = true;
@@ -219,14 +219,16 @@ int32_t prepare_zones_stub(XZoneInfo *zones, const int32_t count, char *,
     });
   };
 
+  bool core_added = !add_core;
   for (const XZoneInfo &zone : input) {
+    if (!core_added && zone.name) {
+      add_extras("core_mod", CORE_MOD_FLAGS);
+      core_added = true;
+    }
     plan.push_back(zone);
     if (zone.name && is_mod_zone(zone.name)) {
       add_extras(zone.name, zone.allocFlags);
     }
-  }
-  if (add_core) {
-    add_extras("core_mod", CORE_MOD_FLAGS);
   }
   for (const char *mode : MODES) {
     if (contains(std::format("{}_common", mode)) &&
@@ -388,19 +390,19 @@ void merge_precache(const XAssetEntry *entry) {
     return;
   }
 
-  std::unordered_set<const void *> live{cache};
-  for (const auto &item : game::db::xasset::pool::g_assetEntryPool->pool) {
-    if (item.entry.inuse && item.entry.asset.type == XAssetType::BG_CACHE) {
-      live.insert(item.entry.asset.header.data);
-    }
-  }
-
   std::scoped_lock lock(mutex);
-  std::map<std::string, precache_source> &sources = precaches[cache->name];
-  sources[loading_zone()] = {cache, {cache->def, cache->def + cache->defCount}};
-  std::erase_if(sources, [&](const auto &source) {
-    return !zone_alive(source.first) || !live.contains(source.second.cache);
-  });
+  std::map<std::string, std::vector<BGCacheInfoDef>> &sources =
+      precaches[cache->name];
+  if (std::ranges::none_of(merged_precaches, [&](const auto &merged) {
+        return merged.data() == cache->def;
+      })) {
+    sources[loading_zone()] = {cache->def, cache->def + cache->defCount};
+  }
+  std::erase_if(sources,
+                [](const auto &source) { return !zone_alive(source.first); });
+  if (sources.empty()) {
+    return;
+  }
 
   size_t top = ui_owner;
   for (const auto &[zone, source] : sources) {
@@ -418,7 +420,7 @@ void merge_precache(const XAssetEntry *entry) {
       if ((zone_priority(zone).value_or(SIZE_MAX) == top) != owner_pass) {
         continue;
       }
-      for (const BGCacheInfoDef &def : source.defs) {
+      for (const BGCacheInfoDef &def : source) {
         if (owner_pass || top == SIZE_MAX || !is_menu(def.type)) {
           unique.try_emplace({def.type, def.name}, def);
         }
@@ -429,9 +431,18 @@ void merge_precache(const XAssetEntry *entry) {
   for (const auto &[key, def] : unique) {
     merged.push_back(def);
   }
-  for (const auto &[zone, source] : sources) {
-    source.cache->def = merged.data();
-    source.cache->defCount = static_cast<int32_t>(merged.size());
+  const auto apply = [&](game::bg::cache::BGCacheInfo *target) {
+    target->def = merged.data();
+    target->defCount = static_cast<int32_t>(merged.size());
+  };
+  apply(cache);
+  const std::string_view name = cache->name;
+  for (auto &item : game::db::xasset::pool::g_assetEntryPool->pool) {
+    game::bg::cache::BGCacheInfo *live = item.entry.asset.header.bgCache;
+    if (item.entry.asset.type == XAssetType::BG_CACHE && live && live->name &&
+        name == live->name) {
+      apply(live);
+    }
   }
 }
 
@@ -549,6 +560,14 @@ void capture_script_copy(const XAssetEntry *entry) {
   }
   std::string data(reinterpret_cast<const char *>(tree->buffer), tree->len);
   std::scoped_lock lock(mutex);
+  // An earlier zone's script can be relinked while a later zone is loading,
+  // and must not replace that zone's own copy.
+  if (std::ranges::any_of(script_copies_, [&](const script_copy &copy) {
+        return copy.zone != zone && copy.name == tree->name &&
+               copy.data == data;
+      })) {
+    return;
+  }
   std::erase_if(script_copies_, [&](const script_copy &copy) {
     return copy.zone == zone && copy.name == tree->name;
   });

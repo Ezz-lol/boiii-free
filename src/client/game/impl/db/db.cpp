@@ -10,6 +10,35 @@ namespace game {
 namespace db {
 namespace xasset {
 
+XAssetEntry *DB_FindXAssetEntry(const XAssetType type, const char *name) {
+  if (!name) {
+    return nullptr;
+  }
+  if (*name == ',') {
+    ++name;
+  }
+  uint32_t hash = static_cast<uint32_t>(type);
+  for (const char *c = name; *c; ++c) {
+    const int ch = std::tolower(static_cast<unsigned char>(*c));
+    hash = hash * 0x1003F + static_cast<uint32_t>(ch == '\\' ? '/' : ch);
+  }
+  uint32_t index = (*db_hashTable)[hash % std::size(*db_hashTable)];
+  while (index) {
+    XAssetEntry &entry = pool::g_assetEntryPool->pool[index].entry;
+    if (entry.asset.type == type && entry.asset.header.data) {
+      const char *other = DB_GetXAssetName(&entry.asset);
+      if (other && *other == ',') {
+        ++other;
+      }
+      if (other && !_stricmp(other, name)) {
+        return &entry;
+      }
+    }
+    index = entry.nextHash;
+  }
+  return nullptr;
+}
+
 int32_t DB_GetXAssetTypeSize_Impl(XAssetType type) {
 
   switch (type) {

@@ -324,6 +324,12 @@ bool lzma_decode(const uint8_t *props, const uint8_t *src, size_t src_len,
   return result == LZMA_OK && out_pos == dst_len;
 }
 
+uint32_t chunk_checksum(const std::string_view &data) {
+  return static_cast<uint32_t>(
+      adler32(0L, reinterpret_cast<const Bytef *>(data.data()),
+              static_cast<uInt>(data.size())));
+}
+
 bool decode_chunk(const std::string_view &depot_key,
                   const std::string_view &encrypted, uint32_t crc,
                   uint32_t uncompressed, std::string &plain) {
@@ -365,8 +371,7 @@ bool decode_chunk(const std::string_view &depot_key,
   }
 
   if ((uncompressed && out.size() != uncompressed) ||
-      (crc && adler32(1L, reinterpret_cast<const Bytef *>(out.data()),
-                      static_cast<uInt>(out.size())) != crc)) {
+      (crc && chunk_checksum(out) != crc)) {
     return false;
   }
   plain = std::move(out);
@@ -442,9 +447,10 @@ bool parse_manifest(const std::string_view &blob,
         chunk.fields([&](uint32_t cf, uint32_t cwt) {
           if (cf == 1 && cwt == 2)
             c.sha = chunk.read_bytes();
-          else if (cf == 2 && cwt == 0)
-            c.crc = static_cast<uint32_t>(chunk.var());
-          else if (cf == 3 && cwt == 0)
+          else if (cf == 2 && cwt == 5 && chunk.end - chunk.p >= 4) {
+            c.crc = rd_u32(chunk.p);
+            chunk.p += 4;
+          } else if (cf == 3 && cwt == 0)
             c.offset = chunk.var();
           else if (cf == 4 && cwt == 0)
             c.original = static_cast<uint32_t>(chunk.var());
@@ -1023,6 +1029,19 @@ bool fetch_chunk(CURL *curl, const context &ctx, const chunk_info &chunk,
   return false;
 }
 
+bool chunk_on_disk(HANDLE handle, const chunk_info &chunk, uint64_t size) {
+  if (!chunk.crc || !chunk.original || chunk.offset + chunk.original > size) {
+    return false;
+  }
+  std::string data(chunk.original, '\0');
+  LARGE_INTEGER pos{};
+  pos.QuadPart = static_cast<LONGLONG>(chunk.offset);
+  DWORD read = 0;
+  return SetFilePointerEx(handle, pos, nullptr, FILE_BEGIN) &&
+         ReadFile(handle, data.data(), chunk.original, &read, nullptr) &&
+         read == chunk.original && chunk_checksum(data) == chunk.crc;
+}
+
 bool write_file(const context &ctx, const file_mapping &file,
                 const std::filesystem::path &root, const std::string_view &key,
                 const std::vector<std::string> &hosts, uint32_t depot,
@@ -1041,7 +1060,7 @@ bool write_file(const context &ctx, const file_mapping &file,
 
   HANDLE created = CreateFileW(path.c_str(), GENERIC_WRITE,
                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (created == INVALID_HANDLE_VALUE) {
     return false;
   }
@@ -1064,9 +1083,10 @@ bool write_file(const context &ctx, const file_mapping &file,
   workers.reserve(count);
   for (size_t i = 0; i < count; ++i) {
     workers.emplace_back([&] {
-      HANDLE handle = CreateFileW(
-          path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      HANDLE handle =
+          CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
       CURL *curl = new_binary_session();
       while (!failed && !ctx.cancelled()) {
         const size_t index = next++;
@@ -1078,6 +1098,11 @@ bool write_file(const context &ctx, const file_mapping &file,
         LARGE_INTEGER pos{};
         pos.QuadPart = static_cast<LONGLONG>(chunk.offset);
         DWORD wrote = 0;
+        if (handle != INVALID_HANDLE_VALUE &&
+            chunk_on_disk(handle, chunk, file.size)) {
+          ctx.progress.written += chunk.original;
+          continue;
+        }
         if (handle == INVALID_HANDLE_VALUE || !curl ||
             !fetch_chunk(curl, ctx, chunk, key, hosts, depot, token, plain) ||
             chunk.offset + plain.size() > file.size ||

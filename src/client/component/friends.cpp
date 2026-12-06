@@ -5,6 +5,7 @@
 #include <loader/component_loader.hpp>
 
 #include "command.hpp"
+#include "friend_requests.hpp"
 #include "name.hpp"
 #include "nat.hpp"
 #include "network.hpp"
@@ -316,6 +317,106 @@ void receive_invite(const game::net::netadr_t &sender,
       scheduler::pipeline::main);
 }
 
+std::mutex request_notice_mutex;
+std::unordered_set<game::XUID> noticed_requests;
+std::vector<friend_request> incoming_requests;
+
+std::mutex request_sync_mutex;
+std::condition_variable request_sync_signal;
+bool request_sync_wanted{};
+std::atomic<std::chrono::steady_clock::rep> last_request_sync{};
+
+void remove_local(const game::XUID steam_id) {
+  friends_data.access([&](friend_state &state) {
+    std::erase_if(state.list, [steam_id](const friend_entry &e) {
+      return e.steam_id == steam_id;
+    });
+  });
+  save_friends();
+  notify_presence_changed();
+}
+
+std::string own_name() {
+  const std::string_view name = name::get_player_name();
+  return name.empty() ? std::string("Player") : std::string(name);
+}
+
+void sync_friend_requests() {
+  const friend_requests::snapshot result = friend_requests::sync(
+      own_name(), [](const friend_requests::friend_event &event) {
+        scheduler::once(
+            [event] {
+              if (event.accepted) {
+                const bool known = is_friend(event.id);
+                add_friend(event.id, event.name);
+                refresh_presence();
+                if (!known)
+                  toast::success("Friends",
+                                 (event.name.empty() ? std::string("A player")
+                                                     : event.name) +
+                                     " is now your friend.");
+              } else {
+                remove_local(event.id);
+              }
+            },
+            scheduler::pipeline::main);
+      });
+  if (!result.ok)
+    return;
+
+  std::vector<friend_requests::request_entry> fresh;
+  bool changed{};
+  {
+    std::scoped_lock lock(request_notice_mutex);
+    std::vector<friend_request> incoming;
+    for (const friend_requests::request_entry &entry : result.incoming) {
+      incoming.push_back({entry.id, entry.name});
+      if (noticed_requests.insert(entry.id).second)
+        fresh.push_back(entry);
+    }
+    changed = incoming.size() != incoming_requests.size() ||
+              !std::ranges::equal(incoming, incoming_requests, {},
+                                  &friend_request::steam_id,
+                                  &friend_request::steam_id);
+    incoming_requests = std::move(incoming);
+  }
+  if (changed)
+    notify_presence_changed();
+
+  for (const friend_requests::request_entry &entry : fresh) {
+    scheduler::once(
+        [entry] {
+          toast::show(
+              "Friend request",
+              (entry.name.empty() ? std::string("A player") : entry.name) +
+                  " wants to be your friend.",
+              "uie_t7_icon_menu_invite_sent");
+        },
+        scheduler::pipeline::main);
+  }
+}
+
+void start_request_sync() {
+  std::thread([] {
+    auto wait = 15s;
+    while (true) {
+      {
+        std::unique_lock lock(request_sync_mutex);
+        request_sync_signal.wait_for(lock, wait,
+                                     [] { return request_sync_wanted; });
+        request_sync_wanted = false;
+      }
+      try {
+        sync_friend_requests();
+      } catch (...) {
+      }
+      last_request_sync =
+          std::chrono::steady_clock::now().time_since_epoch().count();
+      wait = 60s;
+    }
+  }).detach();
+}
+
 void receive_invite_failed(const game::net::netadr_t &sender,
                            const network::data_view &data,
                            game::LocalClientNum_t) {
@@ -350,9 +451,78 @@ size_t get_recent_count() {
   return count;
 }
 
+std::vector<friend_request> get_friend_requests() {
+  std::scoped_lock lock(request_notice_mutex);
+  return incoming_requests;
+}
+
+bool has_friend_request(const game::XUID steam_id) {
+  std::scoped_lock lock(request_notice_mutex);
+  return std::ranges::find(incoming_requests, steam_id,
+                           &friend_request::steam_id) !=
+         incoming_requests.end();
+}
+
+void sync_requests_soon() {
+  const auto last = std::chrono::steady_clock::time_point(
+      std::chrono::steady_clock::duration(last_request_sync.load()));
+  if (std::chrono::steady_clock::now() - last < 15s)
+    return;
+  {
+    std::scoped_lock lock(request_sync_mutex);
+    request_sync_wanted = true;
+  }
+  request_sync_signal.notify_one();
+}
+
+void answer_friend_request(const game::XUID steam_id, const bool accept) {
+  std::string name;
+  {
+    std::scoped_lock lock(request_notice_mutex);
+    const auto found = std::ranges::find(incoming_requests, steam_id,
+                                         &friend_request::steam_id);
+    if (found == incoming_requests.end())
+      return;
+    name = found->name.empty() ? std::string("A player") : found->name;
+    incoming_requests.erase(found);
+  }
+  notify_presence_changed();
+
+  std::thread([steam_id, accept, name, sender = own_name()] {
+    const std::string status = friend_requests::send_action(
+        accept ? "accept" : "decline", steam_id, sender);
+    scheduler::once(
+        [steam_id, accept, name, status] {
+          if (status.empty()) {
+            {
+              std::scoped_lock lock(request_notice_mutex);
+              incoming_requests.push_back({steam_id, name});
+            }
+            notify_presence_changed();
+            toast::warn("Friends",
+                        "Couldn't reach the master server. Try again later.");
+          } else if (accept && status == "ok") {
+            add_friend(steam_id, name);
+            refresh_presence();
+            toast::success("Friends", name + " is now your friend.");
+          } else if (accept) {
+            toast::warn("Friends", "This friend request is no longer valid.");
+          }
+        },
+        scheduler::pipeline::main);
+  }).detach();
+}
+
 std::string get_known_name(const game::XUID steam_id) {
   const std::optional<friend_entry> entry = find_friend(steam_id);
   std::string name = entry ? entry->name : std::string();
+  if (name.empty() || name == "Unknown") {
+    std::scoped_lock lock(request_notice_mutex);
+    const auto found = std::ranges::find(incoming_requests, steam_id,
+                                         &friend_request::steam_id);
+    if (found != incoming_requests.end())
+      name = found->name;
+  }
   if (name.empty() || name == "Unknown") {
     recent_players.access([&](const std::vector<recent_player> &players) {
       const auto found =
@@ -404,13 +574,44 @@ void add_friend(game::XUID steam_id, const std::string &fname) {
 }
 
 void remove_friend(game::XUID steam_id) {
-  friends_data.access([&](friend_state &state) {
-    std::erase_if(state.list, [steam_id](const friend_entry &e) {
-      return e.steam_id == steam_id;
-    });
-  });
-  save_friends();
-  notify_presence_changed();
+  remove_local(steam_id);
+  std::thread([steam_id, name = own_name()] {
+    friend_requests::send_action("remove", steam_id, name);
+  }).detach();
+}
+
+void send_friend_request(const game::XUID steam_id, const std::string &name) {
+  if (!steam_id || steam_id == auth::get_guid())
+    return;
+  if (is_friend(steam_id)) {
+    toast::warn("Friends", "This player is already your friend.");
+    return;
+  }
+
+  std::thread([steam_id, name, sender = own_name()] {
+    const std::string status =
+        friend_requests::send_action("send", steam_id, sender);
+    scheduler::once(
+        [steam_id, name, status] {
+          const std::string target =
+              name.empty() ? get_known_name(steam_id) : name;
+          if (status == "ok" || status == "exists") {
+            toast::success("Friends", "Friend request sent to " + target + ".");
+          } else if (status == "accepted") {
+            add_friend(steam_id, target);
+            refresh_presence();
+            toast::success("Friends", target + " is now your friend.");
+          } else if (status == "limit") {
+            toast::warn("Friends", "Too many pending friend requests.");
+          } else if (status.empty()) {
+            toast::warn("Friends",
+                        "Couldn't reach the master server. Try again later.");
+          } else {
+            toast::warn("Friends", "Couldn't send the friend request.");
+          }
+        },
+        scheduler::pipeline::main);
+  }).detach();
 }
 
 bool is_friend(game::XUID steam_id) {
@@ -715,6 +916,7 @@ struct component final : client_component {
     network::on("friendInvite", receive_invite);
     network::on("friendInviteFailed", receive_invite_failed);
     scheduler::loop(record_recent_players, scheduler::pipeline::main, 10s);
+    start_request_sync();
 
     game::register_dvar_bool("friends_open", false, game::dvarFlags_e::NONE,
                              "Advertise this private match to saved friends");
