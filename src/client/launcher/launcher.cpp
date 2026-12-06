@@ -2941,6 +2941,14 @@ bool run() {
     window.get_html_frame()->register_callback(
         "getSteamIdentity",
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          static std::once_flag launched;
+          if (steam_account::is_enabled()) {
+            std::call_once(launched, [] {
+              if (steam_account::get_client_state() ==
+                  steam_account::client_state::not_running)
+                steam_account::launch_client();
+            });
+          }
           rapidjson::StringBuffer buffer;
           rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
           writer.StartObject();
@@ -2966,7 +2974,22 @@ bool run() {
           std::string name;
 
           steam_account::set_enabled(true);
-          if (!steam_account::is_available()) {
+          const steam_account::client_state state =
+              steam_account::get_client_state();
+          if (state == steam_account::client_state::not_running) {
+            static std::chrono::steady_clock::time_point last_launch{};
+            const auto now = std::chrono::steady_clock::now();
+            if (now - last_launch > 90s && steam_account::launch_client()) {
+              last_launch = now;
+            }
+            status = now - last_launch < 90s ? "starting" : "no_steam";
+          } else if (state == steam_account::client_state::not_installed) {
+            status = "not_installed";
+          } else if (state == steam_account::client_state::signed_out) {
+            status = "signed_out";
+          } else if (state == steam_account::client_state::elevated) {
+            status = "elevated";
+          } else if (state != steam_account::client_state::ready) {
             status = "no_steam";
           } else if (!steam_account::owns_game()) {
             status = "not_owned";

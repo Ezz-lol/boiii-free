@@ -20,7 +20,7 @@
 
 namespace steam_proxy {
 namespace {
-utils::nt::library steam_client_module{};
+utils::nt::library steam_client_module{static_cast<HMODULE>(nullptr)};
 utils::nt::library steam_overlay_module{};
 
 steam::HSteamPipe steam_pipe = 0;

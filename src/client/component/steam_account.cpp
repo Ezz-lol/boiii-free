@@ -6,6 +6,8 @@
 #include <steam/interface.hpp>
 #include <steam/steam.hpp>
 
+#include <TlHelp32.h>
+
 #include <utils/flags.hpp>
 #include <utils/nt.hpp>
 #include <utils/properties.hpp>
@@ -17,7 +19,7 @@ constexpr int32_t MAX_CLOUD_FILE_SIZE = 64 * 1024;
 constexpr auto RETRY_INTERVAL = 10s;
 
 struct session_state {
-  utils::nt::library client_module{};
+  utils::nt::library client_module{static_cast<HMODULE>(nullptr)};
   steam::client *client{};
   steam::HSteamPipe pipe{};
   steam::HSteamUser user{};
@@ -221,6 +223,54 @@ bool open_session() {
   return true;
 }
 
+std::filesystem::path steam_executable() {
+  wchar_t buffer[MAX_PATH]{};
+  DWORD size = sizeof(buffer);
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamExe",
+                   RRF_RT_REG_SZ, nullptr, buffer, &size) == ERROR_SUCCESS &&
+      *buffer) {
+    return buffer;
+  }
+  const char *install_path = steam::SteamAPI_GetSteamInstallPath();
+  if (!install_path || !*install_path)
+    return {};
+  return std::filesystem::path(install_path) / "steam.exe";
+}
+
+bool is_process_elevated(HANDLE process) {
+  HANDLE token{};
+  if (!OpenProcessToken(process, TOKEN_QUERY, &token))
+    return GetLastError() == ERROR_ACCESS_DENIED;
+  TOKEN_ELEVATION elevation{};
+  DWORD size{};
+  const bool elevated = GetTokenInformation(token, TokenElevation, &elevation,
+                                            sizeof(elevation), &size) &&
+                        elevation.TokenIsElevated;
+  CloseHandle(token);
+  return elevated;
+}
+
+std::optional<bool> steam_process_elevated() {
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE)
+    return std::nullopt;
+
+  std::optional<bool> result;
+  PROCESSENTRY32W entry{.dwSize = sizeof(PROCESSENTRY32W)};
+  for (BOOL more = Process32FirstW(snapshot, &entry); more && !result;
+       more = Process32NextW(snapshot, &entry)) {
+    if (_wcsicmp(entry.szExeFile, L"steam.exe"))
+      continue;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                 entry.th32ProcessID);
+    result = process ? is_process_elevated(process) : true;
+    if (process)
+      CloseHandle(process);
+  }
+  CloseHandle(snapshot);
+  return result;
+}
+
 bool cloud_ready() {
   if (!owns_game() || !session.storage)
     return false;
@@ -249,6 +299,43 @@ void set_enabled(const bool enabled) {
 bool is_available() {
   std::scoped_lock lock(session_mutex);
   return open_session();
+}
+
+client_state get_client_state() {
+  std::scoped_lock lock(session_mutex);
+  if (session.client && session.user)
+    return client_state::ready;
+
+  if (!utils::nt::is_wine()) {
+    const std::filesystem::path exe = steam_executable();
+    std::error_code ec;
+    if (exe.empty() || !std::filesystem::exists(exe, ec))
+      return client_state::not_installed;
+
+    const std::optional<bool> elevated = steam_process_elevated();
+    if (!elevated)
+      return client_state::not_running;
+    if (*elevated && !is_process_elevated(GetCurrentProcess()))
+      return client_state::elevated;
+  }
+
+  session.next_attempt = {};
+  if (open_session())
+    return client_state::ready;
+  return utils::nt::is_wine() ? client_state::failed
+                              : client_state::signed_out;
+}
+
+bool launch_client() {
+  if (utils::nt::is_wine())
+    return false;
+  const std::filesystem::path exe = steam_executable();
+  std::error_code ec;
+  if (exe.empty() || !std::filesystem::exists(exe, ec))
+    return false;
+  return reinterpret_cast<intptr_t>(
+             ShellExecuteW(nullptr, L"open", exe.c_str(), L"-silent",
+                           exe.parent_path().c_str(), SW_SHOWMINNOACTIVE)) > 32;
 }
 
 uint64_t get_steam_id() {
