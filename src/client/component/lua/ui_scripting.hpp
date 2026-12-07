@@ -20,6 +20,7 @@ bool show_unsafe_lua_dialog();
 
 void start_hot_reload(const std::string &path);
 void check_hot_reload();
+bool run_lua(const std::string &code, const char *chunk_name);
 
 template <class... Args, std::size_t... I>
 auto wrap_function(const std::function<void(Args...)> &f,

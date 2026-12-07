@@ -141,6 +141,7 @@ struct download_job {
   const std::atomic<bool> *cancel{};
   const std::atomic<bool> *pause{};
   std::function<void(const download_status &)> report;
+  std::function<void()> release_files;
 };
 
 download_result download_item(const download_job &job,

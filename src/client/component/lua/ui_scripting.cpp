@@ -282,6 +282,10 @@ int hot_reload_check_files() {
 }
 } // namespace
 
+bool run_lua(const std::string &code, const char *chunk_name) {
+  return execute_raw_lua(code, chunk_name);
+}
+
 void check_hot_reload() {
   if (hot_reload_running.load(std::memory_order_acquire)) {
     hot_reload_check_files();

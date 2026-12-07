@@ -5,6 +5,8 @@
 #include <loader/component_loader.hpp>
 
 #include <component/imgui_overlay.hpp>
+#include <component/lua/ui_scripting.hpp>
+#include <component/mod_stack.hpp>
 #include <component/scheduler.hpp>
 #include <component/toast.hpp>
 
@@ -13,6 +15,7 @@
 #include <utils/string.hpp>
 
 #include <deque>
+#include <future>
 
 namespace workshop {
 namespace {
@@ -20,6 +23,101 @@ std::atomic<bool> cancel_requested{false};
 
 bool cancelled(const download_job &job) {
   return job.cancel && job.cancel->load();
+}
+
+enum class usage { none, in_match, loaded_mod };
+
+template <typename T>
+std::optional<T> run_on(const scheduler::pipeline pipeline,
+                        std::function<T()> callback) {
+  const auto promise = std::make_shared<std::promise<T>>();
+  std::future<T> future = promise->get_future();
+  scheduler::once([promise, callback] { promise->set_value(callback()); },
+                  pipeline);
+  if (future.wait_for(15s) != std::future_status::ready)
+    return std::nullopt;
+  return future.get();
+}
+
+bool matches_item(const game::ugc::UGCItem &item, const std::string &id,
+                  const std::string &folder) {
+  return (item.publisherId[0] && id == item.publisherId) ||
+         (item.internalName[0] && !folder.empty() &&
+          folder == item.internalName);
+}
+
+usage item_usage(const std::string &id) {
+  const std::filesystem::path path = find_installed(id);
+  if (path.empty())
+    return usage::none;
+  const std::string folder = path.filename().string();
+
+  bool mod = game::ugc::UGC_ActiveMod_Loaded() &&
+             matches_item(*game::ugc::active_mod, id, folder);
+  if (!mod && game::ugc::UGC_ActiveMod_Loaded()) {
+    const std::vector<std::string> stack = mod_stack::get();
+    mod = std::ranges::find(stack, id) != stack.end() ||
+          std::ranges::find(stack, folder) != stack.end();
+  }
+
+  const bool in_match =
+      game::com::Com_IsInGame() && !game::com::Com_IsRunningUILevel();
+  const bool map = in_match && matches_item(*game::ugc::active_usermap, id,
+                                            folder);
+  if (in_match && (mod || map))
+    return usage::in_match;
+  return mod ? usage::loaded_mod : usage::none;
+}
+
+std::string release_item_files(const download_job &job) {
+  while (!cancelled(job)) {
+    const std::optional<usage> state = run_on<usage>(
+        scheduler::pipeline::main, [&job] { return item_usage(job.id); });
+    if (!state || *state == usage::none)
+      return {};
+
+    if (*state == usage::in_match) {
+      if (job.report)
+        job.report({.message = "Leave the match to install the update"});
+      std::this_thread::sleep_for(1s);
+      continue;
+    }
+
+    if (job.report)
+      job.report({.message = "Unloading the mod to install the update..."});
+    const std::string restore =
+        run_on<std::string>(scheduler::pipeline::main, [] {
+          return std::string(game::ugc::UGC_ActiveMod_PublisherId());
+        }).value_or(std::string{});
+    run_on<bool>(scheduler::pipeline::renderer, [] {
+      return ui_scripting::run_lua(
+          "Engine.LobbyVM_CallFunc(\"LoadMod\", { ugcName = \"\", ugcType = "
+          "LuaEnums.MODS_BASE_PATH, ugcVersion = 1 })",
+          "workshop_unload");
+    });
+    for (int i = 0; i < 60 && !cancelled(job); ++i) {
+      if (!run_on<bool>(scheduler::pipeline::main, [] {
+             return game::ugc::UGC_ActiveMod_Loaded();
+           }).value_or(true))
+        break;
+      std::this_thread::sleep_for(500ms);
+    }
+    return restore;
+  }
+  return {};
+}
+
+void reload_mod(const std::string &publisher_id) {
+  scheduler::once(
+      [publisher_id] {
+        ui_scripting::run_lua(
+            std::format("Engine.LobbyVM_CallFunc(\"LoadMod\", {{ ugcName = "
+                        "\"{}\", ugcType = LuaEnums.MODS_BASE_PATH, "
+                        "ugcVersion = 1 }})",
+                        publisher_id),
+            "workshop_reload");
+      },
+      scheduler::pipeline::renderer, 2s);
 }
 
 download_result
@@ -166,9 +264,13 @@ download_result run_download(const std::string_view &id, game::ZoneType type,
     }
     imgui_overlay::update(state);
   };
+  std::string restore_mod;
+  job.release_files = [&] { restore_mod = release_item_files(job); };
   job.report({.message = "Connecting to Steam..."});
 
   const download_result result = download_item(job);
+  if (!restore_mod.empty())
+    reload_mod(restore_mod);
   imgui_overlay::clear();
   downloading_workshop_item = false;
 
@@ -302,6 +404,9 @@ download_result download_item(const download_job &job,
   }
 
   if (result == download_result::success) {
+    if (job.release_files) {
+      job.release_files();
+    }
     if (job.report) {
       job.report({.message = "Installing..."});
     }
