@@ -53,27 +53,6 @@ std::optional<int> get_color_for_client(const game::ClientNum_t client_num) {
   return get_color_for_xuid(xuid);
 }
 
-typedef game::vec4<uint8_t> int_color_t;
-template <size_t index>
-void patch_color(const uint8_t r, const uint8_t g, const uint8_t b,
-                 const uint8_t a = 255) {
-  int_color_t *color_table =
-      reinterpret_cast<int_color_t *>(game::select(0x142F70E00, 0x0));
-  game::vec4_t *g_color_table =
-      reinterpret_cast<game::vec4_t *>(game::select(0x142F36D10, 0x0));
-
-  color_table[index] = {.r = r, .g = g, .b = b, .a = a};
-  g_color_table[index] = {
-      .r = static_cast<float>(r) /
-           static_cast<float>(std::numeric_limits<uint8_t>::max()),
-      .g = static_cast<float>(g) /
-           static_cast<float>(std::numeric_limits<uint8_t>::max()),
-      .b = static_cast<float>(b) /
-           static_cast<float>(std::numeric_limits<uint8_t>::max()),
-      .a = static_cast<float>(a) /
-           static_cast<float>(std::numeric_limits<uint8_t>::max())};
-}
-
 bool cl_get_client_name_stub(const game::LocalClientNum_t localClientNum,
                              const game::ClientNum_t clientNum, char *buf,
                              const int size, const bool add_clan_name) {
@@ -137,13 +116,6 @@ struct component final : client_component {
   DEFINE_COMPONENT_NAME("colors");
 
   void post_unpack() override {
-    patch_color<1>(255, 49, 49);  // 1  - Red
-    patch_color<2>(134, 192, 0);  // 2  - Green
-    patch_color<3>(255, 173, 34); // 3  - Yellow
-    patch_color<4>(0, 135, 193);  // 4  - Blue
-    patch_color<5>(32, 197, 255); // 5  - Light Blue
-    patch_color<6>(151, 80, 221); // 6  - Pink
-
     cl_get_client_name_hook.create(game::cl::CL_GetClientName,
                                    cl_get_client_name_stub);
   }
