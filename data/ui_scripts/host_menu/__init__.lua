@@ -43,7 +43,7 @@ DataSources.BoiiiChangeMap = ListHelper_SetupDataSource("BoiiiChangeMap", functi
     local name = Engine.Localize(map.mapName)
     table.insert(
       options,
-      option(mapName == current and "^3" .. name or name, Engine.Localize(map.mapDescription), changeMap(mapName))
+      option(mapName == current and "^9" .. name or name, Engine.Localize(map.mapDescription), changeMap(mapName))
     )
   end
 
@@ -52,7 +52,7 @@ DataSources.BoiiiChangeMap = ListHelper_SetupDataSource("BoiiiChangeMap", functi
   for index = 0, #usermaps do
     local usermap = usermaps[index]
     if usermap and LUI.startswith(usermap.internalName, prefix) then
-      local name = usermap.internalName == current and "^3" .. usermap.name or usermap.name
+      local name = usermap.internalName == current and "^9" .. usermap.name or usermap.name
       table.insert(options, option(name, usermap.description, changeMap(usermap.internalName)))
     end
   end

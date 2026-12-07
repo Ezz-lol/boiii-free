@@ -129,7 +129,7 @@ local function presenceForFriend(friend)
   if friend.request then
     return Enum.PresencePrimary.PRESENCE_PRIMARY_ONLINE,
       Enum.PresenceActivity.PRESENCE_ACTIVITY_ONLINE_NOT_IN_TITLE,
-      "^3Friend request"
+      "^9Friend request"
   elseif friend.invited and friend.status == 2 then
     return Enum.PresencePrimary.PRESENCE_PRIMARY_TITLE,
       Enum.PresenceActivity.PRESENCE_ACTIVITY_MENU_INLOBBY,
@@ -141,7 +141,7 @@ local function presenceForFriend(friend)
   elseif friend.status == 1 then
     return Enum.PresencePrimary.PRESENCE_PRIMARY_ONLINE,
       Enum.PresenceActivity.PRESENCE_ACTIVITY_ONLINE_NOT_IN_TITLE,
-      "^3Online, party closed"
+      "^9Online, party closed"
   end
   return Enum.PresencePrimary.PRESENCE_PRIMARY_OFFLINE, Enum.PresenceActivity.PRESENCE_ACTIVITY_OFFLINE, "Offline"
 end

@@ -16,7 +16,7 @@ CoD.OverlayUtility.AddSystemOverlay("DeleteModConfirmation", {
   menuName = "SystemOverlay_Compact",
   title = "DELETE MOD?",
   description = function(name)
-    return "This permanently deletes ^3" .. name .. "^7 from your PC. You will need to download it again to play it."
+    return "This permanently deletes ^9" .. name .. "^7 from your PC. You will need to download it again to play it."
   end,
   categoryType = CoD.OverlayUtility.OverlayTypes.GenericMessage,
   [CoD.OverlayUtility.GoBackPropertyName] = CoD.OverlayUtility.DefaultGoBack,
@@ -566,9 +566,9 @@ LUI.createMenu.MenuModsLoad = function(controller)
       row.number:setText(id and tostring(index) or "")
       local name = id and shortenText(modNames[id] or id, ORDER_NAME_LENGTH) or ""
       if index == 1 and id then
-        name = name .. "  ^3MAIN"
+        name = name .. "  ^9MAIN"
       elseif id and not stackPosition(menu.appliedStack, id) then
-        name = name .. "  ^3NEW"
+        name = name .. "  ^9NEW"
       end
       row.name:setText(name)
     end

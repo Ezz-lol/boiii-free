@@ -693,7 +693,7 @@ std::vector<friend_server_info> get_friend_server_addresses() {
       const auto [color, description] =
           entry.state == status::in_game ? std::pair{"^2", "Friend match"}
           : entry.state == status::online
-              ? std::pair{"^3", "Online, party closed"}
+              ? std::pair{"^9", "Online, party closed"}
               : std::pair{"^1", "Offline"};
       result.push_back({entry.steam_id, entry.server_address,
                         color + entry.name, description});

@@ -34,11 +34,11 @@ local function addHostOptions(options)
       end,
     },
   })
-  table.insert(options, { models = { displayText = "^3CHANGE MAP", action = openPopup("BoiiiChangeMapMenu") } })
-  table.insert(options, { models = { displayText = "^3KICK PLAYERS", action = openPopup("BoiiiKickPlayersMenu") } })
-  table.insert(options, { models = { displayText = "^3RESTART", action = RestartGame } })
+  table.insert(options, { models = { displayText = "^9CHANGE MAP", action = openPopup("BoiiiChangeMapMenu") } })
+  table.insert(options, { models = { displayText = "^9KICK PLAYERS", action = openPopup("BoiiiKickPlayersMenu") } })
+  table.insert(options, { models = { displayText = "^9RESTART", action = RestartGame } })
   if LUI.createMenu.BoiiiGameTweaksMenu then
-    table.insert(options, { models = { displayText = "^3GAME TWEAKS", action = openPopup("BoiiiGameTweaksMenu") } })
+    table.insert(options, { models = { displayText = "^9GAME TWEAKS", action = openPopup("BoiiiGameTweaksMenu") } })
   end
 end
 
@@ -195,7 +195,7 @@ local function appendHostOptions(dataSource)
         end
       end
       if existing["MENU_RESTART_LEVEL_CAPS"] or existing["MENU_RESTART_MISSION_CAPS"] then
-        existing["^3RESTART"] = true
+        existing["^9RESTART"] = true
       end
       local root = Engine.CreateModel(Engine.GetModelForController(controller), list.customDataSourceHelper)
       for _, option in ipairs(additions) do
