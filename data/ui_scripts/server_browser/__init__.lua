@@ -205,7 +205,7 @@ local function rebuildFilteredIndices()
       if currentCustomMode == "all" then
         modeOk = true
       elseif currentCustomMode == "mp" then
-        modeOk = (info.zombies ~= true) and not (info.campaign and info.campaign == 1)
+        modeOk = (info.zombies ~= true) and not (info.campaign and info.campaign == 1) and info.arena ~= true
       elseif currentCustomMode == "arena" then
         modeOk = info.arena == true
       elseif currentCustomMode == "zm" then
