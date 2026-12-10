@@ -11,11 +11,20 @@
 #include <utils/nt.hpp>
 #include <utils/string.hpp>
 
+#include <rapidjson/document.h>
+
 namespace error_help {
 namespace {
 constexpr const char *VERIFY_FILES =
     "Verify the game files in Steam (Black Ops III > Properties > Installed "
     "Files > Verify integrity of game files).";
+
+constexpr const char *REDOWNLOAD_FILES =
+    "Find and download the missing or damaged files again. In Steam, "
+    "'Verify integrity of game files' (Black Ops III > Properties > "
+    "Installed Files) finds and re-downloads them. 'Verify files' in the "
+    "BOIII launcher shows which files are missing or damaged, so you can "
+    "download those again.";
 
 constexpr const char *GPU_FIX =
     "Update or clean-reinstall your graphics driver, remove GPU "
@@ -38,10 +47,154 @@ const std::unordered_set<std::string> PROXY_DLLS{
     "dxgi.dll",    "d3d11.dll", "d3d9.dll",      "dinput8.dll",
     "version.dll", "winmm.dll", "xinput1_3.dll", "dsound.dll"};
 
+struct manifest_zone {
+  std::string component;
+  bool required{};
+  std::vector<std::string> missing;
+};
+
+std::string zone_mode(std::string name) {
+  name = utils::string::to_lower(name);
+  if (const size_t separator = name.find('_');
+      separator != std::string::npos &&
+      LANGUAGE_PREFIXES.contains(name.substr(0, separator))) {
+    name = name.substr(separator + 1);
+  }
+  for (const char *mode : {"zm", "mp", "cp", "core"}) {
+    if (name.starts_with(std::string(mode) + "_")) {
+      return mode;
+    }
+  }
+  return {};
+}
+
+std::string mode_label(const std::string &mode) {
+  if (mode == "zm") {
+    return "Zombies";
+  }
+  if (mode == "mp") {
+    return "Multiplayer";
+  }
+  if (mode == "cp") {
+    return "Campaign";
+  }
+  if (mode == "core") {
+    return "all modes";
+  }
+  return {};
+}
+
+std::optional<manifest_zone> find_manifest_zone(const std::string &zone) {
+  std::ifstream stream(game::get_data_path() / "launcher" / "verification.json",
+                       std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(stream)),
+                         std::istreambuf_iterator<char>());
+  rapidjson::Document manifest;
+  if (manifest.Parse(text.c_str()).HasParseError() || !manifest.IsObject() ||
+      !manifest.HasMember("files") || !manifest["files"].IsArray()) {
+    return std::nullopt;
+  }
+
+  const auto entry_path = [](const rapidjson::Value &entry) -> std::string {
+    return entry.IsArray() && entry.Size() >= 4 && entry[0].IsString() &&
+                   entry[3].IsString()
+               ? utils::string::to_lower(entry[0].GetString())
+               : std::string{};
+  };
+
+  const std::string wanted = "zone/" + utils::string::to_lower(zone) + ".ff";
+  const auto &files = manifest["files"].GetArray();
+  const auto found = std::ranges::find_if(files, [&](const auto &entry) {
+    return entry_path(entry) == wanted;
+  });
+  if (found == files.end()) {
+    return std::nullopt;
+  }
+
+  manifest_zone result;
+  result.component = (*found)[3].GetString();
+  if (manifest.HasMember("components") && manifest["components"].IsObject() &&
+      manifest["components"].HasMember(result.component.c_str())) {
+    const rapidjson::Value &info =
+        manifest["components"][result.component.c_str()];
+    if (info.HasMember("displayName") && info["displayName"].IsString()) {
+      result.component = info["displayName"].GetString();
+    }
+    result.required = info.HasMember("required") &&
+                      info["required"].IsBool() && info["required"].GetBool();
+  }
+  if (!result.required) {
+    return result;
+  }
+
+  const std::string &component = (*found)[3].GetString();
+  const std::string mode = zone_mode(zone);
+  for (const auto &entry : files) {
+    const std::string path = entry_path(entry);
+    if (!path.starts_with("zone/") || !path.ends_with(".ff") ||
+        component != entry[3].GetString()) {
+      continue;
+    }
+    const std::string other_mode = zone_mode(path.substr(5));
+    if (other_mode == mode || other_mode == "core") {
+      std::error_code ec;
+      if (!std::filesystem::exists(game::get_game_path() / path, ec)) {
+        result.missing.push_back(path.substr(5, path.size() - 8));
+      }
+    }
+  }
+  return result;
+}
+
+std::string list_missing(const std::vector<std::string> &missing,
+                         const std::string &zone) {
+  std::vector<std::string> others;
+  for (const std::string &name : missing) {
+    if (name != utils::string::to_lower(zone)) {
+      others.push_back(name);
+    }
+  }
+  if (others.empty()) {
+    return {};
+  }
+  std::string list;
+  for (size_t i = 0; i < others.size() && i < 5; ++i) {
+    list += (i ? ", " : "") + others[i];
+  }
+  if (others.size() > 5) {
+    list += std::format(" and {} more", others.size() - 5);
+  }
+  return std::format("\n^7Also missing: {}.", list);
+}
+
 std::string explain_zone(const std::string &zone) {
   const size_t separator = zone.find('_');
-  if (separator != std::string::npos &&
-      LANGUAGE_PREFIXES.contains(zone.substr(0, separator))) {
+  const bool language = separator != std::string::npos &&
+                        LANGUAGE_PREFIXES.contains(zone.substr(0, separator));
+  if (const std::optional<manifest_zone> official = find_manifest_zone(zone)) {
+    const std::string language_hint =
+        language ? " If you changed the game language, make sure that "
+                   "language is installed."
+                 : "";
+    const std::string mode = mode_label(zone_mode(zone));
+    const std::string used_by =
+        mode.empty() ? "" : std::format(", used by {}", mode);
+    if (official->required) {
+      return std::format(
+          "^1A game file is missing or damaged: zone '{}' is part of the "
+          "{}{}.{}\n^3Fix: ^7{}{}",
+          zone, official->component, used_by,
+          list_missing(official->missing, zone), REDOWNLOAD_FILES,
+          language_hint);
+    }
+    return std::format(
+        "^1A game file is missing or damaged: zone '{}' is part of {}{}, "
+        "which is not installed or is incomplete.\n^3Fix: ^7Install {}. If "
+        "it is already installed: {}{}",
+        zone, official->component, used_by, official->component,
+        REDOWNLOAD_FILES, language_hint);
+  }
+  if (language) {
     return std::format(
         "^1The game's '{}' language files are missing or damaged "
         "(zone '{}' was not found).\n^3Fix: ^7{} If you changed the "
@@ -49,9 +202,10 @@ std::string explain_zone(const std::string &zone) {
         zone.substr(0, separator), zone, VERIFY_FILES);
   }
   return std::format(
-      "^1A required game file is missing or damaged (zone '{}' "
-      "was not found).\n^3Fix: ^7If it belongs to a Workshop map or "
-      "mod, re-download it. Otherwise: {}",
+      "^1A map or mod file is missing or damaged (zone '{}' was not "
+      "found). It is not part of the base game, so it most likely comes from "
+      "a Workshop map or mod.\n^3Fix: ^7Re-download the map or mod you were "
+      "loading. If it keeps happening: {}",
       zone, VERIFY_FILES);
 }
 
@@ -492,6 +646,9 @@ std::string strip_colors(const std::string &text) {
   std::string plain;
   plain.reserve(text.size());
   for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\x15') {
+      continue;
+    }
     if (text[i] == '^' && i + 1 < text.size() && text[i + 1] >= '0' &&
         text[i + 1] <= '9') {
       ++i;
