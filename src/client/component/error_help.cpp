@@ -4,6 +4,7 @@
 #include "getinfo.hpp"
 #include "scheduler.hpp"
 #include "script.hpp"
+#include "lua/ui_scripting.hpp"
 
 #include <loader/component_loader.hpp>
 
@@ -565,6 +566,12 @@ void ui_error_popup_stub(const game::LocalClientNum_t local_client,
     game::println("[Popup] {}", message);
   }
   ui_error_popup_hook.invoke<void>(local_client, error_code, message);
+  scheduler::once(
+      [] {
+        ui_scripting::run_lua("if FitMessageDialogs then FitMessageDialogs() end",
+                              "fit_message_dialogs");
+      },
+      scheduler::pipeline::renderer, 100ms);
 }
 
 void Com_Error_ServerDisconnected(const char *file, const int32_t line,
