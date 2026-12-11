@@ -5,6 +5,13 @@
 namespace game {
 namespace scr {
 namespace gscr {
+WEAK symbol<void(scriptInstance_t inst)> GScr_CodeGetWorldClientField{0x141A5FBE0,
+                                                                 0x1402C43F0};
+WEAK symbol<void(scriptInstance_t inst)>
+    GScr_CodeSetWorldClientField{0x141A604A0, 0x1402C4CB0};
+WEAK symbol<void(scriptInstance_t inst)>
+    GScr_CodeIncrementWorldClientField{0x141A60020, 0x1402C4830};
+
 WEAK symbol<void(scriptInstance_t inst, scr_entref_t entref)>
     GScr_SetWorldFogActiveBank{0x141AB21C0, 0x1402DF580};
 

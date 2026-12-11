@@ -1611,6 +1611,40 @@ void Scr_Error_LogAll(scriptInstance_t inst, const char *error, bool terminal) {
   Scr_Error_hook.invoke(inst, error, terminal);
 }
 
+bool world_client_field_exists(const scriptInstance_t inst) {
+  const ScrString_t name = Scr_GetConstString(inst, 0);
+  if (game::bg::BG_GetClientField(0, name, true)) {
+    return true;
+  }
+  Scr_Error(inst,
+            utils::string::va("world clientfield '%s' is not registered",
+                              sl::SL_ConvertToString(name)),
+            false);
+  return false;
+}
+
+utils::hook::detour GScr_CodeGetWorldClientField_hook;
+utils::hook::detour GScr_CodeSetWorldClientField_hook;
+utils::hook::detour GScr_CodeIncrementWorldClientField_hook;
+
+void GScr_CodeGetWorldClientField_Stub(const scriptInstance_t inst) {
+  if (world_client_field_exists(inst)) {
+    GScr_CodeGetWorldClientField_hook.invoke(inst);
+  }
+}
+
+void GScr_CodeSetWorldClientField_Stub(const scriptInstance_t inst) {
+  if (world_client_field_exists(inst)) {
+    GScr_CodeSetWorldClientField_hook.invoke(inst);
+  }
+}
+
+void GScr_CodeIncrementWorldClientField_Stub(const scriptInstance_t inst) {
+  if (world_client_field_exists(inst)) {
+    GScr_CodeIncrementWorldClientField_hook.invoke(inst);
+  }
+}
+
 utils::hook::detour CG_TestServerScriptChecksum_hook;
 
 utils::hook::detour LoadScriptGDB2_hook;
@@ -1639,6 +1673,13 @@ struct component final : generic_component {
         CG_TestServerScriptChecksum_AlwaysMatch);
 
     Scr_Error_hook.create(Scr_Error, Scr_Error_LogAll);
+    GScr_CodeGetWorldClientField_hook.create(
+        gscr::GScr_CodeGetWorldClientField, GScr_CodeGetWorldClientField_Stub);
+    GScr_CodeSetWorldClientField_hook.create(
+        gscr::GScr_CodeSetWorldClientField, GScr_CodeSetWorldClientField_Stub);
+    GScr_CodeIncrementWorldClientField_hook.create(
+        gscr::GScr_CodeIncrementWorldClientField,
+        GScr_CodeIncrementWorldClientField_Stub);
 
     LoadScriptGDB_hook.create(LoadScriptGDB, LoadScriptGDB_Impl);
     LoadScriptGDB2_hook.create(LoadScriptGDB2, LoadScriptGDB2_Impl);

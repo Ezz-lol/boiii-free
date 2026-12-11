@@ -5,6 +5,9 @@
 namespace game {
 // e.g. BG_ASM_
 namespace bg {
+WEAK symbol<scr::bg::clientField_t *(int32_t pool, scr::ScrString_t name,
+                                     bool allowMissing)>
+    BG_GetClientField{0x140133AD0, 0x140057D40};
 WEAK symbol<bool(eModes mode, ControllerIndex_t controllerIndex,
                  int32_t itemIndex)>
     BG_UnlockablesIsItemPurchased{0x1426304B0, 0x0};
