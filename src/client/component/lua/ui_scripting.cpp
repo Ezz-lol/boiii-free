@@ -455,7 +455,6 @@ arguments lua_print(variadic_args args) {
 
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
                         game::consoleLabel_e::DEFAULT, "%s\n", message.c_str());
-  game::println(game::PrintOutput::STDOUT, "{}", message);
 #ifndef NDEBUG
   game::trace("[Lua] {}", message.c_str());
 #endif
