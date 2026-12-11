@@ -27,7 +27,8 @@ public:
 
   bool is_cancelled() const;
 
-  static void show_error(const std::string &title, const std::string &message);
+  static void show_error(const std::string &title, const std::string &message,
+                         const std::string &headline = "Something went wrong");
 
   operator bool() const { return !headless_; }
 
@@ -37,6 +38,7 @@ private:
     std::string line1;
     std::string line2;
     std::string btn_text = "Cancel";
+    bool wrap_line2 = false;
     size_t progress_current = 0;
     size_t progress_max = 0;
     bool marquee = false;

@@ -1142,18 +1142,42 @@ int main(int argc, char *argv[]) {
 
       if (!is_server &&
           (initial_update_required() || !launcher::is_game_process_running())) {
-        updater::update(initial_update_required());
+        const bool forced = initial_update_required();
+        updater::update(forced);
+        if (forced && !initial_update_required()) {
+          if (const std::string error = updater::get_last_error();
+              !error.empty() && !game::is_headless()) {
+            utils::progress_ui::show_error("Updater Error", error,
+                                         "The update couldn't finish");
+          }
+        }
       }
 
-      if (initial_update_required()) {
+      while (initial_update_required()) {
         const std::string data_path_str =
             game::get_data_path().generic_string();
-        const char *err = utils::string::va(
-            "Missing required data in %s; Initial data download has failed. "
-            "BOIII needs an active internet connection "
-            "for the first time you launch it.",
-            data_path_str.c_str());
-        throw std::runtime_error(err);
+        std::string reason = updater::get_last_error();
+        if (reason.empty()) {
+          reason = "The download finished but the launcher files are still "
+                   "missing. An antivirus may have removed or quarantined "
+                   "them; check its history and allow BOIII.";
+        }
+        const std::string message =
+            "BOIII couldn't download the files it needs to start into " +
+            data_path_str + ".\n\n" + reason +
+            "\n\nPress Retry to download them again, or Cancel to close.";
+
+        if (is_server || game::is_headless()) {
+          throw std::runtime_error(message);
+        }
+
+        if (MessageBoxA(nullptr, message.c_str(), "BOIII Download Failed",
+                        MB_RETRYCANCEL | MB_ICONERROR | MB_SETFOREGROUND |
+                            MB_TOPMOST) != IDRETRY) {
+          return 0;
+        }
+
+        updater::update(true);
       }
 
       if (!is_server) {

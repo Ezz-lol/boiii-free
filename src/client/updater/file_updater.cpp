@@ -98,14 +98,77 @@ std::string get_cache_buster() {
                             .count());
 }
 
-std::vector<file_info> get_file_infos() {
-  const auto json =
-      utils::http::get_data(get_update_file() + get_cache_buster());
-  if (!json) {
-    return {};
+std::string describe_manifest_failure(const std::string &url) {
+  utils::http::request_options options{};
+  options.timeout_sec = 15;
+  const utils::http::response response = utils::http::request(url, options);
+
+  std::string reason;
+  if (!response.error.empty()) {
+    reason = response.error;
+  } else if (response.status != 200) {
+    reason = "the server answered with HTTP " + std::to_string(response.status);
+  } else {
+    reason = "the file list it sent was empty or damaged";
   }
 
-  return parse_file_infos(*json);
+  return "Couldn't get the file list from the update server " UPDATE_SERVER
+         " (" +
+         reason +
+         ").\nIf your internet works, something is blocking that address: a "
+         "firewall, antivirus, VPN, proxy or DNS filter. Allow it or turn "
+         "the blocker off for a moment, then retry.";
+}
+
+std::vector<file_info> get_file_infos() {
+  const std::string url = get_update_file() + get_cache_buster();
+  const auto json = utils::http::get_data(url);
+  std::vector<file_info> files = json ? parse_file_infos(*json)
+                                      : std::vector<file_info>{};
+  if (files.empty()) {
+    throw manifest_unavailable(describe_manifest_failure(url));
+  }
+
+  return files;
+}
+
+std::string describe_write_failure(const std::filesystem::path &file) {
+  std::error_code ec{};
+  if (file.has_parent_path()) {
+    std::filesystem::create_directories(file.parent_path(), ec);
+  }
+
+  const HANDLE handle =
+      CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                  FILE_ATTRIBUTE_NORMAL, nullptr);
+  const DWORD error = handle == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+  if (handle != INVALID_HANDLE_VALUE) {
+    CloseHandle(handle);
+  }
+
+  switch (error) {
+  case ERROR_SHARING_VIOLATION:
+  case ERROR_LOCK_VIOLATION:
+  case ERROR_USER_MAPPED_FILE:
+    return "the file is in use by another program. Close every running "
+           "BOIII and Black Ops III window (check Task Manager), then retry";
+  case ERROR_ACCESS_DENIED:
+    return "Windows denied access to it. The file or folder may be "
+           "read-only, or an antivirus or Controlled Folder Access may be "
+           "blocking BOIII. Allow BOIII in your antivirus, then retry";
+  case ERROR_DISK_FULL:
+  case ERROR_HANDLE_DISK_FULL:
+    return "the drive is full. Free up some space, then retry";
+  case ERROR_PATH_NOT_FOUND:
+  case ERROR_DIRECTORY:
+    return "its folder couldn't be created";
+  case 0:
+    return "the file couldn't be written (it may have been locked for a "
+           "moment by an antivirus scan). Retry";
+  default:
+    return "Windows error " + std::to_string(error) + ": " +
+           std::system_category().message(static_cast<int>(error));
+  }
 }
 
 std::string get_hash(const std::string &data) {
@@ -341,9 +404,8 @@ void file_updater::update_file(const file_info &file) const {
     OutputDebugStringA(("Writing to: " + out_file.string() + "\n").c_str());
 
     if (!utils::io::write_file(out_file, *data, false)) {
-      throw std::runtime_error("Failed to write: " + file.name + " to " +
-                               out_file.string() +
-                               " (file may be locked or read-only)");
+      throw std::runtime_error("Couldn't save " + out_file.string() + ": " +
+                               describe_write_failure(out_file) + ".");
     }
 
     OutputDebugStringA(("Successfully updated: " + file.name + "\n").c_str());
