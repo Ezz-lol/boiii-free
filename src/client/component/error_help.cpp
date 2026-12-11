@@ -274,7 +274,9 @@ void Com_Error_MissingConfig(const char *file, const int32_t line,
 void Com_Error_DirectX(const char *file, const int32_t line,
                        const game::errorParm code, const char *fmt,
                        const char *error, const uint32_t result) {
-  if (!std::string_view(error).starts_with("DXGI_ERROR_DEVICE_")) {
+  const std::string_view name(error);
+  if (!name.starts_with("DXGI_ERROR_DEVICE_") &&
+      name != "DXGI_ERROR_DRIVER_INTERNAL_ERROR") {
     game::com::Com_Error_(file, line, code, fmt, error, result);
     return;
   }
