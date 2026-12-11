@@ -600,14 +600,18 @@ void append_callstack(std::string &out, const scriptInstance_t inst,
     }
     if (std::exchange(first, false)) {
       append_field(out, "File", "^5", frame.file);
+      append_field(out, "Function", "^7", frame.function);
       append_field(out, "Line", "^2",
                    frame.line < 0 ? "" : std::to_string(frame.line));
       append_field(out, "Source", "^7", frame.source);
     } else {
-      append_field(out, "Called", "^5",
-                   frame.line < 0
-                       ? frame.file
-                       : std::format("{}:{}", frame.file, frame.line));
+      std::string location = frame.line < 0
+                                 ? frame.file
+                                 : std::format("{}:{}", frame.file, frame.line);
+      if (!frame.function.empty()) {
+        location += std::format(" ^7({})", frame.function);
+      }
+      append_field(out, "Called", "^5", location);
     }
   }
 }
@@ -664,6 +668,60 @@ void report_runaway_loop(const game::scr::scriptInstance_t inst,
   append_field(result.text, "Fix", "^3",
                "add a wait (or waittill) inside the loop");
   print_report(result, {});
+}
+
+void report_script_error(const game::scr::scriptInstance_t inst,
+                         const char *error, const bool terminal) {
+  const std::string message = error == nullptr ? "unknown error" : error;
+  std::string signature = std::format("{}|{}|", +inst, terminal);
+  bool quoted = false;
+  for (const char c : message) {
+    if (c == '\'') {
+      quoted = !quoted;
+      signature += c;
+    } else if (!quoted) {
+      signature += c;
+    }
+  }
+  const auto &vm_pub = vm::gScrVmPub->instance[+inst];
+  signature += std::format("|{}", static_cast<const void *>(
+                                      vm::gFs->instance[+inst].pos));
+  for (int32_t i = vm_pub.function_count - 1; i > -1; --i) {
+    signature += std::format(
+        "|{}",
+        static_cast<const void *>(vm_pub.function_frame_start[i].fs.pos));
+  }
+
+  static std::mutex seen_mutex;
+  static std::unordered_map<std::string, uint32_t> seen;
+  uint32_t count = 0;
+  {
+    const std::scoped_lock lock(seen_mutex);
+    if (seen.size() > 4096) {
+      seen.clear();
+    }
+    count = ++seen[signature];
+  }
+  if (count != 1 && count != 10 && count != 100 && count % 1000 != 0) {
+    return;
+  }
+
+  report result{};
+  result.text = header(std::format(
+      "{} SCRIPT {}", inst == scriptInstance_t::CLIENT ? "CSC" : "GSC",
+      terminal ? "ERROR" : "WARNING"));
+  for (const std::string &line : message_lines({message.c_str()})) {
+    append_field(result.text, "Error", "^1", line);
+  }
+  append_callstack(result.text, inst, nullptr);
+  if (count > 1) {
+    append_field(result.text, "Repeated", "^3",
+                 std::format("{} times (only every 10th, 100th and 1000th "
+                             "repeat is printed)",
+                             count));
+  }
+  print_report(result, terminal ? std::string{}
+                                : "not fatal, the script keeps running");
 }
 
 void show_error_popup(const std::string &text) {

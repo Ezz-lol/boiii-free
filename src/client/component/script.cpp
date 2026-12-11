@@ -10,6 +10,7 @@
 #include <component/lua/mod_previews.hpp>
 #include <component/mod_stack.hpp>
 #include <component/scheduler.hpp>
+#include <component/script_error.hpp>
 #include <loader/component_loader.hpp>
 
 #include <game/utils.hpp>
@@ -62,7 +63,6 @@ namespace script {
 void print_asset_log(const std::string_view &message) {
   game::com::Com_Printf(consoleChannel_e::CHANNEL_DONT_FILTER,
                         game::consoleLabel_e::DEFAULT, "%s\n", message.data());
-  game::println(game::PrintOutput::STDERR, "{}", message);
   game::trace("{}", message);
 }
 
@@ -1595,30 +1595,10 @@ std::vector<script_frame> get_script_frames(scriptInstance_t inst,
   return frames;
 }
 
-std::vector<std::string> get_script_callstack(scriptInstance_t inst,
-                                              const uint8_t *pos) {
-  std::vector<std::string> callstack;
-  for (const script_frame &frame : get_script_frames(inst, pos)) {
-    if (frame.file.empty()) {
-      callstack.emplace_back(
-          "Missing file and line information - not currently executing "
-          "script bytecode or reached end of executed script bytecode.");
-    } else if (frame.line < 0) {
-      callstack.push_back(
-          std::format("\tfile '{}' - missing line information\n", frame.file));
-    } else {
-      callstack.push_back(std::format("\tfile '{}', line {} :: {}\n",
-                                      frame.file, frame.line, frame.source));
-    }
-  }
-  return callstack;
-}
-
 utils::hook::detour Scr_Error_hook;
 
 void Scr_Error_LogAll(scriptInstance_t inst, const char *error, bool terminal) {
   if (game::log_script_errors()) {
-    void *caller_addr = _ReturnAddress();
     if (is_server()) {
       sv_detailedScriptErrors->set(true);
     }
@@ -1626,36 +1606,7 @@ void Scr_Error_LogAll(scriptInstance_t inst, const char *error, bool terminal) {
       vm::gScrVarPub->instance[+inst].developer = true;
       vm::gScrVmPub->instance[+inst].debugCode = true;
     }
-
-    const std::vector<std::string> callstack = get_script_callstack(inst);
-    std::string prev_code_positions_string{};
-    if (!callstack.empty()) {
-      prev_code_positions_string = std::format("[0] {}", callstack[0]);
-      for (size_t i = 1; i < callstack.size(); ++i) {
-        prev_code_positions_string += std::format("\n[{}] {}", i, callstack[i]);
-      }
-    }
-
-    const char *error_log = utils::string::va(
-        "Scr_Error called from 0x%p with inst: %s, "
-#ifndef NDEBUG
-        "gFs.pos: 0x%p, gFs.top: 0x%p, gFs.startTop: 0x%p, gFs.threadId: "
-        "0x%08X, "
-        "gFs.localVarCount: %lu, "
-#endif
-        "error: \"%s\", terminal: %s, callstack:\n%s",
-        derelocate(caller_addr), serialize(inst),
-#ifndef NDEBUG
-        vm::gFs->instance[+inst].pos,
-        game::derelocate(vm::gFs->instance[+inst].top),
-        game::derelocate(vm::gFs->instance[+inst].startTop),
-        vm::gFs->instance[+inst].threadId,
-        vm::gFs->instance[+inst].localVarCount,
-#endif
-        error == nullptr ? "NULL" : error, terminal ? "true" : "false",
-        prev_code_positions_string.c_str());
-
-    print_asset_log(error_log);
+    script_error::report_script_error(inst, error, terminal);
   }
   Scr_Error_hook.invoke(inst, error, terminal);
 }
