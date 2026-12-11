@@ -149,15 +149,43 @@ constexpr std::string_view WARNING_KEYWORDS[] = {"warn", "unknown command"};
 constexpr std::string_view INFO_KEYWORDS[] = {"loading", "loaded", "connecting",
                                               "connected"};
 
-COLORREF get_line_base_color(const std::string_view line) {
-  if (line.starts_with("[WARNING]")) {
+size_t bracket_prefix_length(const std::string_view line) {
+  size_t end = 0;
+  size_t pos = 0;
+  while (pos < line.size()) {
+    while (pos < line.size() && line[pos] == ' ') {
+      ++pos;
+    }
+    if (pos >= line.size() || line[pos] != '[') {
+      break;
+    }
+    const size_t close = line.find(']', pos);
+    if (close == std::string_view::npos || close - pos > 40 ||
+        line.substr(pos, close - pos).contains('\n')) {
+      break;
+    }
+    pos = close + 1;
+    end = pos;
+  }
+  while (end > 0 && end < line.size() && line[end] == ' ') {
+    ++end;
+  }
+  return end;
+}
+
+std::optional<COLORREF> tag_severity_color(const std::string_view tag) {
+  const std::string lowered = to_lower_copy(tag);
+  if (lowered.contains("error") || lowered.contains("fatal") ||
+      lowered.contains("fail")) {
+    return ERROR_COLOR;
+  }
+  if (lowered.contains("warn")) {
     return WARNING_COLOR;
   }
+  return std::nullopt;
+}
 
-  if (!line.empty() && line[0] == '[' && !line.contains('^')) {
-    return BRACKET_TAG_COLOR;
-  }
-
+COLORREF get_line_base_color(const std::string_view line) {
   if (!line.empty() && line[0] == ']') {
     return RGB(245, 242, 240);
   }
@@ -372,6 +400,38 @@ void append_line_colored(run_accumulator &acc, const std::string_view line,
   }
 }
 
+void append_line_with_prefix(run_accumulator &acc, const std::string_view line) {
+  const size_t prefix = bracket_prefix_length(line);
+  std::optional<COLORREF> severity;
+  size_t pos = 0;
+  while (pos < prefix) {
+    const size_t open = line.find('[', pos);
+    if (open == std::string_view::npos || open >= prefix) {
+      acc.add(line.substr(pos, prefix - pos), INFO_COLOR);
+      break;
+    }
+    const size_t close = line.find(']', open);
+    acc.add(line.substr(pos, open - pos), INFO_COLOR);
+    const std::string_view tag = line.substr(open, close - open + 1);
+    const std::string_view inner = tag.substr(1, tag.size() - 2);
+    COLORREF color = BRACKET_TAG_COLOR;
+    if (inner.find_first_not_of(" 0123456789:.") == std::string_view::npos) {
+      color = INFO_COLOR;
+    } else if (const std::optional<COLORREF> tag_color =
+                   tag_severity_color(inner)) {
+      color = *tag_color;
+      if (!severity || color == ERROR_COLOR) {
+        severity = color;
+      }
+    }
+    acc.add(tag, color);
+    pos = close + 1;
+  }
+
+  const std::string_view body = line.substr(prefix);
+  append_line_colored(acc, body, severity.value_or(get_line_base_color(body)));
+}
+
 void append_text_with_severity(const HWND richedit, const std::string &text) {
   if (richedit != nullptr && !text.empty()) {
     static std::string run_buffer;
@@ -416,8 +476,7 @@ void append_text_with_severity(const HWND richedit, const std::string &text) {
         remaining = {};
       }
 
-      const COLORREF base_color = get_line_base_color(line_view);
-      append_line_colored(acc, line_view, base_color);
+      append_line_with_prefix(acc, line_view);
     }
 
     acc.flush();
