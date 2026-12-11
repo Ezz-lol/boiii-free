@@ -4,6 +4,11 @@
 #include "updater.hpp"
 #include "updater_ui.hpp"
 
+#include <component/firewall.hpp>
+
+#include <atlbase.h>
+#include <netlistmgr.h>
+
 #include <utils/compression.hpp>
 #include <utils/cryptography.hpp>
 #include <utils/flags.hpp>
@@ -98,6 +103,23 @@ std::string get_cache_buster() {
                             .count());
 }
 
+bool is_connected_to_internet() {
+  const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  bool connected = true;
+  {
+    CComPtr<INetworkListManager> manager;
+    VARIANT_BOOL value = VARIANT_TRUE;
+    if (SUCCEEDED(manager.CoCreateInstance(CLSID_NetworkListManager)) &&
+        SUCCEEDED(manager->get_IsConnectedToInternet(&value))) {
+      connected = value == VARIANT_TRUE;
+    }
+  }
+  if (SUCCEEDED(initialized)) {
+    CoUninitialize();
+  }
+  return connected;
+}
+
 std::string describe_manifest_failure(const std::string &url) {
   utils::http::request_options options{};
   options.timeout_sec = 15;
@@ -112,12 +134,26 @@ std::string describe_manifest_failure(const std::string &url) {
     reason = "the file list it sent was empty or damaged";
   }
 
-  return "Couldn't get the file list from the update server " UPDATE_SERVER
-         " (" +
-         reason +
-         ").\nIf your internet works, something is blocking that address: a "
-         "firewall, antivirus, VPN, proxy or DNS filter. Allow it or turn "
-         "the blocker off for a moment, then retry.";
+  const std::string failure =
+      "Couldn't get the file list from the update server " UPDATE_SERVER
+      " (" +
+      reason + ").\n";
+
+  if (!is_connected_to_internet()) {
+    return failure + "Windows reports this PC has no internet access. "
+                     "Connect to the internet, then retry. BOIII only needs "
+                     "it to download its files.";
+  }
+
+  if (firewall::blocks_this_game()) {
+    return failure + "Windows Firewall is blocking BOIII. Allow boiii.exe "
+                     "in Windows Firewall, then retry.";
+  }
+
+  return failure +
+         "Your internet works, so something is blocking that address: an "
+         "antivirus, VPN, proxy or DNS filter. Allow it or turn the blocker "
+         "off for a moment, then retry.";
 }
 
 std::vector<file_info> get_file_infos() {
