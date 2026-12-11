@@ -7,6 +7,7 @@
 #include "com.hpp"
 #include "scheduler.hpp"
 
+#include <game/impl/db/db.hpp>
 #include <game/utils.hpp>
 
 #include <utils/hook.hpp>
@@ -160,6 +161,17 @@ std::optional<int32_t> find_column(const StringTable *table,
   return std::nullopt;
 }
 
+bool from_mod(const game::db::xasset::XAssetEntry *entry) {
+  return entry && entry->zoneIndex &&
+         (*game::db::xzone::g_zoneNames)[entry->zoneIndex].zoneType ==
+             game::ZoneType::MOD;
+}
+
+bool is_mod_table(const char *name) {
+  return from_mod(game::db::xasset::DB_FindXAssetEntry(
+      game::db::xasset::XAssetType::STRINGTABLE, name));
+}
+
 bool is_kit_weapon(const std::string_view &name) {
   return std::ranges::find(KIT_WEAPONS, name) != std::end(KIT_WEAPONS);
 }
@@ -203,6 +215,9 @@ patched_table *find_mode_patch(const StringTable *table, const bool frontend) {
   if (it == patched_tables.end()) {
     return nullptr;
   }
+  std::erase_if(it->second, [&](const std::unique_ptr<patched_table> &patched) {
+    return patched->original_values != table->values;
+  });
   for (const std::unique_ptr<patched_table> &patched : it->second) {
     if (patched->frontend == frontend) {
       return patched.get();
@@ -244,6 +259,9 @@ void patch_zombies_stats_table(StringTable *zm, const StringTable *mp,
     return;
   }
   restore_values(zm);
+  if (is_mod_table(ZM_STATS_TABLE)) {
+    return;
+  }
   if (const patched_table *patched = find_mode_patch(zm, frontend)) {
     apply_patch(zm, *patched);
     return;
@@ -542,7 +560,8 @@ void set_server_support(const bool supported) {
 }
 
 void on_asset_linked(const game::db::xasset::XAssetEntry *entry) {
-  if (entry && entry->asset.type == game::db::xasset::XAssetType::STRINGTABLE) {
+  if (entry && entry->asset.type == game::db::xasset::XAssetType::STRINGTABLE &&
+      !from_mod(entry)) {
     std::scoped_lock lock(patch_mutex);
     remove_forced_kit_attachments(entry->asset.header.stringTable);
   }
