@@ -245,7 +245,9 @@ local SB = __sb_originals
 if SB.AddFavoriteServer then
   Engine.SteamServerBrowser_AddFavoriteServer = function(serverIndex, history)
     if isCustomTab() then
-      game.addrawserverfavorite(serverIndex, history)
+      if game.addrawserverfavorite then
+        game.addrawserverfavorite(serverIndex, history)
+      end
     else
       SB.AddFavoriteServer(serverIndex, history)
     end

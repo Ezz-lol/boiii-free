@@ -160,7 +160,15 @@ local function newButton(text, action, customId)
   }
 end
 
+local function buttonText(name)
+  local button = CoD.LobbyButtons[name]
+  return button and button.stringRef
+end
+
 local function swapButtons(result, first, second)
+  if not first or not second then
+    return
+  end
   local a, b
   for index, button in ipairs(result) do
     if button.optionDisplay == first then
@@ -192,13 +200,10 @@ CoD.LobbyMenus.AddButtonsForTarget = function(controller, id)
     return result
   end
   Engine.SetDvar("zm_bots_solo", 0)
-  swapButtons(
-    result,
-    CoD.LobbyButtons.ZM_CHANGE_RANKED_SETTTINGS.stringRef,
-    CoD.LobbyButtons.ZM_SERVER_SETTINGS.stringRef
-  )
+  swapButtons(result, buttonText("ZM_CHANGE_RANKED_SETTTINGS"), buttonText("ZM_SERVER_SETTINGS"))
+  local changeMap = buttonText("ZM_CHANGE_MAP")
   for index, button in ipairs(result) do
-    if button.optionDisplay == CoD.LobbyButtons.ZM_CHANGE_MAP.stringRef then
+    if changeMap and button.optionDisplay == changeMap then
       local added = {}
       if modded then
         if CoD.ZMMapHasCharacterSelect and CoD.ZMMapHasCharacterSelect() then
