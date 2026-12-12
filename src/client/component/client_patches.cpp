@@ -627,6 +627,12 @@ HRESULT WINAPI co_create_instance_stub(REFCLSID clsid, LPUNKNOWN outer,
   return result;
 }
 
+void stream_sort_stub(uint32_t *first, uint32_t *last, const uint8_t order) {
+  std::stable_sort(first, last, [order](const uint32_t a, const uint32_t b) {
+    return game::r::R_StreamSortCompare(&order, a, b);
+  });
+}
+
 void skip_bitlocker_query() {
   for (const char *module : {"ole32.dll", "combase.dll"}) {
     if (const auto entry =
@@ -647,6 +653,8 @@ public:
   void post_load() override { skip_bitlocker_query(); }
 
   void post_unpack() override {
+    utils::hook::call(game::r::R_StreamSortLists.offset(0x31C), stream_sort_stub);
+    utils::hook::call(game::r::R_StreamSortLists.offset(0x345), stream_sort_stub);
 
     store_tac_protected_allocs();
     replace_sd_allocator();

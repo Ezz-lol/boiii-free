@@ -9,6 +9,9 @@ WEAK symbol<void(const GfxWindowParms *wndParms)> R_StoreWindowSettings{
 WEAK symbol<void(bool lock)> R_LockRemoteScreenUpdate{0x141CCEA70, 0x0};
 WEAK symbol<void()> R_StreamPopDisable{0x141D039E0, 0x1403BB430};
 WEAK symbol<void()> R_StreamPushDisable{0x141D03A00, 0x1403BB470};
+WEAK symbol<bool(const void *self, uint32_t a, uint32_t b)> R_StreamSortCompare{
+    0x141D036B0, 0x0};
+WEAK symbol<void()> R_StreamSortLists{0x141D08520, 0x0};
 
 /*
   I am not at all confident about the name, signature, functionality, etc,
