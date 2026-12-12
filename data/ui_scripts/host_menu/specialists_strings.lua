@@ -1,0 +1,215 @@
+-- BO3 localizes the item names and normally supplies the menu title.
+local strings = {
+  english = {
+    title = "SPECIALISTS",
+    active = "Equipped this match.",
+    queued = "Saved for next match.",
+    rejected = "The server rejected the change.",
+    failed = "Could not equip. Select again.",
+    disabled = "Specialist changes are unavailable.",
+    waiting = "Waiting for the server...",
+    offline = "No response. Select to retry.",
+    locked = "Locked",
+  },
+  french = {
+    title = "SPÉCIALISTES",
+    active = "Équipé pour cette partie.",
+    queued = "Enregistré pour la prochaine partie.",
+    rejected = "Le serveur a refusé la modification.",
+    failed = "Échec de l’équipement. Réessayez.",
+    disabled = "Changement de spécialiste indisponible.",
+    waiting = "En attente du serveur...",
+    offline = "Aucune réponse. Sélectionnez pour réessayer.",
+    locked = "Verrouillé",
+  },
+  german = {
+    title = "SPEZIALISTEN",
+    active = "Für dieses Spiel ausgerüstet.",
+    queued = "Für das nächste Spiel gespeichert.",
+    rejected = "Der Server hat die Änderung abgelehnt.",
+    failed = "Ausrüsten fehlgeschlagen. Erneut wählen.",
+    disabled = "Spezialistenwechsel nicht verfügbar.",
+    waiting = "Warten auf den Server...",
+    offline = "Keine Antwort. Zum Wiederholen auswählen.",
+    locked = "Gesperrt",
+  },
+  italian = {
+    title = "SPECIALISTI",
+    active = "Equipaggiato per questa partita.",
+    queued = "Salvato per la prossima partita.",
+    rejected = "Il server ha rifiutato la modifica.",
+    failed = "Impossibile equipaggiare. Riprova.",
+    disabled = "Cambio specialista non disponibile.",
+    waiting = "In attesa del server...",
+    offline = "Nessuna risposta. Seleziona per riprovare.",
+    locked = "Bloccato",
+  },
+  spanish = {
+    title = "ESPECIALISTAS",
+    active = "Equipado para esta partida.",
+    queued = "Guardado para la siguiente partida.",
+    rejected = "El servidor ha rechazado el cambio.",
+    failed = "No se pudo equipar. Elige de nuevo.",
+    disabled = "El cambio de especialista no está disponible.",
+    waiting = "Esperando al servidor...",
+    offline = "Sin respuesta. Selecciona para reintentar.",
+    locked = "Bloqueado",
+  },
+  russian = {
+    title = "СПЕЦИАЛИСТЫ",
+    active = "Выбрано для этого матча.",
+    queued = "Сохранено для следующего матча.",
+    rejected = "Сервер отклонил изменение.",
+    failed = "Не удалось применить. Выберите снова.",
+    disabled = "Смена специалиста недоступна.",
+    waiting = "Ожидание ответа сервера...",
+    offline = "Нет ответа. Нажмите для повтора.",
+    locked = "Заблокировано",
+  },
+  polish = {
+    title = "SPECJALIŚCI",
+    active = "Wybrano na ten mecz.",
+    queued = "Zapisano na następny mecz.",
+    rejected = "Serwer odrzucił zmianę.",
+    failed = "Nie udało się wyposażyć. Wybierz ponownie.",
+    disabled = "Zmiana specjalisty jest niedostępna.",
+    waiting = "Oczekiwanie na serwer...",
+    offline = "Brak odpowiedzi. Wybierz, aby ponowić.",
+    locked = "Zablokowane",
+  },
+  korean = {
+    title = "스페셜리스트",
+    active = "이번 매치에 장착했습니다.",
+    queued = "다음 매치에 사용할 선택을 저장했습니다.",
+    rejected = "서버가 변경을 거부했습니다.",
+    failed = "장착에 실패했습니다. 다시 선택하세요.",
+    disabled = "스페셜리스트를 변경할 수 없습니다.",
+    waiting = "서버 응답을 기다리는 중...",
+    offline = "응답이 없습니다. 선택하여 다시 시도하세요.",
+    locked = "잠김",
+  },
+  japanese = {
+    title = "スペシャリスト",
+    active = "このマッチで装備中。",
+    queued = "次のマッチ用に保存しました。",
+    rejected = "サーバーが変更を拒否しました。",
+    failed = "装備できませんでした。再選択してください。",
+    disabled = "スペシャリストを変更できません。",
+    waiting = "サーバーの応答を待っています...",
+    offline = "応答がありません。選択して再試行してください。",
+    locked = "ロック中",
+  },
+  czech = {
+    title = "SPECIALISTÉ",
+    active = "Vybráno pro tento zápas.",
+    queued = "Uloženo pro příští zápas.",
+    rejected = "Server změnu zamítl.",
+    failed = "Výběr se nezdařil. Vyberte znovu.",
+    disabled = "Změna specialisty není dostupná.",
+    waiting = "Čekání na server...",
+    offline = "Server neodpovídá. Výběrem opakujte pokus.",
+    locked = "Zamčeno",
+  },
+  portuguese = {
+    title = "ESPECIALISTAS",
+    active = "Equipado nesta partida.",
+    queued = "Salvo para a próxima partida.",
+    rejected = "O servidor recusou a alteração.",
+    failed = "Falha ao equipar. Selecione novamente.",
+    disabled = "Troca de especialista indisponível.",
+    waiting = "Aguardando o servidor...",
+    offline = "Sem resposta. Selecione para tentar de novo.",
+    locked = "Bloqueado",
+  },
+  arabic = {
+    title = "المتخصصون",
+    active = "تم التجهيز لهذه المباراة.",
+    queued = "تم حفظ الاختيار للمباراة التالية.",
+    rejected = "رفض الخادم التغيير.",
+    failed = "تعذّر التجهيز. اختر مجددًا.",
+    disabled = "تغيير المتخصص غير متاح.",
+    waiting = "بانتظار رد الخادم...",
+    offline = "لا استجابة. اختر لإعادة المحاولة.",
+    locked = "مقفل",
+  },
+  traditionalchinese = {
+    title = "專家",
+    active = "已裝備於本場對戰。",
+    queued = "已儲存，下場對戰生效。",
+    rejected = "伺服器已拒絕這項變更。",
+    failed = "無法裝備，請重新選擇。",
+    disabled = "目前無法更換專家。",
+    waiting = "正在等候伺服器回應...",
+    offline = "伺服器沒有回應。選取以重試。",
+    locked = "已鎖定",
+  },
+  simplifiedchinese = {
+    title = "专家",
+    active = "已装备到本场比赛。",
+    queued = "已保存，将在下一场比赛生效。",
+    rejected = "服务器拒绝了此更改。",
+    failed = "无法装备，请重新选择。",
+    disabled = "当前无法更换专家。",
+    waiting = "正在等待服务器响应...",
+    offline = "服务器没有响应。选择以重试。",
+    locked = "已锁定",
+  },
+  hebrew = {
+    title = "מומחים",
+    active = "הבחירה הוחלה במשחק הנוכחי.",
+    queued = "הבחירה נשמרה למשחק הבא.",
+    rejected = "השרת דחה את השינוי.",
+    failed = "לא ניתן להחיל את הבחירה. יש לבחור שוב.",
+    disabled = "לא ניתן להחליף מומחה.",
+    waiting = "בהמתנה לתגובת השרת...",
+    offline = "אין תגובה מהשרת. יש לבחור כדי לנסות שוב.",
+    locked = "נעול",
+  },
+}
+
+strings.frenchcan = strings.french
+strings.austrian = strings.german
+strings.mexicanspanish = strings.spanish
+strings.es = strings.spanish
+strings.fulljapanese = strings.japanese
+
+-- Numeric IDs follow game::seh::Language in src/client/game/structs/seh.hpp.
+local languageNames = {
+  [0] = "english",
+  "french",
+  "frenchcan",
+  "german",
+  "austrian",
+  "italian",
+  "spanish",
+  "british",
+  "russian",
+  "polish",
+  "korean",
+  "japanese",
+  "czech",
+  "fulljapanese",
+  "portuguese",
+  "mexicanspanish",
+  "arabic",
+  "traditionalchinese",
+  "simplifiedchinese",
+  "englishgerman",
+  "englishjapanese",
+  "hebrew",
+  "englisharabic",
+}
+
+return function(language)
+  local name = languageNames[language] or language
+  local translation = type(name) == "string" and strings[string.lower(name)]
+  if not translation then
+    return strings.english
+  end
+  for key, default in pairs(strings.english) do
+    if not translation[key] or translation[key] == "" then
+      translation[key] = default
+    end
+  end
+  return translation
+end
