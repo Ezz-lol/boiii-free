@@ -11,6 +11,7 @@
 #include <utils/hook.hpp>
 #include <utils/nt.hpp>
 #include <utils/string.hpp>
+#include <utils/thread.hpp>
 
 #include <rapidjson/document.h>
 
@@ -237,6 +238,16 @@ void switch_mode_stub(const int local_client_num, const game::eModes from_mode,
     return;
   }
   switch_mode_hook.invoke(local_client_num, from_mode, to_mode, flags);
+}
+
+void sys_out_of_memory_stub(const char *, int) {
+  utils::thread::suspend_other_threads();
+  game::show_error(
+      "Black Ops III ran out of memory and has to close.\n\nThis usually "
+      "happens with very large custom maps, most often together with big "
+      "mods. Try the map with fewer or no mods, and close other programs.",
+      "Out of memory");
+  TerminateProcess(GetCurrentProcess(), 0xFFFFFFFF);
 }
 
 std::string gpu_vendor(const std::string &name) {
@@ -867,6 +878,8 @@ struct component final : generic_component {
                Com_Error_WithHelp<HELP_DAMAGED_FASTFILE, const char *>);
     if (game::is_client()) {
       switch_mode_hook.create(game::com::Com_SwitchMode, switch_mode_stub);
+      utils::hook::jump(game::sys::Sys_OutOfMemErrorInternal.get(),
+                        sys_out_of_memory_stub);
     }
     hook_calls({0x14224F266}, {},
                Com_Error_WithHelp<HELP_OUT_OF_MEMORY, int64_t, int64_t, int64_t,
