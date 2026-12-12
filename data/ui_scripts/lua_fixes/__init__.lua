@@ -103,6 +103,7 @@ end)
 guarded(CoD.AARUtility, "SetCurrLevelModels")
 guarded(CoD.AARUtility, "SetNextLevelModels")
 guarded(CoD.AARUtility, "DoXPBarAnimation")
+guarded(CoD.CraftUtility and CoD.CraftUtility.Gunsmith, "AnyNewWeaponsOrAttachmentsForGroup", false)
 
 DataSources.OptionPCVoiceInputDevice = DataSourceHelpers.ListSetup("PC.OptionPCVoiceInputDevice", function()
   local devices = {
