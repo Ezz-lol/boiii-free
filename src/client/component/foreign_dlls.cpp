@@ -8,6 +8,10 @@
 #include <utils/string.hpp>
 
 #include <CommCtrl.h>
+#include <rapidjson/document.h>
+
+#define XXH_INLINE_ALL
+#include <launcher/xxhash.h>
 
 namespace foreign_dlls {
 namespace {
@@ -28,6 +32,81 @@ std::string fingerprint(const std::filesystem::path &file) {
                      error ? 0 : size);
 }
 
+std::unordered_map<std::string, std::string> game_dll_hashes() {
+  std::unordered_map<std::string, std::string> hashes;
+  std::string text;
+  rapidjson::Document manifest;
+  if (!utils::io::read_file(game::get_data_path() / "launcher" /
+                                "verification.json",
+                            &text) ||
+      manifest.Parse(text.c_str()).HasParseError() || !manifest.IsObject() ||
+      !manifest.HasMember("files") || !manifest["files"].IsArray()) {
+    return hashes;
+  }
+  for (const rapidjson::Value &entry : manifest["files"].GetArray()) {
+    if (!entry.IsArray() || entry.Size() < 3 || !entry[0].IsString() ||
+        !entry[2].IsString()) {
+      continue;
+    }
+    const std::string name = utils::string::to_lower(entry[0].GetString());
+    if (name.ends_with(".dll") && name.find('/') == std::string::npos) {
+      hashes[name] = entry[2].GetString();
+    }
+  }
+  return hashes;
+}
+
+std::string file_hash(const std::string &data) {
+  const XXH64_hash_t hash = XXH3_64bits(data.data(), data.size());
+  const auto *bytes = reinterpret_cast<const uint8_t *>(&hash);
+  std::string result;
+  for (int i = 0; i < 8; ++i) {
+    result += std::format("{:02X}", bytes[i]);
+  }
+  return result;
+}
+
+std::wstring known_patch(const std::filesystem::path &file) {
+  std::vector<char> info(GetFileVersionInfoSizeW(file.c_str(), nullptr));
+  if (info.empty() ||
+      !GetFileVersionInfoW(file.c_str(), 0, static_cast<DWORD>(info.size()),
+                           info.data())) {
+    return {};
+  }
+  struct translation {
+    WORD language;
+    WORD code_page;
+  } *translations = nullptr;
+  UINT size = 0;
+  if (!VerQueryValueW(info.data(), L"\\VarFileInfo\\Translation",
+                      reinterpret_cast<void **>(&translations), &size) ||
+      size < sizeof(translation)) {
+    return {};
+  }
+  std::wstring text;
+  for (const wchar_t *field : {L"ProductName", L"FileDescription"}) {
+    wchar_t *value = nullptr;
+    if (VerQueryValueW(info.data(),
+                       std::format(L"\\StringFileInfo\\{:04x}{:04x}\\{}",
+                                   translations->language,
+                                   translations->code_page, field)
+                           .c_str(),
+                       reinterpret_cast<void **>(&value), &size) &&
+        value) {
+      text += value;
+    }
+  }
+  std::erase(text, L' ');
+  std::ranges::transform(text, text.begin(), ::towlower);
+  if (text.contains(L"cleanops")) {
+    return L"Clean Ops";
+  }
+  if (text.contains(L"t7patch")) {
+    return L"T7Patch";
+  }
+  return {};
+}
+
 std::unordered_set<std::string> read_kept() {
   std::unordered_set<std::string> kept;
   std::string data;
@@ -46,7 +125,12 @@ void remember_kept(const std::string &entry) {
   utils::io::write_file(KEPT_LIST, entry + "\n", true);
 }
 
-bool ask_disable(const std::vector<std::filesystem::path> &files) {
+struct found_dll {
+  std::filesystem::path file;
+  std::wstring patch;
+};
+
+bool ask_disable(const std::vector<found_dll> &files) {
   constexpr int DISABLE_BUTTON = 100;
   constexpr int KEEP_BUTTON = 101;
   const bool single = files.size() == 1;
@@ -65,22 +149,34 @@ bool ask_disable(const std::vector<std::filesystem::path> &files) {
   };
 
   std::wstring names;
-  for (const std::filesystem::path &file : files) {
-    names += L"\n    " + file.filename().wstring();
+  bool has_patch = false;
+  for (const found_dll &dll : files) {
+    names += L"\n    " + dll.file.filename().wstring();
+    if (!dll.patch.empty()) {
+      names += L" (" + dll.patch + L")";
+      has_patch = true;
+    }
   }
+  const found_dll &first = files.front();
   const std::wstring headline =
-      single ? L"'" + files.front().filename().wstring() +
-                   L"' is not part of the game"
+      single ? L"'" + first.file.filename().wstring() + L"' is " +
+                   (first.patch.empty() ? L"not part of the game" : first.patch)
              : std::to_wstring(files.size()) +
                    L" files in the game folder are not part of the game";
-  const std::wstring content =
+  std::wstring content =
       std::wstring(single ? L"This file in the game folder is"
                           : L"These files in the game folder are") +
       L" not part of BOIII or Black Ops III:" + names +
-      L"\n\nWindows loads them into the game instead of its own copies. "
-      L"Files like this come from mod loaders, overlays, patches or pirated "
-      L"copies of the game, and they can stop the game from starting or make "
-      L"it crash.";
+      L"\n\nThe game loads DLL files from its folder automatically. Files like "
+      L"this come from mod loaders, overlays, patches, pirated copies of the "
+      L"game or malware, and they can stop the game from starting or make it "
+      L"crash.";
+  if (has_patch) {
+    content += L"\n\nClean Ops and T7Patch are security patches for the Steam "
+               L"version of the game. BOIII has its own protections, so they "
+               L"are not needed, and outdated versions can stop BOIII from "
+               L"starting.";
+  }
 
   TASKDIALOGCONFIG config{};
   config.cbSize = sizeof(config);
@@ -117,16 +213,29 @@ void check() {
   }
 
   const std::unordered_set<std::string> kept = read_kept();
-  std::vector<std::filesystem::path> found;
+  const std::unordered_map<std::string, std::string> game_dlls =
+      game_dll_hashes();
+  std::vector<found_dll> found;
   std::error_code error;
   for (const auto &entry :
        std::filesystem::directory_iterator(game::get_game_path(), error)) {
     const std::filesystem::path &file = entry.path();
-    if (entry.is_regular_file() &&
-        utils::string::to_lower(file.extension().string()) == ".dll" &&
-        utils::io::file_exists(system / file.filename()) &&
-        !kept.contains(fingerprint(file))) {
-      found.emplace_back(file);
+    const std::u8string utf8 = file.filename().u8string();
+    const std::string name =
+        utils::string::to_lower(std::string(utf8.begin(), utf8.end()));
+    std::string data;
+    if (!name.ends_with(".dll") || !entry.is_regular_file(error) ||
+        kept.contains(fingerprint(file)) ||
+        !utils::io::read_file(file, &data)) {
+      continue;
+    }
+    const auto game_dll = game_dlls.find(name);
+    const bool is_game_file =
+        game_dlls.empty() ? !utils::io::file_exists(system / file.filename())
+                          : game_dll != game_dlls.end() &&
+                                game_dll->second == file_hash(data);
+    if (!is_game_file) {
+      found.push_back({file, known_patch(file)});
     }
   }
   if (found.empty()) {
@@ -134,9 +243,9 @@ void check() {
   }
 
   const bool disable_files = ask_disable(found);
-  for (const std::filesystem::path &file : found) {
-    if (!disable_files || !disable(file)) {
-      remember_kept(fingerprint(file));
+  for (const found_dll &dll : found) {
+    if (!disable_files || !disable(dll.file)) {
+      remember_kept(fingerprint(dll.file));
     }
   }
 }
