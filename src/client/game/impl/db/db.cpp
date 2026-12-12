@@ -302,6 +302,7 @@ static std::mutex reallocation_mutex;
 constexpr bool is_fixed_pool(const XAssetType type) {
   switch (type) {
   case XAssetType::IMAGE:
+  case XAssetType::XMODEL:
   case XAssetType::XMODELMESH:
   case XAssetType::GFXWORLD:
   case XAssetType::COMWORLD:
