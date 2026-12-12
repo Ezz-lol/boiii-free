@@ -5,6 +5,7 @@
 #include <game/utils.hpp>
 
 #include <game/impl/com/com.hpp>
+#include <game/impl/db/db.hpp>
 #include <game/impl/lua/lui/quad.hpp>
 #include <game/impl/ugc/ugc.hpp>
 #include <game/impl/ui/model.hpp>
@@ -915,8 +916,30 @@ hksInt32 hks_load_stub(lua_State *state, HksCompilerSettings *compiler_options,
                   debug_reader_data, chunk_name);
 }
 
-xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {
-  if (!is_loaded_script(globals.in_require_script) &&
+void warn_if_mod_script_shadowed(const std::string &name) {
+  const auto *entry = game::db::xasset::DB_FindXAssetEntry(
+      game::db::xasset::XAssetType::RAWFILE, name.c_str());
+  if (!entry || !entry->zoneIndex ||
+      (*game::db::xzone::g_zoneNames)[entry->zoneIndex].zoneType !=
+          game::ZoneType::MOD) {
+    return;
+  }
+  static std::mutex mutex;
+  static std::unordered_set<std::string> warned;
+  {
+    std::scoped_lock lock(mutex);
+    if (!warned.insert(name).second) {
+      return;
+    }
+  }
+  const std::string_view title = game::ugc::active_mod->title;
+  game::println(game::PrintOutput::STDERR,
+                "^3[Mods]^7 {} ships {}, but the client loads its own copy of "
+                "that file, so the mod's changes to it do not apply.",
+                title.empty() ? "The loaded mod" : title, name);
+}
+
+xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {  if (!is_loaded_script(globals.in_require_script) &&
       !is_local_script(filename)) {
     return lua_cod_getrawfile_hook.invoke<xasset::XAssetHeader>(filename);
   }
@@ -937,6 +960,9 @@ xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {
     } else if (!name_.ends_with(".lua") &&
                globals.local_scripts.contains(name_ + ".lua")) {
       target_script = globals.local_scripts[name_ + ".lua"];
+    }
+    if (!target_script.empty()) {
+      warn_if_mod_script_shadowed(name_);
     }
   }
 
