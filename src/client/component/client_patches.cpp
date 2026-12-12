@@ -485,6 +485,9 @@ void CL_CompositeRender_stub() {
 utils::hook::detour IN_SetActiveDevice_hook;
 void IN_SetActiveDevice_stub(const game::ControllerIndex_t controllerIndex,
                              const int32_t device, const bool force) {
+  if (!game::validate(controllerIndex)) {
+    return;
+  }
   if (game::sys::Sys_IsMainThread()) {
     IN_SetActiveDevice_hook.invoke<void>(controllerIndex, device, force);
     return;
