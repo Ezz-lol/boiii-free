@@ -1167,8 +1167,9 @@ std::string get_mode_files_info() {
                    std::filesystem::directory_options::follow_directory_symlink,
                ec)) {
         if (entry.is_regular_file(ec)) {
+          const std::u8string name = entry.path().filename().u8string();
           const std::string filename =
-              utils::string::to_lower(entry.path().filename().string());
+              utils::string::to_lower(std::string(name.begin(), name.end()));
 
           for (mode_info &m : modes) {
             if (filename.starts_with(m.prefix)) {
@@ -1221,8 +1222,9 @@ std::string remove_mode_files(const std::string &prefixes_csv) {
                    std::filesystem::directory_options::follow_directory_symlink,
                ec)) {
         if (entry.is_regular_file(ec)) {
+          const std::u8string name = entry.path().filename().u8string();
           const std::string filename =
-              utils::string::to_lower(entry.path().filename().string());
+              utils::string::to_lower(std::string(name.begin(), name.end()));
 
           for (const std::string &prefix : prefixes) {
             if (!prefix.empty() && filename.starts_with(prefix)) {
@@ -2107,12 +2109,13 @@ bool run() {
             }
 
             if (!selected.empty()) {
-              const std::filesystem::path sel(selected);
+              const std::filesystem::path sel(
+                  std::u8string(selected.begin(), selected.end()));
               const bool has_client =
                   std::filesystem::exists(sel / "BlackOps3.exe");
               const bool has_server = std::filesystem::exists(
                   sel / "BlackOps3_UnrankedDedicatedServer.exe");
-              if (!has_client && !has_server) {
+              if ((!has_client && !has_server) || !game::set_game_path(sel)) {
                 std::scoped_lock lock(folder_picker_mutex);
                 folder_picker_result = "invalid";
               } else {
@@ -2122,7 +2125,6 @@ bool run() {
                 std::filesystem::create_directories(path_file.parent_path(),
                                                     ec);
                 utils::io::write_file(path_file.string(), selected);
-                SetCurrentDirectoryA(selected.c_str());
 
                 std::scoped_lock lock(folder_picker_mutex);
                 folder_picker_result = selected;
@@ -3154,11 +3156,10 @@ bool run() {
             int mkv_count = 0, bak_count = 0;
             for (const std::filesystem::directory_entry &entry :
                  std::filesystem::directory_iterator(video_dir)) {
-              const std::string ext = entry.path().extension().string();
-              const std::string fn = entry.path().filename().string();
-              if (ext == ".mkv")
+              const std::filesystem::path &file = entry.path();
+              if (file.extension() == ".mkv")
                 mkv_count++;
-              if (fn.size() > 8 && fn.substr(fn.size() - 8) == ".mkv.bak")
+              if (file.extension() == ".bak" && file.stem().extension() == ".mkv")
                 bak_count++;
             }
             all_skipped = (bak_count > 0 && mkv_count == 0);
@@ -3431,10 +3432,10 @@ bool run() {
             } else {
               for (const std::filesystem::directory_entry &entry :
                    std::filesystem::directory_iterator(video_dir)) {
-                const std::string fn = entry.path().filename().string();
-                if (fn.size() > 8 && fn.substr(fn.size() - 8) == ".mkv.bak") {
-                  std::filesystem::path restored =
-                      entry.path().parent_path() / fn.substr(0, fn.size() - 4);
+                const std::filesystem::path &file = entry.path();
+                if (file.extension() == ".bak" &&
+                    file.stem().extension() == ".mkv") {
+                  std::filesystem::path restored = file.parent_path() / file.stem();
                   if (!std::filesystem::exists(restored))
                     std::filesystem::rename(entry.path(), restored);
                 }

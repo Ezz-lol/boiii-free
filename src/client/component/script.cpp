@@ -745,7 +745,7 @@ void load_scripts_directory(
       std::string name = script.generic_string();
       const std::string appdata_path = (get_data_path() / "").generic_string();
       const std::string host_path =
-          (utils::nt::library{}.get_folder() / "boiii/").generic_string();
+          (game::get_game_path() / "boiii/").generic_string();
 
       size_t i = name.find(appdata_path);
       if (i != std::string::npos) {
@@ -1132,7 +1132,7 @@ void load_assets_directory(
         const std::string appdata_path =
             (get_data_path() / "").generic_string();
         const std::string host_path =
-            (utils::nt::library{}.get_folder() / "boiii/").generic_string();
+            (game::get_game_path() / "boiii/").generic_string();
 
         size_t i = name.find(appdata_path);
         if (i != std::string::npos) {
@@ -1417,7 +1417,7 @@ void load_global_hash_table() {
     const std::filesystem::path appdata =
         get_data_path() / "lookup_tables" / "hash_names.txt";
     if (!try_load(appdata)) {
-      const std::filesystem::path host = utils::nt::library{}.get_folder() /
+      const std::filesystem::path host = game::get_game_path() /
                                          "boiii" / "data" / "lookup_tables" /
                                          "hash_names.txt";
       try_load(host);

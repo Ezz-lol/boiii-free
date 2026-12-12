@@ -12,6 +12,25 @@ template <typename T> T offset_pointer(void *data, const ptrdiff_t offset) {
   return reinterpret_cast<T>(reinterpret_cast<uintptr_t>(data) + offset);
 }
 
+utils::nt::library load_import_library(const std::string &name) {
+  std::error_code ec;
+  const std::filesystem::path game = std::filesystem::current_path(ec);
+  if (ec || std::filesystem::equivalent(utils::nt::library{}.get_folder(), game,
+                                        ec)) {
+    return utils::nt::library::load(std::string_view(name));
+  }
+  const std::filesystem::path local = game / name;
+  if (std::filesystem::is_regular_file(local, ec)) {
+    return utils::nt::library(LoadLibraryExW(local.c_str(), nullptr,
+                                             LOAD_WITH_ALTERED_SEARCH_PATH));
+  }
+  if (HMODULE system = LoadLibraryExA(name.c_str(), nullptr,
+                                      LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+    return utils::nt::library(system);
+  }
+  return utils::nt::library::load(std::string_view(name));
+}
+
 void load_imports(const utils::nt::library &target) {
   const IMAGE_DATA_DIRECTORY *const import_directory =
       &target.get_optional_header()
@@ -48,8 +67,7 @@ void load_imports(const utils::nt::library &target) {
         function_procname = function_name.data();
       }
 
-      const utils::nt::library library =
-          utils::nt::library::load(std::string_view(name));
+      const utils::nt::library library = load_import_library(name);
       if (library) {
         function = GetProcAddress(library, function_procname);
       }
@@ -171,7 +189,8 @@ void load_tls(const utils::nt::library &target) {
 } // namespace
 
 utils::nt::library load_binary(const std::string_view &filename) {
-  const utils::nt::library target = utils::nt::library::load(filename);
+  const utils::nt::library target(LoadLibraryW(
+      (std::filesystem::current_path() / filename).c_str()));
   if (!target) {
     throw std::runtime_error{"Failed to map: " + std::string(filename)};
   }

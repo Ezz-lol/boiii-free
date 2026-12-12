@@ -623,6 +623,10 @@ std::filesystem::path get_game_path_file() {
   return game::get_appdata_path() / "user" / "game_path.txt";
 }
 
+std::filesystem::path utf8_path(const std::string &path) {
+  return std::u8string(path.begin(), path.end());
+}
+
 bool is_valid_game_folder(const std::filesystem::path &folder) {
   return std::filesystem::exists(folder / "BlackOps3.exe") ||
          std::filesystem::exists(folder /
@@ -701,14 +705,16 @@ std::string find_steam_game_path() {
 
 bool resolve_game_path() {
   const std::filesystem::path path_file = get_game_path_file();
+  std::wstring reason = L"BlackOps3.exe isn't in the folder BOIII was started from:\n" +
+                        std::filesystem::current_path().wstring();
 
-  if (is_valid_game_folder(".")) {
-    char cwd[MAX_PATH];
-    if (GetCurrentDirectoryA(sizeof(cwd), cwd) != 0u) {
-      std::error_code ec;
-      std::filesystem::create_directories(path_file.parent_path(), ec);
-      utils::io::write_file(path_file.string(), std::string(cwd));
-    }
+  if (is_valid_game_folder(".") &&
+      game::set_game_path(std::filesystem::current_path())) {
+    const std::u8string utf8 = game::get_game_path().u8string();
+    std::error_code ec;
+    std::filesystem::create_directories(path_file.parent_path(), ec);
+    utils::io::write_file(path_file.string(),
+                          std::string(utf8.begin(), utf8.end()));
     return true;
   }
 
@@ -722,10 +728,12 @@ bool resolve_game_path() {
         stored_path.pop_back();
       }
 
-      if (is_valid_game_folder(stored_path)) {
-        SetCurrentDirectoryA(stored_path.c_str());
+      if (is_valid_game_folder(utf8_path(stored_path)) &&
+          game::set_game_path(utf8_path(stored_path))) {
         return true;
       }
+      reason += L"\n\nThe saved game folder no longer has it:\n" +
+                utf8_path(stored_path).wstring();
     }
   }
 
@@ -734,15 +742,18 @@ bool resolve_game_path() {
     if (!steam_game.empty()) {
       std::error_code ec;
       std::filesystem::create_directories(path_file.parent_path(), ec);
-      utils::io::write_file(path_file.string(), steam_game);
-      SetCurrentDirectoryA(steam_game.c_str());
-      return true;
+      if (game::set_game_path(steam_game)) {
+        const std::u8string utf8 = game::get_game_path().u8string();
+        utils::io::write_file(path_file.string(),
+                              std::string(utf8.begin(), utf8.end()));
+        return true;
+      }
     }
   }
 
   bool path_set = false;
 
-  html_window setup_window("BOIII - Game Setup", 560, 400,
+  html_window setup_window("BOIII - Game Setup", 640, 560,
                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU);
 
   std::mutex setup_folder_mutex;
@@ -808,14 +819,14 @@ bool resolve_game_path() {
           }
 
           if (!selected.empty()) {
-            if (!is_valid_game_folder(selected)) {
+            if (!is_valid_game_folder(utf8_path(selected)) ||
+                !game::set_game_path(utf8_path(selected))) {
               std::scoped_lock lock(setup_folder_mutex);
               setup_folder_result = "invalid";
             } else {
               std::error_code ec;
               std::filesystem::create_directories(path_file.parent_path(), ec);
               utils::io::write_file(path_file.string(), selected);
-              SetCurrentDirectoryA(selected.c_str());
               path_set = true;
               {
                 std::scoped_lock lock(setup_folder_mutex);
@@ -836,6 +847,12 @@ bool resolve_game_path() {
       });
 
   setup_window.get_html_frame()->register_callback(
+      "getSetupReason",
+      [&reason](const std::vector<html_argument> & /*params*/) -> CComVariant {
+        return {reason.c_str()};
+      });
+
+  setup_window.get_html_frame()->register_callback(
       "setGamePath",
       [&path_set, &setup_window,
        &path_file](const std::vector<html_argument> &params) -> CComVariant {
@@ -846,12 +863,12 @@ bool resolve_game_path() {
         if (selected.size() >= 2 && selected.front() == '"' &&
             selected.back() == '"')
           selected = selected.substr(1, selected.size() - 2);
-        if (selected.empty() || !is_valid_game_folder(selected))
+        if (selected.empty() || !is_valid_game_folder(utf8_path(selected)) ||
+            !game::set_game_path(utf8_path(selected)))
           return {"invalid"};
         std::error_code ec;
         std::filesystem::create_directories(path_file.parent_path(), ec);
         utils::io::write_file(path_file.string(), selected);
-        SetCurrentDirectoryA(selected.c_str());
         path_set = true;
         PostMessage(static_cast<HWND>(*setup_window.get_window()), WM_CLOSE, 0,
                     0);
@@ -890,6 +907,8 @@ body {
 .logo em { font-style: normal; color: #f97316; text-shadow: 0 0 10px rgba(249,115,22,.6); }
 h1 { margin-top: 14px; font-size: 22px; font-weight: 700; }
 p { margin-top: 6px; font-size: 13px; line-height: 1.55; color: #b6b6bd; }
+#reason { margin-top: 14px; padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #fca5a5; background: rgba(248,113,113,.07); border: 1px solid rgba(248,113,113,.22); border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
+#reason:empty { display: none; }
 .row { display: flex; margin-top: 20px; }
 input {
 	flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 12.5px; color: #f4f4f5;
@@ -921,7 +940,8 @@ button:disabled { opacity: .5; cursor: default; box-shadow: none; }
 <body>
 <div class="logo">BO<em>3</em></div>
 <h1>Select your game folder</h1>
-<p>Black Ops III wasn't found automatically. Pick the folder that contains <b>BlackOps3.exe</b>, usually <span style="color:#d4d4d8">steamapps\common\Call of Duty Black Ops III</span>.</p>
+<p>Pick the folder that contains <b>BlackOps3.exe</b>, usually <span style="color:#d4d4d8">steamapps\common\Call of Duty Black Ops III</span>.</p>
+<p id="reason"></p>
 <button type="button" class="primary" id="selectBtn">Browse for folder</button>
 <div class="or">Or paste the path</div>
 <div class="row">
@@ -947,6 +967,7 @@ function setStatus(text, ok) {
 	el.innerText = text;
 }
 var NOT_GAME = 'That folder does not contain BlackOps3.exe.';
+document.getElementById('reason').innerText = call('getSetupReason') || '';
 document.getElementById('selectBtn').onclick = function () {
 	var btn = this;
 	var r = call('openFolderPicker');

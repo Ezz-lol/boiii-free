@@ -423,7 +423,15 @@ html_argument
 html_frame::invoke_callback(const int id,
                             const std::vector<html_argument> &params) const {
   if (id >= 0 && static_cast<size_t>(id) < this->callbacks_.size()) {
-    return this->callbacks_[id].second(params);
+    try {
+      return this->callbacks_[id].second(params);
+    } catch (const std::exception &e) {
+      MessageBoxA(this->window_,
+                  std::format("The launcher hit an error in '{}':\n\n{}",
+                              this->callbacks_[id].first, e.what())
+                      .c_str(),
+                  "EZZ BOIII", MB_OK | MB_ICONERROR);
+    }
   }
   return {};
 }

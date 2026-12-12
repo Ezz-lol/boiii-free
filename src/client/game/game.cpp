@@ -62,13 +62,30 @@ const std::filesystem::path &get_data_path() {
   return data_path;
 }
 
-const std::filesystem::path &get_game_path() {
-  static const std::filesystem::path cwd = std::filesystem::current_path();
-  return cwd;
+namespace {
+std::filesystem::path &game_path_storage() {
+  static std::filesystem::path path = std::filesystem::current_path();
+  return path;
 }
 
-const std::filesystem::path &get_boiii_dir_path() {
-  static const std::filesystem::path result = get_game_path() / "boiii";
-  return result;
+std::filesystem::path &boiii_dir_storage() {
+  static std::filesystem::path path = game_path_storage() / "boiii";
+  return path;
+}
+} // namespace
+
+const std::filesystem::path &get_game_path() { return game_path_storage(); }
+
+const std::filesystem::path &get_boiii_dir_path() { return boiii_dir_storage(); }
+
+bool set_game_path(const std::filesystem::path &path) {
+  std::error_code ec;
+  std::filesystem::current_path(path, ec);
+  if (ec) {
+    return false;
+  }
+  game_path_storage() = std::filesystem::current_path(ec);
+  boiii_dir_storage() = game_path_storage() / "boiii";
+  return true;
 }
 } // namespace game

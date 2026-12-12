@@ -683,7 +683,6 @@ void start() {
   setup_lua_globals();
 
   if (load_ui_scripts()) {
-    const utils::nt::library host{};
     const char *folder = game::is_server() ? "lobby_scripts/" : "ui_scripts/";
     load_scripts((game::get_data_path() / folder).string());
     load_scripts((game::get_boiii_dir_path() / folder).string());
@@ -701,10 +700,9 @@ void try_start() {
 
 void reload_private_game_menu_scripts() {
   if (load_ui_scripts()) {
-    const utils::nt::library host{};
     const std::filesystem::path roots[] = {
         game::get_data_path() / "ui_scripts",
-        host.get_folder() / "boiii/ui_scripts",
+        game::get_game_path() / "boiii/ui_scripts",
     };
     const char *files[] = {
         "party/datasources_start_menu_game_options.lua",
@@ -740,14 +738,14 @@ void ui_cod_init_stub(const bool frontend) {
   if (!game::is_server() && game::com::Com_IsRunningUILevel()) {
     // Fetch the names of the local files so file overrides are already handled
     globals = {};
-    const utils::nt::library host{};
     doneFirstSnapshot.store(false, std::memory_order_release);
 
     if (!load_ui_scripts()) {
       return;
     }
     load_local_script_files((game::get_data_path() / "ui_scripts/").string());
-    load_local_script_files((host.get_folder() / "boiii/ui_scripts/").string());
+    load_local_script_files(
+        (game::get_game_path() / "boiii/ui_scripts/").string());
     return;
   }
   if (!game::is_server() && !game::com::Com_IsInGame()) {
@@ -2033,7 +2031,6 @@ inline void register_lui_commands() {
 
             reload_dir(dir);
 
-            const utils::nt::library host{};
             reload_dir((game::get_boiii_dir_path() / "ui_scripts").string());
 
             game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,

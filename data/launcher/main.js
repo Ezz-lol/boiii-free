@@ -3672,16 +3672,7 @@
               );
               return;
             }
-            for (var di = 0; di < pathDisplayIds.length; di++) {
-              var el = document.getElementById(pathDisplayIds[di]);
-              if (el) el.textContent = result;
-            }
-            showMessage(
-              "Game Path Updated",
-              "Game path set to:\n" +
-                result +
-                "\n\nRestart BOIII for the change to take full effect."
-            );
+            location.reload();
           } catch (e) {
             clearInterval(poll);
             btn.disabled = false;

@@ -76,7 +76,7 @@ std::vector<BotName> load_bots_names() {
 
   std::string buffer;
   std::vector<BotName> bot_names;
-  if (utils::io::read_file(utils::nt::library{}.get_folder() / "boiii/bots.txt",
+  if (utils::io::read_file(game::get_game_path() / "boiii/bots.txt",
                            &buffer) &&
       !buffer.empty()) {
     std::vector<std::string> data = utils::string::split(buffer, '\n');

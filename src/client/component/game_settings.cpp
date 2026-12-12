@@ -107,12 +107,11 @@ int read_file_stub(const char *qpath, void **buffer) {
 }
 
 void search_gamesettings_files_on_disk() {
-  const utils::nt::library host{};
 
   search_game_settings_folder(
       (game::get_data_path() / "gamesettings").string());
   search_game_settings_folder(
-      (host.get_folder() / "boiii/gamesettings").string());
+      (game::get_game_path() / "boiii/gamesettings").string());
 }
 } // namespace
 
