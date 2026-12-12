@@ -317,7 +317,7 @@ int select_stub(const int nfds, fd_set *readfds, fd_set *writefds,
     }
   });
 
-  if ((readfds == nullptr || readfds->fd_count == 0) &&
+  if (timeout && (readfds == nullptr || readfds->fd_count == 0) &&
       (writefds == nullptr || writefds->fd_count == 0)) {
     timeout->tv_sec = 0;
     timeout->tv_usec = 0;
