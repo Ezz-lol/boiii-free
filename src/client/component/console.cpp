@@ -963,8 +963,32 @@ bool try_autocomplete_dvar(const HWND input_hwnd) {
   return true;
 }
 
+constexpr uint64_t MAX_REPEATED_LINES = 5;
+std::mutex repeat_mutex;
+std::string last_queued_message;
+uint64_t repeated_message_count = 0;
+
 void queue_message(const char *message) {
   if (message != nullptr && message[0] != NULL) {
+    std::string repeat_summary;
+    if (std::string_view(message).find_first_not_of(" \t\r\n") !=
+        std::string_view::npos) {
+      std::scoped_lock lock(repeat_mutex);
+      if (last_queued_message == message) {
+        if (++repeated_message_count > MAX_REPEATED_LINES) {
+          return;
+        }
+      } else {
+        if (repeated_message_count > MAX_REPEATED_LINES) {
+          repeat_summary = std::format(
+              "^3The line above repeated {} more times and was hidden.\n",
+              repeated_message_count - MAX_REPEATED_LINES);
+        }
+        last_queued_message = message;
+        repeated_message_count = 0;
+      }
+    }
+
     if (interceptor_set.load(std::memory_order_acquire)) {
       const std::string msg(message);
       interceptor.access(
@@ -978,6 +1002,7 @@ void queue_message(const char *message) {
 
     {
       std::scoped_lock lock(pending_output_mutex);
+      pending_output.append(repeat_summary);
       pending_output.append(message);
     }
     pending_output_cv.notify_one();
