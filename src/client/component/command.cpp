@@ -41,7 +41,12 @@ void execute_custom_command() {
   command_map &map = get_command_map();
 
   if (map.contains(command)) {
-    map[command](params);
+    try {
+      map[command](params);
+    } catch (const std::exception &ex) {
+      game::println(game::PrintOutput::STDERR, "Command '{}' failed: {}", command,
+                    ex.what());
+    }
   }
 }
 
@@ -52,7 +57,12 @@ void execute_custom_sv_command() {
   sv_command_map &map = get_sv_command_map();
 
   if (map.contains(command)) {
-    map[command](params);
+    try {
+      map[command](params);
+    } catch (const std::exception &ex) {
+      game::println(game::PrintOutput::STDERR, "Command '{}' failed: {}", command,
+                    ex.what());
+    }
   }
 }
 

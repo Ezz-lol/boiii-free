@@ -47,7 +47,14 @@ public:
         } else {
           i->last_call = now;
 
-          const bool res = i->handler();
+          bool res = COND_END;
+          try {
+            res = i->handler();
+          } catch (const std::exception &ex) {
+            game::println(game::PrintOutput::STDERR,
+                          "A background task failed and was stopped: {}",
+                          ex.what());
+          }
           if (res == COND_END) {
             i = tasks.erase(i);
           } else {
