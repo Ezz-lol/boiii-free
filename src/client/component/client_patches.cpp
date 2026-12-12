@@ -20,6 +20,7 @@
 #include <utils/string.hpp>
 
 #include <mmsystem.h>
+#include <wbemcli.h>
 
 namespace client_patches {
 namespace {
@@ -534,12 +535,117 @@ inline void disable_dw_userfile_writes() {
                     reinterpret_cast<void *>(return_const<nullptr>));
 }
 
+bool process_elevated() {
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    return false;
+  }
+  TOKEN_ELEVATION elevation{};
+  DWORD size = 0;
+  const bool ok = GetTokenInformation(token, TokenElevation, &elevation,
+                                      sizeof(elevation), &size) != FALSE;
+  CloseHandle(token);
+  return ok && elevation.TokenIsElevated != 0;
+}
+
+class bitlocker_locator final : public IWbemLocator {
+public:
+  explicit bitlocker_locator(IWbemLocator *real) : real_(real) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
+    if (!out) {
+      return E_POINTER;
+    }
+    if (IsEqualIID(iid, IID_IUnknown) ||
+        IsEqualIID(iid, __uuidof(IWbemLocator))) {
+      *out = static_cast<IWbemLocator *>(this);
+      AddRef();
+      return S_OK;
+    }
+    return real_->QueryInterface(iid, out);
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const ULONG left = --refs_;
+    if (left == 0) {
+      real_->Release();
+      delete this;
+    }
+    return left;
+  }
+  HRESULT STDMETHODCALLTYPE ConnectServer(
+      const BSTR resource, const BSTR user, const BSTR password,
+      const BSTR locale, const long flags, const BSTR authority,
+      IWbemContext *context, IWbemServices **services) override {
+    if (resource &&
+        utils::string::to_lower(utils::string::convert(resource))
+                .find("microsoftvolumeencryption") != std::string::npos &&
+        !process_elevated()) {
+      if (services) {
+        *services = nullptr;
+      }
+      return WBEM_E_ACCESS_DENIED;
+    }
+    return real_->ConnectServer(resource, user, password, locale, flags,
+                                authority, context, services);
+  }
+
+private:
+  IWbemLocator *real_;
+  std::atomic<ULONG> refs_{1};
+};
+
+using co_create_instance_t = HRESULT(WINAPI *)(REFCLSID, LPUNKNOWN, DWORD,
+                                               REFIID, LPVOID *);
+co_create_instance_t game_co_create_instance = nullptr;
+
+HRESULT WINAPI co_create_instance_stub(REFCLSID clsid, LPUNKNOWN outer,
+                                       const DWORD context, REFIID iid,
+                                       LPVOID *out) {
+  const HRESULT result =
+      game_co_create_instance(clsid, outer, context, iid, out);
+  if (FAILED(result) || !out || !*out || outer ||
+      !IsEqualCLSID(clsid, __uuidof(WbemLocator)) ||
+      (!IsEqualIID(iid, IID_IUnknown) &&
+       !IsEqualIID(iid, __uuidof(IWbemLocator)))) {
+    return result;
+  }
+  IUnknown *created = static_cast<IUnknown *>(*out);
+  IWbemLocator *real = nullptr;
+  if (FAILED(created->QueryInterface(__uuidof(IWbemLocator),
+                                     reinterpret_cast<void **>(&real))) ||
+      !real) {
+    return result;
+  }
+  auto *locator = new (std::nothrow) bitlocker_locator(real);
+  if (!locator) {
+    real->Release();
+    return result;
+  }
+  created->Release();
+  *out = static_cast<IWbemLocator *>(locator);
+  return result;
+}
+
+void skip_bitlocker_query() {
+  for (const char *module : {"ole32.dll", "combase.dll"}) {
+    if (const auto entry =
+            utils::hook::iat(utils::nt::library{}, module, "CoCreateInstance",
+                             reinterpret_cast<void *>(co_create_instance_stub))) {
+      game_co_create_instance =
+          static_cast<co_create_instance_t>(entry->second);
+      return;
+    }
+  }
+}
 } // namespace
 
 class component final : public client_component {
   DEFINE_COMPONENT_NAME("client_patches");
 
 public:
+  void post_load() override { skip_bitlocker_query(); }
+
   void post_unpack() override {
 
     store_tac_protected_allocs();
