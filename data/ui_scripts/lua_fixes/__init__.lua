@@ -192,6 +192,23 @@ if DataSources.OptionVoiceVoice then
   DataSources.OptionVoiceVoice.getWidgetTypeForItem = widgetTypeForItem
 end
 
+if CoD.LobbyBase and CoD.LobbyBase.NavigateToLobby and game.refusemissingmode then
+  local modePrefixes = {
+    [Enum.LobbyMainMode.LOBBY_MAINMODE_ZM] = "zm_",
+    [Enum.LobbyMainMode.LOBBY_MAINMODE_MP] = "mp_",
+    [Enum.LobbyMainMode.LOBBY_MAINMODE_CP] = "cp_",
+  }
+  local navigateToLobby = CoD.LobbyBase.NavigateToLobby
+  CoD.LobbyBase.NavigateToLobby = function(menu, target, ...)
+    local uiTarget = LobbyData:UITargetFromName(target)
+    local prefix = uiTarget and modePrefixes[uiTarget.mainMode]
+    if prefix and game.refusemissingmode(prefix) then
+      return
+    end
+    return navigateToLobby(menu, target, ...)
+  end
+end
+
 if CoD.LobbyBase and CoD.LobbyBase.ShouldBeginLAN then
   local shouldBeginLAN = CoD.LobbyBase.ShouldBeginLAN
   CoD.LobbyBase.ShouldBeginLAN = function(controller)

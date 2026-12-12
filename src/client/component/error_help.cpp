@@ -210,6 +210,35 @@ std::string explain_zone(const std::string &zone) {
       zone, VERIFY_FILES);
 }
 
+std::string explain_missing_level_zone(const std::string &level) {
+  const std::string name = utils::string::to_lower(level);
+  const std::string mode = zone_mode(name);
+  if (mode.empty() || mode == "core") {
+    return {};
+  }
+  for (const std::string &zone : {mode + "_common", mode + "_patch", name}) {
+    std::error_code ec;
+    if (std::filesystem::exists(
+            game::get_game_path() / "zone" / (zone + ".ff"), ec) ||
+        (zone == name && !find_manifest_zone(zone))) {
+      continue;
+    }
+    return explain_zone(zone);
+  }
+  return {};
+}
+
+utils::hook::detour switch_mode_hook;
+void switch_mode_stub(const int local_client_num, const game::eModes from_mode,
+                      const game::eModes to_mode, const uint32_t flags) {
+  static constexpr const char *prefixes[] = {"zm_", "mp_", "cp_"};
+  if (to_mode != from_mode && to_mode < game::eModes::COUNT &&
+      refuse_missing_mode(prefixes[static_cast<uint32_t>(to_mode)])) {
+    return;
+  }
+  switch_mode_hook.invoke(local_client_num, from_mode, to_mode, flags);
+}
+
 std::string gpu_vendor(const std::string &name) {
   if (name.starts_with("nv")) {
     return "NVIDIA ";
@@ -642,6 +671,20 @@ void Com_Error_MissingBsp(const char *file, const int32_t line,
 }
 } // namespace
 
+bool refuse_missing_mode(const std::string &level) {
+  const std::string help = explain_missing_level_zone(level);
+  if (help.empty()) {
+    return false;
+  }
+  scheduler::once(
+      [help] {
+        game::ui::UI_OpenErrorPopupWithMessage(
+            game::LOCAL_CLIENT_0, game::errorCode::NONE, help.c_str());
+      },
+      scheduler::pipeline::main);
+  return true;
+}
+
 void Com_Error_LuiOutOfMemory(const char *file, const int32_t line,
                               const game::errorParm code, const char *fmt) {
   Com_Error_Explained(file, line, code, LUI_OUT_OF_MEMORY_HELP, fmt);
@@ -822,6 +865,9 @@ struct component final : generic_component {
         Sys_Error_WithHelp<HELP_DAMAGED_FASTFILE, const char *, const char *>);
     hook_calls({0x1413F0009, 0x1413F05C5}, {0x1401A5340, 0x1401A58D7},
                Com_Error_WithHelp<HELP_DAMAGED_FASTFILE, const char *>);
+    if (game::is_client()) {
+      switch_mode_hook.create(game::com::Com_SwitchMode, switch_mode_stub);
+    }
     hook_calls({0x14224F266}, {},
                Com_Error_WithHelp<HELP_OUT_OF_MEMORY, int64_t, int64_t, int64_t,
                                   int64_t>);

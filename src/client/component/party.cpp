@@ -5,6 +5,7 @@
 
 #include "auth.hpp"
 #include "command.hpp"
+#include "error_help.hpp"
 #include "friends.hpp"
 #include "game/impl/ugc/ugc.hpp"
 #include "mod_stack.hpp"
@@ -275,6 +276,10 @@ template <utils::hook::detour *Hook> void sv_map_in_mode_stub() {
   bool leave_match = false;
   {
     const command::params_sv params{};
+    if (params.size() > 1 && game::is_client() &&
+        error_help::refuse_missing_mode(params[1])) {
+      return;
+    }
     if (params.size() > 1 && game::is_client()) {
       leave_match = game::com::Com_IsInGame() && needs_usermaps_mod(params[1]);
       if (!game::com::Com_IsInGame() || leave_match) {
@@ -608,6 +613,10 @@ void handle_connect_query_response(const bool success,
     const char *msg = "Invalid gametype.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
+    return;
+  }
+
+  if (error_help::refuse_missing_mode(mapname)) {
     return;
   }
 

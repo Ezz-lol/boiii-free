@@ -6,6 +6,7 @@
 
 #include <component/currency.hpp>
 #include <component/discord.hpp>
+#include <component/error_help.hpp>
 #include <component/friends.hpp>
 #include <component/getinfo.hpp>
 #include <component/gpu.hpp>
@@ -485,6 +486,14 @@ luaReturnCount_e getworkshopdownload(lua_State *luaVM) {
   });
 }
 
+luaReturnCount_e refusemissingmode(lua_State *luaVM) {
+  const std::string prefix = lua_gettop(luaVM) > 0 && lua_isstring(luaVM, 1)
+                                 ? lua_tostring(luaVM, 1)
+                                 : "";
+  lua_pushboolean(luaVM, error_help::refuse_missing_mode(prefix) ? htrue : hfalse);
+  return luaReturnCount_e::ONE;
+}
+
 luaReturnCount_e offercustommap(lua_State *luaVM) {
   const std::string id = lua_gettop(luaVM) > 0 && lua_isstring(luaVM, 1)
                              ? lua_tostring(luaVM, 1)
@@ -751,6 +760,8 @@ public:
   void post_unpack() override {
     static constexpr const luaL_Reg GameLibrary[] = {
         lua_state::luaL_LoggedReg<"game", "getfriendcount", getfriendcount>(),
+        lua_state::luaL_LoggedReg<"game", "refusemissingmode",
+                                  refusemissingmode>(),
         lua_state::luaL_LoggedReg<"game", "getfriend", getfriend>(),
         lua_state::luaL_LoggedReg<"game", "getrecentplayer", getrecentplayer>(),
         lua_state::luaL_LoggedReg<"game", "getrecentcount", getrecentcount>(),
