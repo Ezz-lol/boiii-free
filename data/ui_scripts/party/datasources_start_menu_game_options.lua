@@ -57,6 +57,24 @@ local function addScorestreakOption(options)
   end
 end
 
+local function addSpecialistOption(options)
+  if
+    Engine.CurrentSessionMode() == Enum.eModes.MODE_MULTIPLAYER
+    and not Engine.IsDemoPlaying()
+    and Engine.DvarBool(nil, "cl_connected_to_dedi")
+    and LUI.createMenu.BoiiiSpecialists
+    and not (game and game.isarenamode and game.isarenamode())
+    and Engine.GetGametypeSetting("pregameDraftEnabled") ~= 1
+    and Engine.GetGametypeSetting("pregameItemVoteEnabled") ~= 1
+    and Engine.GetGametypeSetting("disableClassSelection") ~= 1
+    and Engine.DvarInt(nil, "tu11_enableClassicMode") ~= 1
+  then
+    table.insert(options, {
+      models = { displayText = CoD.BoiiiSpecialistsTitle, action = openPopup("BoiiiSpecialists") },
+    })
+  end
+end
+
 local customStartMenuGameOptions = ListHelper_SetupDataSource("StartMenuGameOptions", function(controller)
   local options = {}
   local currentMode = Engine.CurrentSessionMode()
@@ -142,6 +160,7 @@ local customStartMenuGameOptions = ListHelper_SetupDataSource("StartMenuGameOpti
     then
       table.insert(options, { models = { displayText = "MPUI_CHOOSE_CLASS_BUTTON_CAPS", action = ChooseClass } })
     end
+    addSpecialistOption(options)
     addScorestreakOption(options)
     if
       not Engine.IsVisibilityBitSet(controller, Enum.UIVisibilityBit.BIT_ROUND_END_KILLCAM)
@@ -182,6 +201,7 @@ local function appendHostOptions(dataSource)
       return
     end
     local additions = {}
+    addSpecialistOption(additions)
     addScorestreakOption(additions)
     if isLocalGameHost() then
       addHostOptions(additions)

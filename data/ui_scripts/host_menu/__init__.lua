@@ -208,4 +208,6 @@ createListMenu("BoiiiKickPlayersMenu", "KICK PLAYER", "BoiiiKickPlayers")
 if Engine.CurrentSessionMode() == Enum.eModes.MODE_MULTIPLAYER and not Engine.IsDemoPlaying() then
   local registerScorestreakMenus = require("pause_scorestreaks")
   registerScorestreakMenus(createListMenu, option)
+  local registerSpecialists = require("pause_specialists")
+  registerSpecialists(createListMenu, option)
 end
