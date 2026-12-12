@@ -479,6 +479,9 @@ LobbyVM.OnMatchEnd = function(matchData)
   Lobby.Platform.OnMatchEnd(matchData)
   Lobby.Debug.OnMatchEnd(matchData)
   Lobby.Steam.OnMatchEnd(matchData)
+  if Engine.IsDedicatedServer() and Engine.DvarString(nil, "sv_lobby_mode") == "arena" then
+    return
+  end
   LuaUtils.BuyWeaponContractIfNeededAfterMatch()
   LuaUtils.BuySpecialContractRewardsIfNeededAfterMatch()
   LuaUtils.SaveAfterMatchContractStats()
@@ -974,6 +977,14 @@ LobbyVM.SetDefaultShowcaseWeapon = function(buffer, mode)
 end
 
 LobbyVM.OnInitializeLoadouts = function(loadoutData)
+  -- A dedicated Arena host has no local player's multiplayer loadout to initialize.
+  if
+    Engine.IsDedicatedServer()
+    and Engine.DvarString(nil, "sv_lobby_mode") == "arena"
+    and loadoutData.storageFileType == Enum.StorageFileType.STORAGE_MP_LOADOUTS
+  then
+    return
+  end
   local controller = loadoutData.controller
   local storageFileType = loadoutData.storageFileType
   local statsNetworkType = loadoutData.statsNetworkType
@@ -1582,7 +1593,11 @@ LobbyVM.LobbySettings = function(params)
   end
   LobbyVM.SetMaxLocalPlayers(target)
   Engine.SetLobbyMode(target.lobbyType, target.lobbyMode)
-  if target.lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME and InDedicatedServerLobby() then
+  if
+    target.lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME
+    and target.id ~= LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id
+    and InDedicatedServerLobby()
+  then
     Engine.TEMPGameModeSetMode(Enum.eGameModes.MODE_GAME_MATCHMAKING_PLAYLIST)
   else
     Engine.TEMPGameModeSetMode(target.eGameModes)
@@ -1970,7 +1985,17 @@ LobbyVM.DLCMapCheck = function(params)
   end
   local mapName = Dvar.ui_mapname:get()
   local dlcBits = Engine.GetDLCBits()
-  local neededDLCBits = LobbyVM.GetNeededDLCBits()
+  local neededDLCBits
+  if InDedicatedServerLobby() and Engine.GetLobbyUIScreen() == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id then
+    local serverMap = Engine.GameLobbyGetMap()
+    if type(serverMap) == "string" and serverMap ~= "" and serverMap ~= "frontend" and serverMap ~= "mp_array" then
+      mapName = serverMap
+      neededDLCBits = Engine.GetDLCBitForMapName(serverMap)
+    end
+  end
+  if neededDLCBits == nil then
+    neededDLCBits = LobbyVM.GetNeededDLCBits()
+  end
   if
     neededDLCBits == Enum.dlcIndex_t.CONTENT_DEV_MAP_INDEX or neededDLCBits == Enum.dlcIndex_t.CONTENT_USERMAP_INDEX
   then
@@ -2779,7 +2804,42 @@ LobbyVM.LobbyPumpList.funcs = {
   Lobby.Timer.Pump,
   Lobby.Events.Pump,
 }
+-- A persistent dedicated lobby stays with its current players after the match.
+local rearmedPostGameTimer = nil
+local function rearmDedicatedArenaTimer()
+  local timer = Lobby.Timer.lobbyTimer
+  if
+    not timer
+    or (timer.status ~= Lobby.Timer.LOBBY_STATUS.POST_GAME and timer.status ~= Lobby.Timer.LOBBY_STATUS.FIND_NEW_LOBBY)
+  then
+    rearmedPostGameTimer = nil
+    return
+  end
+  if
+    rearmedPostGameTimer == timer
+    or not Engine.IsDedicatedServer()
+    or Engine.DvarString(nil, "sv_lobby_mode") ~= "arena"
+    or Engine.DvarInt(nil, "sv_skip_lobby") ~= 0
+    or Engine.DvarBool(nil, "sv_running")
+  then
+    return
+  end
+  local target = LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME
+  if Engine.GetLobbyUIScreen() == target.id and Engine.IsLobbyHost(target.lobbyType) then
+    rearmedPostGameTimer = timer
+    Lobby.Timer.HostingLobby({
+      controller = Engine.GetPrimaryController(),
+      lobbyType = target.lobbyType,
+      mainMode = target.mainMode,
+      lobbyTimerType = target.lobbyTimerType,
+      matchEnded = true,
+      status = Lobby.Timer.LOBBY_STATUS.RESET_TO_NEED,
+    })
+  end
+end
+
 LobbyVM.Pump = function()
+  rearmDedicatedArenaTimer()
   LobbyVM.LobbyPumpList.sequence = math.fmod(LobbyVM.LobbyPumpList.sequence, #LobbyVM.LobbyPumpList.funcs)
   LobbyVM.LobbyPumpList.sequence = LobbyVM.LobbyPumpList.sequence + 1
   LobbyVM.LobbyPumpList.funcs[LobbyVM.LobbyPumpList.sequence]()

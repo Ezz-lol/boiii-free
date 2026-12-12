@@ -7,6 +7,10 @@ if CoD.LobbyMember then
   function CoD.LobbyMember.new(menu, controller)
     local self = oldLobbyMember(menu, controller)
 
+    if Engine.GetLobbyUIScreen() == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id then
+      return self
+    end
+
     -- Hide the playlist count text
     if self.SearchingForPlayer then
       self.SearchingForPlayer:setAlpha(0)

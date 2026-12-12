@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include <game/utils.hpp>
 #include <loader/component_loader.hpp>
 
 #include <steam/steam.hpp>
@@ -123,6 +124,10 @@ struct component final : generic_component {
       info.set("gunxpscale", std::format("{}", game::gun_xp_scale()));
       info.set("dedicated", game::is_server() ? "1" : "0");
       info.set("lobby", nat::joinable_lobby());
+      if (game::is_server() &&
+          game::get_dvar_string("sv_lobby_mode") == "arena") {
+        info.set("arena", "1");
+      }
       info.set("hc",
                std::to_string(game::com::gts::Com_GametypeSettings_GetUInt(
                    "hardcoremode", false)));
