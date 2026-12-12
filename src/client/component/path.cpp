@@ -76,7 +76,8 @@ bool reparent(std::filesystem::path &path, const std::filesystem::path &current,
     return true;
   }
 
-  const std::filesystem::path rel = relative(path, current);
+  std::error_code ec;
+  const std::filesystem::path rel = relative(path, current, ec);
   if (!rel.empty() && rel.native()[0] != '.') {
     path = replacement / std::move(rel);
     return true;
@@ -105,8 +106,9 @@ bool try_replace_workshop_root(std::filesystem::path &path) {
   if (!have_steam_workshop_content_directory()) {
 
     // Calculate relative path once to avoid duplicate reparent overhead
-    const std::filesystem::path rel =
-        std::filesystem::relative(path, steam_workshop_content_directory());
+    std::error_code ec;
+    const std::filesystem::path rel = std::filesystem::relative(
+        path, steam_workshop_content_directory(), ec);
     // Check if path is a child of the Steam workshop content directory
     if (!rel.empty() && rel.native()[0] != '.') {
       const std::filesystem::path rel_zone_parented =
@@ -135,7 +137,12 @@ std::filesystem::path normalize(const std::filesystem::path &path) {
       {.parent = root() / "LPC", .replacement = lpc_directory()},
       {.parent = "\\LPC", .replacement = lpc_directory()}};
 
-  std::filesystem::path canonicalized = std::filesystem::weakly_canonical(path);
+  std::error_code ec;
+  std::filesystem::path canonicalized =
+      std::filesystem::weakly_canonical(path, ec);
+  if (ec) {
+    return path;
+  }
 
   if (!try_replace_workshop_root(canonicalized)) {
     for (size_t i = 0; i < std::size(parent_replacements) &&

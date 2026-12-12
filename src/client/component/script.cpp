@@ -1357,7 +1357,8 @@ void rebuild_script_gdb() {
   const std::filesystem::path scriptgdb_archive_path =
       get_game_path() / "zone" / "scriptgdb.zip";
 
-  if (std::filesystem::exists(scriptgdb_archive_path)) {
+  std::error_code ec;
+  if (std::filesystem::exists(scriptgdb_archive_path, ec)) {
     const std::string data = utils::io::read_file(scriptgdb_archive_path);
     try {
       const std::unordered_map<std::string, std::vector<uint8_t>>
@@ -1369,7 +1370,7 @@ void rebuild_script_gdb() {
       }
     } catch (...) {
     }
-    std::filesystem::remove(scriptgdb_archive_path);
+    std::filesystem::remove(scriptgdb_archive_path, ec);
   }
 
   utils::compression::zip::write_file(
