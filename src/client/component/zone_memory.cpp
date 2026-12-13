@@ -13,8 +13,8 @@ constexpr uint64_t GIB = 0x40000000;
 utils::hook::detour create_pool_hook;
 utils::hook::detour init_page_budget_hook;
 
-uint64_t create_pool_stub(const char *name, const uint32_t flags,
-                          uint64_t size, void *region) {
+uint64_t create_pool_stub(const char *name, const uint32_t flags, uint64_t size,
+                          void *region) {
   static bool main_seen = false;
   static bool prt_seen = false;
   const std::string_view pool = name ? name : "";

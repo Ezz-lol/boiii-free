@@ -143,8 +143,8 @@ const char *SteamAPI_GetSteamInstallPath() {
   for (const auto &[root, key, value] : keys) {
     char path[MAX_PATH] = {0};
     DWORD length = sizeof(path);
-    if (RegGetValueA(root, key, value, RRF_RT_REG_SZ, nullptr, path,
-                     &length) == ERROR_SUCCESS &&
+    if (RegGetValueA(root, key, value, RRF_RT_REG_SZ, nullptr, path, &length) ==
+            ERROR_SUCCESS &&
         *path && ::utils::io::file_exists(std::string(path) + "/steam.exe")) {
       install_path = std::filesystem::path(path).make_preferred().string();
       break;

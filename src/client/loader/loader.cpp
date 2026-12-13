@@ -21,11 +21,11 @@ utils::nt::library load_import_library(const std::string &name) {
   }
   const std::filesystem::path local = game / name;
   if (std::filesystem::is_regular_file(local, ec)) {
-    return utils::nt::library(LoadLibraryExW(local.c_str(), nullptr,
-                                             LOAD_WITH_ALTERED_SEARCH_PATH));
+    return utils::nt::library(
+        LoadLibraryExW(local.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH));
   }
-  if (HMODULE system = LoadLibraryExA(name.c_str(), nullptr,
-                                      LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+  if (HMODULE system =
+          LoadLibraryExA(name.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
     return utils::nt::library(system);
   }
   return utils::nt::library::load(std::string_view(name));
@@ -189,8 +189,8 @@ void load_tls(const utils::nt::library &target) {
 } // namespace
 
 utils::nt::library load_binary(const std::string_view &filename) {
-  const utils::nt::library target(LoadLibraryW(
-      (std::filesystem::current_path() / filename).c_str()));
+  const utils::nt::library target(
+      LoadLibraryW((std::filesystem::current_path() / filename).c_str()));
   if (!target) {
     throw std::runtime_error{"Failed to map: " + std::string(filename)};
   }

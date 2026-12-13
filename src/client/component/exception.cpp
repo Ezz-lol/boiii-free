@@ -806,7 +806,8 @@ long WINAPI exception_filter(const LPEXCEPTION_POINTERS exceptioninfo) {
   exception_data.scripts = describe_scripts();
 
   write_minidump(exceptioninfo);
-  if (exceptioninfo->ExceptionRecord->ExceptionFlags & EXCEPTION_NONCONTINUABLE) {
+  if (exceptioninfo->ExceptionRecord->ExceptionFlags &
+      EXCEPTION_NONCONTINUABLE) {
     display_error_dialog();
   }
   exceptioninfo->ContextRecord->Rip = get_reset_state_stub();

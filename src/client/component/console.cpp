@@ -400,7 +400,8 @@ void append_line_colored(run_accumulator &acc, const std::string_view line,
   }
 }
 
-void append_line_with_prefix(run_accumulator &acc, const std::string_view line) {
+void append_line_with_prefix(run_accumulator &acc,
+                             const std::string_view line) {
   const size_t prefix = bracket_prefix_length(line);
   std::optional<COLORREF> severity;
   size_t pos = 0;

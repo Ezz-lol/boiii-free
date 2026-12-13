@@ -573,10 +573,12 @@ public:
     }
     return left;
   }
-  HRESULT STDMETHODCALLTYPE ConnectServer(
-      const BSTR resource, const BSTR user, const BSTR password,
-      const BSTR locale, const long flags, const BSTR authority,
-      IWbemContext *context, IWbemServices **services) override {
+  HRESULT STDMETHODCALLTYPE ConnectServer(const BSTR resource, const BSTR user,
+                                          const BSTR password,
+                                          const BSTR locale, const long flags,
+                                          const BSTR authority,
+                                          IWbemContext *context,
+                                          IWbemServices **services) override {
     if (resource &&
         utils::string::to_lower(utils::string::convert(resource))
                 .find("microsoftvolumeencryption") != std::string::npos &&
@@ -635,9 +637,9 @@ void stream_sort_stub(uint32_t *first, uint32_t *last, const uint8_t order) {
 
 void skip_bitlocker_query() {
   for (const char *module : {"ole32.dll", "combase.dll"}) {
-    if (const auto entry =
-            utils::hook::iat(utils::nt::library{}, module, "CoCreateInstance",
-                             reinterpret_cast<void *>(co_create_instance_stub))) {
+    if (const auto entry = utils::hook::iat(
+            utils::nt::library{}, module, "CoCreateInstance",
+            reinterpret_cast<void *>(co_create_instance_stub))) {
       game_co_create_instance =
           static_cast<co_create_instance_t>(entry->second);
       return;
@@ -653,8 +655,10 @@ public:
   void post_load() override { skip_bitlocker_query(); }
 
   void post_unpack() override {
-    utils::hook::call(game::r::R_StreamSortLists.offset(0x31C), stream_sort_stub);
-    utils::hook::call(game::r::R_StreamSortLists.offset(0x345), stream_sort_stub);
+    utils::hook::call(game::r::R_StreamSortLists.offset(0x31C),
+                      stream_sort_stub);
+    utils::hook::call(game::r::R_StreamSortLists.offset(0x345),
+                      stream_sort_stub);
 
     store_tac_protected_allocs();
     replace_sd_allocator();

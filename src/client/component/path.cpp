@@ -107,8 +107,8 @@ bool try_replace_workshop_root(std::filesystem::path &path) {
 
     // Calculate relative path once to avoid duplicate reparent overhead
     std::error_code ec;
-    const std::filesystem::path rel = std::filesystem::relative(
-        path, steam_workshop_content_directory(), ec);
+    const std::filesystem::path rel =
+        std::filesystem::relative(path, steam_workshop_content_directory(), ec);
     // Check if path is a child of the Steam workshop content directory
     if (!rel.empty() && rel.native()[0] != '.') {
       const std::filesystem::path rel_zone_parented =

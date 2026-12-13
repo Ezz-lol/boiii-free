@@ -41,7 +41,10 @@ local function shrinkText(text, maxHeight)
   local lines = splitLines(text:getText() or "")
   for keep = #lines - 1, 1, -1 do
     text:setText(
-      table.concat(lines, "\n", 1, keep) .. "\n^7... " .. (#lines - keep) .. " more lines, the full error is in the console"
+      table.concat(lines, "\n", 1, keep)
+        .. "\n^7... "
+        .. (#lines - keep)
+        .. " more lines, the full error is in the console"
     )
     if textHeight(text) <= maxHeight then
       return

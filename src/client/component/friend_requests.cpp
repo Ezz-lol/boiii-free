@@ -81,10 +81,11 @@ std::vector<sockaddr_in> master_addresses() {
       sockaddr_in address{};
       std::memcpy(&address, entry->ai_addr,
                   std::min<size_t>(sizeof(address), entry->ai_addrlen));
-      const bool known = std::ranges::any_of(addresses, [&](const sockaddr_in &other) {
-        return other.sin_addr.s_addr == address.sin_addr.s_addr &&
-               other.sin_port == address.sin_port;
-      });
+      const bool known =
+          std::ranges::any_of(addresses, [&](const sockaddr_in &other) {
+            return other.sin_addr.s_addr == address.sin_addr.s_addr &&
+                   other.sin_port == address.sin_port;
+          });
       if (!known)
         addresses.push_back(address);
     }

@@ -3159,7 +3159,8 @@ bool run() {
               const std::filesystem::path &file = entry.path();
               if (file.extension() == ".mkv")
                 mkv_count++;
-              if (file.extension() == ".bak" && file.stem().extension() == ".mkv")
+              if (file.extension() == ".bak" &&
+                  file.stem().extension() == ".mkv")
                 bak_count++;
             }
             all_skipped = (bak_count > 0 && mkv_count == 0);
@@ -3435,7 +3436,8 @@ bool run() {
                 const std::filesystem::path &file = entry.path();
                 if (file.extension() == ".bak" &&
                     file.stem().extension() == ".mkv") {
-                  std::filesystem::path restored = file.parent_path() / file.stem();
+                  std::filesystem::path restored =
+                      file.parent_path() / file.stem();
                   if (!std::filesystem::exists(restored))
                     std::filesystem::rename(entry.path(), restored);
                 }

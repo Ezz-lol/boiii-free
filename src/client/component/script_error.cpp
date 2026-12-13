@@ -684,12 +684,11 @@ void report_script_error(const game::scr::scriptInstance_t inst,
     }
   }
   const auto &vm_pub = vm::gScrVmPub->instance[+inst];
-  signature += std::format("|{}", static_cast<const void *>(
-                                      vm::gFs->instance[+inst].pos));
+  signature += std::format(
+      "|{}", static_cast<const void *>(vm::gFs->instance[+inst].pos));
   for (int32_t i = vm_pub.function_count - 1; i > -1; --i) {
-    signature += std::format(
-        "|{}",
-        static_cast<const void *>(vm_pub.function_frame_start[i].fs.pos));
+    signature += std::format("|{}", static_cast<const void *>(
+                                        vm_pub.function_frame_start[i].fs.pos));
   }
 
   static std::mutex seen_mutex;

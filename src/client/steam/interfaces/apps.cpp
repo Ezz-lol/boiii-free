@@ -20,12 +20,12 @@ const char *apps::GetCurrentGameLanguage() { return "english"; }
 const char *apps::GetAvailableGameLanguages() { return "english"; }
 
 bool apps::BIsSubscribedApp(unsigned int appID) {
-  static const auto has_campaign = std::filesystem::exists(
-      ::game::get_game_path() / "zone/cp_common.xpak");
-  static const auto has_multiplayer = std::filesystem::exists(
-      ::game::get_game_path() / "zone/mp_common.xpak");
-  static const auto has_zombies = std::filesystem::exists(
-      ::game::get_game_path() / "zone/zm_common.xpak");
+  static const auto has_campaign =
+      std::filesystem::exists(::game::get_game_path() / "zone/cp_common.xpak");
+  static const auto has_multiplayer =
+      std::filesystem::exists(::game::get_game_path() / "zone/mp_common.xpak");
+  static const auto has_zombies =
+      std::filesystem::exists(::game::get_game_path() / "zone/zm_common.xpak");
   return appID == 366840   ? has_campaign
          : appID == 366841 ? has_multiplayer
          : appID == 366842 ? has_zombies

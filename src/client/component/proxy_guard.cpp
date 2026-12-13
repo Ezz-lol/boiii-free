@@ -76,8 +76,9 @@ void check_processes(std::vector<std::string> &findings) {
   for (BOOL more = Process32FirstW(snapshot, &entry); more;
        more = Process32NextW(snapshot, &entry)) {
     if (lower(entry.szExeFile).find(L"goodbyedpi") != std::wstring::npos) {
-      findings.emplace_back(std::format("the program '{}' is running (GoodbyeDPI)",
-                                        utils::string::convert(entry.szExeFile)));
+      findings.emplace_back(
+          std::format("the program '{}' is running (GoodbyeDPI)",
+                      utils::string::convert(entry.szExeFile)));
       break;
     }
   }
@@ -106,9 +107,9 @@ void check_winsock_catalog(std::vector<std::string> &findings) {
                      nullptr, data.data(), &size) != ERROR_SUCCESS) {
       continue;
     }
-    const std::string path(reinterpret_cast<const char *>(data.data()),
-                           strnlen(reinterpret_cast<const char *>(data.data()),
-                                   size));
+    const std::string path(
+        reinterpret_cast<const char *>(data.data()),
+        strnlen(reinterpret_cast<const char *>(data.data()), size));
     wchar_t expanded[MAX_PATH]{};
     if (path.empty() ||
         !ExpandEnvironmentStringsW(utils::string::convert(path).c_str(),
@@ -142,9 +143,7 @@ void report() {
   message += "If you have connection problems, stop or remove it and start "
              "the game again.";
   scheduler::once(
-      [message] {
-        game::println(game::PrintOutput::STDERR, "{}", message);
-      },
+      [message] { game::println(game::PrintOutput::STDERR, "{}", message); },
       scheduler::pipeline::main, 5s);
 }
 } // namespace

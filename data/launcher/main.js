@@ -4952,7 +4952,8 @@
       var copyBtn = document.getElementById("friendCodeCopyBtn");
       var avatarEl = document.getElementById("friendIdentityAvatar");
       var steamEl = document.getElementById("friendIdentitySteam");
-      if (nameEl) nameEl.textContent = readPlayerNameSafe() || "Your BOIII identity";
+      if (nameEl)
+        nameEl.textContent = readPlayerNameSafe() || "Your BOIII identity";
       if (avatarEl) {
         avatarEl.className = "friend-avatar friend-avatar-lg has-image";
         avatarEl.innerHTML =
@@ -4965,7 +4966,9 @@
       }
       if (steamEl) {
         steamEl.hidden = !(_steamInfo.enabled && _steamInfo.name);
-        steamEl.textContent = _steamInfo.name ? "Steam: " + _steamInfo.name : "";
+        steamEl.textContent = _steamInfo.name
+          ? "Steam: " + _steamInfo.name
+          : "";
       }
       if (codeEl) codeEl.textContent = code || "Unavailable";
       if (copyBtn) {
@@ -4985,12 +4988,15 @@
           if (!Array.isArray(_friendsData)) _friendsData = [];
           var ownCode = "";
           try {
-            ownCode = String(JSON.parse(ex.readFriendIdentity() || "{}").friend_code || "");
+            ownCode = String(
+              JSON.parse(ex.readFriendIdentity() || "{}").friend_code || ""
+            );
           } catch (e) {}
           if (ownCode) {
             var others = [];
             for (var i = 0; i < _friendsData.length; i++)
-              if (String(_friendsData[i].steam_id) !== ownCode) others.push(_friendsData[i]);
+              if (String(_friendsData[i].steam_id) !== ownCode)
+                others.push(_friendsData[i]);
             _friendsData = others;
           }
         } else {
@@ -5013,8 +5019,8 @@
         state === "joinable"
           ? "In a party you can join"
           : state === "online"
-          ? "Online"
-          : "Offline",
+            ? "Online"
+            : "Offline",
     };
   }
 
@@ -5062,7 +5068,10 @@
   function loadRecentPlayers() {
     var ex = getExternal();
     try {
-      _recentPlayers = ex && ex.readRecentPlayers ? JSON.parse(ex.readRecentPlayers() || "[]") : [];
+      _recentPlayers =
+        ex && ex.readRecentPlayers
+          ? JSON.parse(ex.readRecentPlayers() || "[]")
+          : [];
     } catch (e) {
       _recentPlayers = [];
     }
@@ -5072,7 +5081,10 @@
   }
 
   function timeAgo(seconds) {
-    var minutes = Math.max(0, Math.floor((new Date().getTime() / 1000 - seconds) / 60));
+    var minutes = Math.max(
+      0,
+      Math.floor((new Date().getTime() / 1000 - seconds) / 60)
+    );
     if (minutes < 1) return "just now";
     if (minutes < 60) return minutes + "m ago";
     if (minutes < 1440) return Math.floor(minutes / 60) + "h ago";
@@ -5107,12 +5119,18 @@
       var p = _recentPlayers[i];
       var sid = String(p.steam_id);
       var nm = p.name || "Unknown";
-      if (query && nm.toLowerCase().indexOf(query) === -1 && sid.indexOf(query) === -1) continue;
+      if (
+        query &&
+        nm.toLowerCase().indexOf(query) === -1 &&
+        sid.indexOf(query) === -1
+      )
+        continue;
       var state = presenceOf(sid).state === "offline" ? "offline" : "online";
       var request = requestStateOf(sid);
       var action;
       if (isFriendCode(sid)) action = '<span class="recent-tag">Friend</span>';
-      else if (request === "outgoing") action = '<span class="recent-tag">Requested</span>';
+      else if (request === "outgoing")
+        action = '<span class="recent-tag">Requested</span>';
       else if (request === "incoming")
         action =
           '<button type="button" class="btn btn-primary btn-sm recent-action-btn" data-action="accept" data-id="' +
@@ -5155,7 +5173,10 @@
     var copyBtns = list.querySelectorAll(".friend-copy-btn");
     for (var ci = 0; ci < copyBtns.length; ci++) {
       copyBtns[ci].onclick = function () {
-        copyText(this.getAttribute("data-copy-sid") || "", "Friend code copied");
+        copyText(
+          this.getAttribute("data-copy-sid") || "",
+          "Friend code copied"
+        );
       };
     }
 
@@ -5165,13 +5186,24 @@
         var action = this.getAttribute("data-action");
         this.disabled = true;
         startFriendJob(action, this.getAttribute("data-id"), function (last) {
-          if (last.status === "ok" && action === "send") showToast("Friend request sent");
-          else if (last.status === "accepted" || (last.status === "ok" && action === "accept"))
+          if (last.status === "ok" && action === "send")
+            showToast("Friend request sent");
+          else if (
+            last.status === "accepted" ||
+            (last.status === "ok" && action === "accept")
+          )
             showToast("You're now friends");
           else if (last.status === "")
-            showMessage("Friends", "Couldn't reach the master server. Try again later.");
+            showMessage(
+              "Friends",
+              "Couldn't reach the master server. Try again later."
+            );
           else if (last.status !== "ok")
-            showMessage("Friends", FRIEND_RESULT_MESSAGES[last.status] || "Something went wrong. Try again.");
+            showMessage(
+              "Friends",
+              FRIEND_RESULT_MESSAGES[last.status] ||
+                "Something went wrong. Try again."
+            );
         });
       };
     }
@@ -5187,7 +5219,9 @@
     if (_friendsTab === "recent") {
       renderRecentList(
         list,
-        friendsSearchInput ? friendsSearchInput.value.replace(/^\s+|\s+$/g, "").toLowerCase() : ""
+        friendsSearchInput
+          ? friendsSearchInput.value.replace(/^\s+|\s+$/g, "").toLowerCase()
+          : ""
       );
       return;
     }
@@ -5242,7 +5276,8 @@
         " &middot; " +
         entries.length +
         "</div>";
-      for (var e = 0; e < entries.length; e++) html += friendItemHtml(entries[e]);
+      for (var e = 0; e < entries.length; e++)
+        html += friendItemHtml(entries[e]);
     }
 
     list.innerHTML =
@@ -5262,7 +5297,11 @@
             "</strong>'s party?",
           function () {
             var ex = getExternal();
-            if (!ex || !ex.setPendingJoin || ex.setPendingJoin(secret) !== "ok") {
+            if (
+              !ex ||
+              !ex.setPendingJoin ||
+              ex.setPendingJoin(secret) !== "ok"
+            ) {
               showMessage("Join", "Couldn't join this party.");
               return;
             }
@@ -5276,7 +5315,10 @@
     var copyBtns = list.querySelectorAll(".friend-copy-btn");
     for (var ci = 0; ci < copyBtns.length; ci++) {
       copyBtns[ci].onclick = function () {
-        copyText(this.getAttribute("data-copy-sid") || "", "Friend code copied");
+        copyText(
+          this.getAttribute("data-copy-sid") || "",
+          "Friend code copied"
+        );
       };
     }
 
@@ -5322,7 +5364,8 @@
       "Your identity key couldn't be used to sign the request. Restart the launcher. If it keeps happening, make sure your antivirus isn't blocking %LOCALAPPDATA%\\boiii\\user.",
     badsig:
       "The master server couldn't verify your identity. Restart the launcher. If it keeps happening, make sure your antivirus isn't blocking %LOCALAPPDATA%\\boiii\\user.",
-    badid: "That friend code isn't valid. Copy it again and make sure no digits are missing.",
+    badid:
+      "That friend code isn't valid. Copy it again and make sure no digits are missing.",
     notfound:
       "No online player has that name. They need the launcher or game open, or you can use their friend code.",
     ambiguous:
@@ -5387,7 +5430,10 @@
     }
     if (state.presence) _friendPresence = state.presence;
     if (state.avatars) _friendAvatars = state.avatars;
-    if (typeof state.selfAvatar === "string" && state.selfAvatar !== _selfAvatar) {
+    if (
+      typeof state.selfAvatar === "string" &&
+      state.selfAvatar !== _selfAvatar
+    ) {
       _selfAvatar = state.selfAvatar;
       loadFriendIdentity();
     }
@@ -5459,13 +5505,17 @@
         this.disabled = true;
         startFriendJob(action, id, function (last) {
           if (last.status === "") {
-            showMessage("Friends", "Couldn't reach the master server. Try again later.");
+            showMessage(
+              "Friends",
+              "Couldn't reach the master server. Try again later."
+            );
           } else if (action === "accept" && last.status === "ok") {
             showToast("Friend added");
           } else if (last.status && last.status !== "ok") {
             showMessage(
               "Friends",
-              FRIEND_RESULT_MESSAGES[last.status] || "Something went wrong. Try again."
+              FRIEND_RESULT_MESSAGES[last.status] ||
+                "Something went wrong. Try again."
             );
           }
         });
@@ -5489,7 +5539,8 @@
         var known = _friendsData[i];
         if (
           (byCode && String(known.steam_id) === sid) ||
-          (!byCode && String(known.name || "").toLowerCase() === sid.toLowerCase())
+          (!byCode &&
+            String(known.name || "").toLowerCase() === sid.toLowerCase())
         ) {
           showMessage("Add Friend", "This player is already your friend.");
           return;
@@ -5506,11 +5557,15 @@
           sidInput.value = "";
           showToast("You're now friends");
         } else if (last.status === "") {
-          showMessage("Add Friend", "Couldn't reach the master server. Try again later.");
+          showMessage(
+            "Add Friend",
+            "Couldn't reach the master server. Try again later."
+          );
         } else {
           showMessage(
             "Add Friend",
-            FRIEND_RESULT_MESSAGES[last.status] || "Couldn't send the friend request."
+            FRIEND_RESULT_MESSAGES[last.status] ||
+              "Couldn't send the friend request."
           );
         }
       });
@@ -5545,25 +5600,36 @@
     }
     if (homeBtn) {
       homeBtn.hidden = false;
-      homeBtn.className = "btn btn-steam" + (_steamInfo.enabled ? " is-connected" : "");
+      homeBtn.className =
+        "btn btn-steam" + (_steamInfo.enabled ? " is-connected" : "");
       homeBtn.title = _steamInfo.enabled
-        ? (STEAM_STATUS_TEXT[_steamInfo.state] || "Steam connected") + " Click to disconnect."
+        ? (STEAM_STATUS_TEXT[_steamInfo.state] || "Steam connected") +
+          " Click to disconnect."
         : "Use the same friend code on every PC, and join friends from Steam.";
     }
     var homeText = document.getElementById("homeSteamText");
-    if (homeText) homeText.textContent = _steamInfo.enabled ? _steamInfo.name || "Steam" : "Connect Steam";
+    if (homeText)
+      homeText.textContent = _steamInfo.enabled
+        ? _steamInfo.name || "Steam"
+        : "Connect Steam";
     renderIdentitySetting();
     loadFriendIdentity();
   }
 
   function switchIdentity(action, done) {
     var ex = getExternal();
-    var ok = ex && ex.steamIdentityAction && ex.steamIdentityAction(action) === "ok";
+    var ok =
+      ex && ex.steamIdentityAction && ex.steamIdentityAction(action) === "ok";
     _selfAvatar = "";
     loadSteamIdentity();
     loadFriendsList();
     syncFriendRequests();
-    if (ok) showToast(action === "use" ? "Now using your Steam identity" : "Now using this PC's identity");
+    if (ok)
+      showToast(
+        action === "use"
+          ? "Now using your Steam identity"
+          : "Now using this PC's identity"
+      );
     else showMessage("Identity", "Couldn't switch identity. Try again.");
     if (done) done(ok);
   }
@@ -5576,7 +5642,12 @@
     var btn = document.getElementById("settingsIdentityBtn");
     var mode = "";
     if (_steamInfo.enabled && _steamInfo.state === "different") mode = "use";
-    else if (_steamInfo.enabled && _steamInfo.state === "synced" && _steamInfo.hasLocal) mode = "local";
+    else if (
+      _steamInfo.enabled &&
+      _steamInfo.state === "synced" &&
+      _steamInfo.hasLocal
+    )
+      mode = "local";
     section.hidden = !mode;
     if (!mode) return;
     if (mode === "use") {
@@ -5586,7 +5657,8 @@
       btn.textContent = "Use Steam identity";
     } else {
       label.textContent = "Using your Steam identity";
-      desc.textContent = "This PC's previous identity is still saved here. You can switch back to it any time.";
+      desc.textContent =
+        "This PC's previous identity is still saved here. You can switch back to it any time.";
       btn.textContent = "Switch back";
     }
     btn.onclick = function () {
@@ -5667,23 +5739,35 @@
           response = { status: "no_steam" };
         }
 
-        var waiting = { starting: "Starting Steam...", signed_out: "Waiting for Steam to be ready. Sign in if it asks you to..." };
-        if (waiting[response.status] || (waited && response.status === "no_steam")) {
+        var waiting = {
+          starting: "Starting Steam...",
+          signed_out:
+            "Waiting for Steam to be ready. Sign in if it asks you to...",
+        };
+        if (
+          waiting[response.status] ||
+          (waited && response.status === "no_steam")
+        ) {
           if (Date.now() < deadline) {
             waited = true;
-            result.textContent = waiting[response.status] || "Connecting to Steam...";
+            result.textContent =
+              waiting[response.status] || "Connecting to Steam...";
             setTimeout(attempt, 2000);
             return;
           }
         }
 
         var failures = {
-          not_installed: "Steam isn't installed on this PC. Install Steam, then try again.",
-          starting: "Steam didn't finish starting. Open Steam, sign in, then try again.",
-          signed_out: "Steam is open but the launcher couldn't connect to it. Make sure you're signed in, then try again.",
+          not_installed:
+            "Steam isn't installed on this PC. Install Steam, then try again.",
+          starting:
+            "Steam didn't finish starting. Open Steam, sign in, then try again.",
+          signed_out:
+            "Steam is open but the launcher couldn't connect to it. Make sure you're signed in, then try again.",
           elevated:
             "Steam is running as administrator, so the launcher can't talk to it. Restart Steam normally (not as administrator), then try again.",
-          no_steam: "Couldn't connect to Steam. Make sure Steam is open and signed in, then try again.",
+          no_steam:
+            "Couldn't connect to Steam. Make sure Steam is open and signed in, then try again.",
         };
         if (failures[response.status]) {
           setSteamStep("steam", "failed");
@@ -5711,8 +5795,14 @@
             connectBtn.style.display = "none";
             var who = response.name ? " as " + response.name : "";
             var messages = {
-              synced: "Connected" + who + ". Your friend code already follows your Steam account.",
-              uploaded: "Connected" + who + ". Your friend code is now saved to your Steam account.",
+              synced:
+                "Connected" +
+                who +
+                ". Your friend code already follows your Steam account.",
+              uploaded:
+                "Connected" +
+                who +
+                ". Your friend code is now saved to your Steam account.",
               switched:
                 "Connected" +
                 who +
@@ -5759,10 +5849,14 @@
       var canLocal = usingSteam && _steamInfo.hasLocal;
       var canSteam = state === "different";
       var note = "";
-      if (usingSteam && !canLocal) note = "This PC already uses the identity saved on your Steam account.";
+      if (usingSteam && !canLocal)
+        note = "This PC already uses the identity saved on your Steam account.";
       else if (canSteam)
-        note = "Your Steam account has a different identity saved from another PC. Switching changes your friend code and server progress.";
-      else if (!usingSteam) note = "No identity is saved on your Steam account yet, so this PC's identity is used.";
+        note =
+          "Your Steam account has a different identity saved from another PC. Switching changes your friend code and server progress.";
+      else if (!usingSteam)
+        note =
+          "No identity is saved on your Steam account yet, so this PC's identity is used.";
       var toggle =
         '<div class="identity-toggle-label">Identity in use</div>' +
         '<div class="identity-toggle">' +
@@ -5776,7 +5870,9 @@
         '" data-identity="use"' +
         (usingSteam || canSteam ? "" : " disabled") +
         ">Steam</button></div>" +
-        (note ? '<div class="identity-toggle-note">' + escapeHtml(note) + "</div>" : "") +
+        (note
+          ? '<div class="identity-toggle-note">' + escapeHtml(note) + "</div>"
+          : "") +
         '<div class="identity-toggle-note">Disconnecting turns off Steam invites and your Steam picture. Your friend code stays the same on this PC.</div>';
       showConfirm(
         "Steam account" + (_steamInfo.name ? " · " + _steamInfo.name : ""),
@@ -5794,7 +5890,8 @@
       var buttons = body ? body.querySelectorAll("[data-identity]") : [];
       for (var i = 0; i < buttons.length; i++) {
         buttons[i].onclick = function () {
-          if (this.disabled || this.className.indexOf("btn-primary") >= 0) return;
+          if (this.disabled || this.className.indexOf("btn-primary") >= 0)
+            return;
           var action = this.getAttribute("data-identity");
           document.getElementById("confirmPopup").classList.remove("active");
           showConfirm(
@@ -5838,9 +5935,11 @@
     friendsTabs[ft].onclick = function () {
       _friendsTab = this.getAttribute("data-friends-tab");
       for (var t = 0; t < friendsTabs.length; t++)
-        friendsTabs[t].className = "friends-tab" + (friendsTabs[t] === this ? " active" : "");
+        friendsTabs[t].className =
+          "friends-tab" + (friendsTabs[t] === this ? " active" : "");
       if (friendsSearchInput)
-        friendsSearchInput.placeholder = _friendsTab === "recent" ? "Search recent players" : "Search friends";
+        friendsSearchInput.placeholder =
+          _friendsTab === "recent" ? "Search recent players" : "Search friends";
       if (_friendsTab === "recent") loadRecentPlayers();
       renderFriendsList();
     };
@@ -6104,10 +6203,14 @@
   }
 
   function offerBeta() {
-    if (versionOptions && !versionOptions.querySelector('[data-value="beta"]')) {
+    if (
+      versionOptions &&
+      !versionOptions.querySelector('[data-value="beta"]')
+    ) {
       addVersionOption("beta", "Beta (Experimental)", true);
     }
-    if (betaInvite) betaInvite.hidden = loadedIsBeta() || _selectedVersion === "beta";
+    if (betaInvite)
+      betaInvite.hidden = loadedIsBeta() || _selectedVersion === "beta";
   }
 
   if (loadedIsBeta() || readStoredVersion() === "beta") {
@@ -6123,7 +6226,8 @@
       if (betaXhr.readyState !== 4) return;
       var ahead = 1;
       try {
-        if (betaXhr.status === 200) ahead = JSON.parse(betaXhr.responseText).ahead_by;
+        if (betaXhr.status === 200)
+          ahead = JSON.parse(betaXhr.responseText).ahead_by;
       } catch (e) {}
       if (ahead > 0) offerBeta();
     };

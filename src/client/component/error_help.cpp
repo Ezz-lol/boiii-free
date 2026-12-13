@@ -2,9 +2,9 @@
 
 #include "error_help.hpp"
 #include "getinfo.hpp"
+#include "lua/ui_scripting.hpp"
 #include "scheduler.hpp"
 #include "script.hpp"
-#include "lua/ui_scripting.hpp"
 
 #include <loader/component_loader.hpp>
 
@@ -106,9 +106,8 @@ std::optional<manifest_zone> find_manifest_zone(const std::string &zone) {
 
   const std::string wanted = "zone/" + utils::string::to_lower(zone) + ".ff";
   const auto &files = manifest["files"].GetArray();
-  const auto found = std::ranges::find_if(files, [&](const auto &entry) {
-    return entry_path(entry) == wanted;
-  });
+  const auto found = std::ranges::find_if(
+      files, [&](const auto &entry) { return entry_path(entry) == wanted; });
   if (found == files.end()) {
     return std::nullopt;
   }
@@ -122,8 +121,8 @@ std::optional<manifest_zone> find_manifest_zone(const std::string &zone) {
     if (info.HasMember("displayName") && info["displayName"].IsString()) {
       result.component = info["displayName"].GetString();
     }
-    result.required = info.HasMember("required") &&
-                      info["required"].IsBool() && info["required"].GetBool();
+    result.required = info.HasMember("required") && info["required"].IsBool() &&
+                      info["required"].GetBool();
   }
   if (!result.required) {
     return result;
@@ -219,8 +218,8 @@ std::string explain_missing_level_zone(const std::string &level) {
   }
   for (const std::string &zone : {mode + "_common", mode + "_patch", name}) {
     std::error_code ec;
-    if (std::filesystem::exists(
-            game::get_game_path() / "zone" / (zone + ".ff"), ec) ||
+    if (std::filesystem::exists(game::get_game_path() / "zone" / (zone + ".ff"),
+                                ec) ||
         (zone == name && !find_manifest_zone(zone))) {
       continue;
     }
@@ -608,8 +607,9 @@ void ui_error_popup_stub(const game::LocalClientNum_t local_client,
   ui_error_popup_hook.invoke<void>(local_client, error_code, message);
   scheduler::once(
       [] {
-        ui_scripting::run_lua("if FitMessageDialogs then FitMessageDialogs() end",
-                              "fit_message_dialogs");
+        ui_scripting::run_lua(
+            "if FitMessageDialogs then FitMessageDialogs() end",
+            "fit_message_dialogs");
       },
       scheduler::pipeline::renderer, 100ms);
 }

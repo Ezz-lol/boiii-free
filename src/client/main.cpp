@@ -705,8 +705,9 @@ std::string find_steam_game_path() {
 
 bool resolve_game_path() {
   const std::filesystem::path path_file = get_game_path_file();
-  std::wstring reason = L"BlackOps3.exe isn't in the folder BOIII was started from:\n" +
-                        std::filesystem::current_path().wstring();
+  std::wstring reason =
+      L"BlackOps3.exe isn't in the folder BOIII was started from:\n" +
+      std::filesystem::current_path().wstring();
 
   if (is_valid_game_folder(".") &&
       game::set_game_path(std::filesystem::current_path())) {
@@ -1169,7 +1170,7 @@ int main(int argc, char *argv[]) {
           if (const std::string error = updater::get_last_error();
               !error.empty() && !game::is_headless()) {
             utils::progress_ui::show_error("Updater Error", error,
-                                         "The update couldn't finish");
+                                           "The update couldn't finish");
           }
         }
       }

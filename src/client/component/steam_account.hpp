@@ -1,7 +1,14 @@
 #pragma once
 
 namespace steam_account {
-enum class client_state { ready, not_installed, not_running, signed_out, elevated, failed };
+enum class client_state {
+  ready,
+  not_installed,
+  not_running,
+  signed_out,
+  elevated,
+  failed
+};
 
 client_state get_client_state();
 bool launch_client();

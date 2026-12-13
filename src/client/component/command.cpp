@@ -44,8 +44,8 @@ void execute_custom_command() {
     try {
       map[command](params);
     } catch (const std::exception &ex) {
-      game::println(game::PrintOutput::STDERR, "Command '{}' failed: {}", command,
-                    ex.what());
+      game::println(game::PrintOutput::STDERR, "Command '{}' failed: {}",
+                    command, ex.what());
     }
   }
 }
@@ -60,8 +60,8 @@ void execute_custom_sv_command() {
     try {
       map[command](params);
     } catch (const std::exception &ex) {
-      game::println(game::PrintOutput::STDERR, "Command '{}' failed: {}", command,
-                    ex.what());
+      game::println(game::PrintOutput::STDERR, "Command '{}' failed: {}",
+                    command, ex.what());
     }
   }
 }

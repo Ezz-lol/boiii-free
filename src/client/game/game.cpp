@@ -76,7 +76,9 @@ std::filesystem::path &boiii_dir_storage() {
 
 const std::filesystem::path &get_game_path() { return game_path_storage(); }
 
-const std::filesystem::path &get_boiii_dir_path() { return boiii_dir_storage(); }
+const std::filesystem::path &get_boiii_dir_path() {
+  return boiii_dir_storage();
+}
 
 bool set_game_path(const std::filesystem::path &path) {
   std::error_code ec;

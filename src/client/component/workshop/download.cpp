@@ -62,8 +62,8 @@ usage item_usage(const std::string &id) {
 
   const bool in_match =
       game::com::Com_IsInGame() && !game::com::Com_IsRunningUILevel();
-  const bool map = in_match && matches_item(*game::ugc::active_usermap, id,
-                                            folder);
+  const bool map =
+      in_match && matches_item(*game::ugc::active_usermap, id, folder);
   if (in_match && (mod || map))
     return usage::in_match;
   return mod ? usage::loaded_mod : usage::none;

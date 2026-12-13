@@ -36,9 +36,8 @@ std::unordered_map<std::string, std::string> game_dll_hashes() {
   std::unordered_map<std::string, std::string> hashes;
   std::string text;
   rapidjson::Document manifest;
-  if (!utils::io::read_file(game::get_data_path() / "launcher" /
-                                "verification.json",
-                            &text) ||
+  if (!utils::io::read_file(
+          game::get_data_path() / "launcher" / "verification.json", &text) ||
       manifest.Parse(text.c_str()).HasParseError() || !manifest.IsObject() ||
       !manifest.HasMember("files") || !manifest["files"].IsArray()) {
     return hashes;

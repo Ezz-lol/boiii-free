@@ -135,8 +135,7 @@ std::string describe_manifest_failure(const std::string &url) {
   }
 
   const std::string failure =
-      "Couldn't get the file list from the update server " UPDATE_SERVER
-      " (" +
+      "Couldn't get the file list from the update server " UPDATE_SERVER " (" +
       reason + ").\n";
 
   if (!is_connected_to_internet()) {
@@ -159,8 +158,8 @@ std::string describe_manifest_failure(const std::string &url) {
 std::vector<file_info> get_file_infos() {
   const std::string url = get_update_file() + get_cache_buster();
   const auto json = utils::http::get_data(url);
-  std::vector<file_info> files = json ? parse_file_infos(*json)
-                                      : std::vector<file_info>{};
+  std::vector<file_info> files =
+      json ? parse_file_infos(*json) : std::vector<file_info>{};
   if (files.empty()) {
     throw manifest_unavailable(describe_manifest_failure(url));
   }

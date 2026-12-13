@@ -1418,8 +1418,8 @@ void load_global_hash_table() {
     const std::filesystem::path appdata =
         get_data_path() / "lookup_tables" / "hash_names.txt";
     if (!try_load(appdata)) {
-      const std::filesystem::path host = game::get_game_path() /
-                                         "boiii" / "data" / "lookup_tables" /
+      const std::filesystem::path host = game::get_game_path() / "boiii" /
+                                         "data" / "lookup_tables" /
                                          "hash_names.txt";
       try_load(host);
     }
@@ -1674,10 +1674,10 @@ struct component final : generic_component {
         CG_TestServerScriptChecksum_AlwaysMatch);
 
     Scr_Error_hook.create(Scr_Error, Scr_Error_LogAll);
-    GScr_CodeGetWorldClientField_hook.create(
-        gscr::GScr_CodeGetWorldClientField, GScr_CodeGetWorldClientField_Stub);
-    GScr_CodeSetWorldClientField_hook.create(
-        gscr::GScr_CodeSetWorldClientField, GScr_CodeSetWorldClientField_Stub);
+    GScr_CodeGetWorldClientField_hook.create(gscr::GScr_CodeGetWorldClientField,
+                                             GScr_CodeGetWorldClientField_Stub);
+    GScr_CodeSetWorldClientField_hook.create(gscr::GScr_CodeSetWorldClientField,
+                                             GScr_CodeSetWorldClientField_Stub);
     GScr_CodeIncrementWorldClientField_hook.create(
         gscr::GScr_CodeIncrementWorldClientField,
         GScr_CodeIncrementWorldClientField_Stub);

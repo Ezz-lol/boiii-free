@@ -323,8 +323,7 @@ client_state get_client_state() {
   session.next_attempt = {};
   if (open_session())
     return client_state::ready;
-  return utils::nt::is_wine() ? client_state::failed
-                              : client_state::signed_out;
+  return utils::nt::is_wine() ? client_state::failed : client_state::signed_out;
 }
 
 bool launch_client() {

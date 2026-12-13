@@ -490,7 +490,8 @@ luaReturnCount_e refusemissingmode(lua_State *luaVM) {
   const std::string prefix = lua_gettop(luaVM) > 0 && lua_isstring(luaVM, 1)
                                  ? lua_tostring(luaVM, 1)
                                  : "";
-  lua_pushboolean(luaVM, error_help::refuse_missing_mode(prefix) ? htrue : hfalse);
+  lua_pushboolean(luaVM,
+                  error_help::refuse_missing_mode(prefix) ? htrue : hfalse);
   return luaReturnCount_e::ONE;
 }
 

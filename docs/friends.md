@@ -78,8 +78,8 @@ You can open it from the main menu, from a lobby or in the middle of a game:
 - **Lobby:** the same **Party is closed** button is in the lobby menu.
 - **In game:** the button is in the pause menu.
 
-| Social > Manage Party | Lobby |
-| :---: | :---: |
+|              Social > Manage Party              |                    Lobby                     |
+| :---------------------------------------------: | :------------------------------------------: |
 | ![Manage party](images/ingame-manage-party.jpg) | ![Lobby menu](images/ingame-lobby-party.jpg) |
 
 Close it again the same way when you don't want anyone else to join.
@@ -131,8 +131,8 @@ Open **Social > Friends**, select your friend and choose **Invite to Party**. If
 your party is closed, inviting opens it.
 
 Your friend gets a notification. In their **Social > Friends** list you show up
-as **Invited you to play**, and they can join with **Accept Invite** in
-**Player Details**.
+as **Invited you to play**, and they can join with **Accept Invite** in **Player
+Details**.
 
 > [!NOTE]
 >

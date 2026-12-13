@@ -24,7 +24,7 @@ WEAK symbol<uint64_t(const char *name, uint32_t flags, uint64_t size,
                      void *region)>
     PMem_CreatePool{0x1420C3520, 0x0};
 WEAK symbol<void(uint64_t bytes, uint64_t arg)> PMem_InitPageBudget{0x1420C3F90,
-                                                                0x0};
+                                                                    0x0};
 
 WEAK symbol<const char *> PerLocalClientMemoryName{0x1432A7EE0, 0x0};
 } // namespace pmem

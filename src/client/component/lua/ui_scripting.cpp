@@ -939,7 +939,8 @@ void warn_if_mod_script_shadowed(const std::string &name) {
                 title.empty() ? "The loaded mod" : title, name);
 }
 
-xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {  if (!is_loaded_script(globals.in_require_script) &&
+xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {
+  if (!is_loaded_script(globals.in_require_script) &&
       !is_local_script(filename)) {
     return lua_cod_getrawfile_hook.invoke<xasset::XAssetHeader>(filename);
   }
