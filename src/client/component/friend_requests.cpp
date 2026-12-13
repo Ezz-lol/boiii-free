@@ -60,6 +60,7 @@ std::vector<std::string> master_hosts() {
 }
 
 std::vector<sockaddr_in> master_addresses() {
+  static winsock_init init{};
   std::vector<sockaddr_in> addresses;
   for (const std::string &host : master_hosts()) {
     std::string name = host;
@@ -97,7 +98,6 @@ std::vector<sockaddr_in> master_addresses() {
 class master_connection {
 public:
   explicit master_connection(const sockaddr_in &address) : address_(address) {
-    static winsock_init init{};
     socket_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (socket_ != INVALID_SOCKET) {
       const DWORD timeout = RECEIVE_TIMEOUT_MS;
