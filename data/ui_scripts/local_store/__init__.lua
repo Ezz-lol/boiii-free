@@ -17,6 +17,24 @@ require("ui.uieditor.widgets.CAC.Customization.CACGenericButton")
 require("ui.uieditor.menus.ZM.MegaChewFactory")
 require("ui.uieditor.menus.ZM.GobbleGumCookbook")
 
+if CoD.GobbleGumCookbook_FreeDistillsListItem then
+  local originalFreeDistillsNew = CoD.GobbleGumCookbook_FreeDistillsListItem.new
+  CoD.GobbleGumCookbook_FreeDistillsListItem.new = function(menu, controller)
+    local item = originalFreeDistillsNew(menu, controller)
+    local clips = item.clipsPerState and item.clipsPerState.DefaultState
+    for _, name in ipairs({ "DefaultClip", "Focus" }) do
+      local clip = clips and clips[name]
+      if clip and item.icon then
+        clips[name] = function(...)
+          clip(...)
+          item.icon:setAlpha(1)
+        end
+      end
+    end
+    return item
+  end
+end
+
 local originalCACGenericButtonNew = CoD.CACGenericButton.new
 CoD.BoiiiDistillPaymentButton = InheritFrom(CoD.CACGenericButton)
 CoD.BoiiiDistillPaymentButton.new = function(menu, controller)
