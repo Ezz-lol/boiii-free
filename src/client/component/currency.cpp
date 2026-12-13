@@ -797,6 +797,9 @@ uint32_t get_currency(ControllerIndex_t controller, int32_t kind) {
 }
 
 constexpr uint32_t ROLL_SELECTION_POOL_SIZE = 3;
+constexpr std::array<std::string_view, 3> FACTORY_POWERUPS{
+    "POWER_BOOST", "DOUBLE_UP", "FREE_VIAL"};
+constexpr uint32_t FACTORY_POWERUP_PERCENT = 4;
 bool spend_vials(ControllerIndex_t controller, uint32_t count) {
 
   if (!validate(controller) || count < 1 || count > 3 ||
@@ -816,30 +819,59 @@ bool spend_vials(ControllerIndex_t controller, uint32_t count) {
   data.set(*used, data.get(*used) + count);
   static std::mt19937 random(std::random_device{}());
   std::uniform_int_distribution<size_t> roll(0, pool.size() - 1);
+  std::uniform_int_distribution<uint32_t> percent(0, 99);
   std::array<gum, ROLL_SELECTION_POOL_SIZE> rolled;
-  std::array<uint32_t, ROLL_SELECTION_POOL_SIZE> quantities{};
+  std::array<std::string_view, ROLL_SELECTION_POOL_SIZE> powerups{};
   for (uint32_t i = 0; i < ROLL_SELECTION_POOL_SIZE; ++i) {
-    rolled[i] = pool[roll(random)];
-    if (i < count) {
-      const std::optional<DDLState> gained =
-          gum_stat(data, rolled[i], "bgbconsumablesgained");
-      if (!gained || !quantity(data, rolled[i])) {
-        return false;
-      }
-      const std::optional<uint32_t> next =
-          accounting::credit(data.get(*gained), 1);
-      if (!next) {
-        return false;
-      }
-      data.set(*gained, *next);
+    const uint32_t chance = percent(random);
+    if (chance < FACTORY_POWERUP_PERCENT * FACTORY_POWERUPS.size()) {
+      powerups[i] = FACTORY_POWERUPS[chance / FACTORY_POWERUP_PERCENT];
+    } else {
+      rolled[i] = pool[roll(random)];
     }
   }
-  for (uint32_t i = 0; i < count; ++i) {
-    const std::optional<uint32_t> value = quantity(data, rolled[i]);
-    if (!value) {
+
+  bool power_boost = false;
+  uint32_t doublers = 0;
+  for (uint32_t i = 0; i < ROLL_SELECTION_POOL_SIZE; ++i) {
+    if (i >= count && !power_boost) {
+      break;
+    }
+    power_boost |= powerups[i] == "POWER_BOOST";
+    doublers += powerups[i] == "DOUBLE_UP";
+  }
+  const uint32_t times = 1u << doublers;
+
+  uint32_t free_vials = 0;
+  std::vector<uint32_t> awarded;
+  for (uint32_t i = 0; i < ROLL_SELECTION_POOL_SIZE; ++i) {
+    if (i >= count && !power_boost) {
+      continue;
+    }
+    if (!powerups[i].empty()) {
+      free_vials += powerups[i] == "FREE_VIAL" ? times : 0;
+      continue;
+    }
+    const std::optional<DDLState> gained =
+        gum_stat(data, rolled[i], "bgbconsumablesgained");
+    if (!gained || !quantity(data, rolled[i])) {
       return false;
     }
-    quantities[i] = *value;
+    const std::optional<uint32_t> next =
+        accounting::credit(data.get(*gained), times);
+    if (!next) {
+      return false;
+    }
+    data.set(*gained, *next);
+    awarded.push_back(i);
+  }
+  if (free_vials) {
+    const std::optional<DDLState> gained =
+        player_stat(data, "BGB_TOKENS_GAINED");
+    if (!gained) {
+      return false;
+    }
+    data.set(*gained, data.get(*gained) + free_vials);
   }
   if (!data.commit()) {
     return false;
@@ -847,17 +879,21 @@ bool spend_vials(ControllerIndex_t controller, uint32_t count) {
   *game::loot::s_lastResult.get() = {};
   for (uint32_t i = 0; i < ROLL_SELECTION_POOL_SIZE; ++i) {
     LootResultItem &entry = game::loot::s_lastResult->all[i];
-    entry.itemId = rolled[i].id;
+    entry.itemId = powerups[i].empty() ? rolled[i].id : 0;
     entry.itemQuantity = 1;
-    strscpy(entry.itemName, rolled[i].reference);
-    if (i < count) {
-      game::loot::s_lastResult->granted[i] = entry;
-      game::loot::s_lastResult->granted[i].itemQuantity = 1;
-      LiveInventory_UpdateItemQuantity(controller, rolled[i].id, quantities[i],
-                                       0, 0, 0);
-    }
+    strscpy(entry.itemName, powerups[i].empty() ? rolled[i].reference.data()
+                                                : powerups[i].data());
   }
-  LiveInventory_UpdatePlayerBalance(controller, 3, *balance - count);
+  for (size_t slot = 0; slot < awarded.size(); ++slot) {
+    const gum &item = rolled[awarded[slot]];
+    game::loot::s_lastResult->granted[slot] =
+        game::loot::s_lastResult->all[awarded[slot]];
+    game::loot::s_lastResult->granted[slot].itemQuantity = times;
+    LiveInventory_UpdateItemQuantity(controller, item.id,
+                                     quantity(data, item).value_or(0), 0, 0, 0);
+  }
+  LiveInventory_UpdatePlayerBalance(controller, 3,
+                                    *balance - count + free_vials);
   game::loot::s_lastResult->result = LootResultType::SUCCESS;
   game::loot::s_lastResult->isValid = true;
   return true;
