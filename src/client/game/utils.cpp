@@ -190,13 +190,10 @@ bool access_active_client(
                      : access_client(*svs_clients_cl, client_num, callback);
 }
 
-const std::vector<std::string> &get_registered_dvar_names() {
-  static const std::vector<std::string> result = []() {
-    std::vector<std::string> result;
-    registered_dvar_names.access(
-        [&result](const std::vector<std::string> &names) { result = names; });
-    return result;
-  }();
+std::vector<std::string> get_registered_dvar_names() {
+  std::vector<std::string> result;
+  registered_dvar_names.access(
+      [&result](const std::vector<std::string> &names) { result = names; });
   return result;
 }
 

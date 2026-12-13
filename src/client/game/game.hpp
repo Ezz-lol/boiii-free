@@ -26,7 +26,7 @@ const std::filesystem::path &get_data_path();
 const std::filesystem::path &get_game_path();
 const std::filesystem::path &get_boiii_dir_path();
 bool set_game_path(const std::filesystem::path &path);
-const std::vector<std::string> &get_registered_dvar_names();
+std::vector<std::string> get_registered_dvar_names();
 size_t get_registered_dvar_name_count();
 
 } // namespace game

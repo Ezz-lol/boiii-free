@@ -657,7 +657,7 @@ void merge_dynamic_names() {
     return;
   }
 
-  const std::vector<std::string> &custom_dvars =
+  const std::vector<std::string> custom_dvars =
       game::get_registered_dvar_names();
   std::vector<std::string> custom_commands =
       command::get_registered_command_names();
