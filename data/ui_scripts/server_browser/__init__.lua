@@ -833,17 +833,23 @@ CoD.ServerBrowserRowInternal.new = function(menu, controller)
   botCount:setTTF("fonts/RefrigeratorDeluxe-Regular.ttf")
   botCount:setAlignment(Enum.LUIAlignment.LUI_ALIGNMENT_LEFT)
   botCount:setAlignment(Enum.LUIAlignment.LUI_ALIGNMENT_TOP)
+  local function updateBotCountAlpha()
+    botCount:setAlpha((self._zombies and (self._botCount or 0) <= 0) and 0 or 1)
+  end
   botCount:linkToElementModel(self, "botCount", true, function(model)
     local _botCount = Engine.GetModelValue(model)
     if _botCount then
       botCount:setText("[" .. Engine.Localize(_botCount) .. "]")
+      self._botCount = tonumber(_botCount) or 0
+      updateBotCountAlpha()
     end
   end)
   botCount:setRGB(0.6, 0.6, 0.6)
   botCount:linkToElementModel(self, "zombies", true, function(model)
     local zombies = Engine.GetModelValue(model)
     if zombies ~= nil then
-      botCount:setAlpha(zombies and 0 or 1)
+      self._zombies = zombies
+      updateBotCountAlpha()
     end
   end)
   self:addElement(botCount)
