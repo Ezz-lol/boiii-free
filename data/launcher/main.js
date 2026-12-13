@@ -6032,9 +6032,20 @@
           "</strong> uses the release launcher and game files.") +
         " Restart the launcher now to load them?",
       function () {
+        var result;
         try {
-          getExternal().restartLauncher(value);
-        } catch (e) {}
+          result = String(getExternal().restartLauncher(value));
+        } catch (e) {
+          result = "error:" + (e && e.message ? e.message : e);
+        }
+        if (result.indexOf("error") === 0) {
+          showMessage(
+            "Restart failed",
+            "The launcher couldn't restart itself (" +
+              result.replace(/^error:?\s*/, "") +
+              "). Close it and open boiii.exe again to load the selected version."
+          );
+        }
       },
       "Restart"
     );

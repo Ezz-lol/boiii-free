@@ -3958,7 +3958,11 @@ bool run() {
           }
           AllowSetForegroundWindow(ASFW_ANY);
           if (!restart_launcher_process()) {
-            return CComVariant("error");
+            const DWORD error = GetLastError();
+            return CComVariant(
+                ("error:" + std::to_string(error) + " " +
+                 std::system_category().message(static_cast<int>(error)))
+                    .c_str());
           }
           *run_game = false;
           window.get_window()->close();
