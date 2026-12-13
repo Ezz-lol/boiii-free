@@ -134,16 +134,21 @@ const char *SteamAPI_GetSteamInstallPath() {
     return install_path.data();
   }
 
-  HKEY reg_key;
-  if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\WOW6432Node\\Valve\\Steam",
-                    0, KEY_QUERY_VALUE, &reg_key) == ERROR_SUCCESS) {
+  const std::tuple<HKEY, const char *, const char *> keys[] = {
+      {HKEY_LOCAL_MACHINE, "Software\\WOW6432Node\\Valve\\Steam",
+       "InstallPath"},
+      {HKEY_LOCAL_MACHINE, "Software\\Valve\\Steam", "InstallPath"},
+      {HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath"},
+  };
+  for (const auto &[root, key, value] : keys) {
     char path[MAX_PATH] = {0};
     DWORD length = sizeof(path);
-    RegQueryValueExA(reg_key, "InstallPath", nullptr, nullptr,
-                     reinterpret_cast<BYTE *>(path), &length);
-    RegCloseKey(reg_key);
-
-    install_path = path;
+    if (RegGetValueA(root, key, value, RRF_RT_REG_SZ, nullptr, path,
+                     &length) == ERROR_SUCCESS &&
+        *path && ::utils::io::file_exists(std::string(path) + "/steam.exe")) {
+      install_path = std::filesystem::path(path).make_preferred().string();
+      break;
+    }
   }
 
   return install_path.data();

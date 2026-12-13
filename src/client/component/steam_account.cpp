@@ -226,9 +226,10 @@ bool open_session() {
 std::filesystem::path steam_executable() {
   wchar_t buffer[MAX_PATH]{};
   DWORD size = sizeof(buffer);
+  std::error_code ec;
   if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamExe",
                    RRF_RT_REG_SZ, nullptr, buffer, &size) == ERROR_SUCCESS &&
-      *buffer) {
+      *buffer && std::filesystem::exists(buffer, ec)) {
     return buffer;
   }
   const char *install_path = steam::SteamAPI_GetSteamInstallPath();
