@@ -2,9 +2,11 @@ if Engine.GetCurrentMap() ~= "core_frontend" or not CoD.LobbyBase or not CoD.Lob
   return
 end
 
-local modded = type(Engine.IsUsingMods) == "function"
-  and Engine.IsUsingMods()
-  and (type(Engine.UsingModsUgcName) ~= "function" or Engine.UsingModsUgcName() ~= "usermaps")
+local function isModded()
+  return type(Engine.IsUsingMods) == "function"
+    and Engine.IsUsingMods()
+    and (type(Engine.UsingModsUgcName) ~= "function" or Engine.UsingModsUgcName() ~= "usermaps")
+end
 
 pcall(require, "ui.uieditor.menus.GameSettings.GameSettings_Bots")
 
@@ -12,10 +14,10 @@ local function isZombies()
   return Engine.CurrentSessionMode() == Enum.eModes.MODE_ZOMBIES
 end
 
-if not modded and DataSources.ChangeMapMaps then
+if DataSources.ChangeMapMaps then
   local prepareMaps = DataSources.ChangeMapMaps.prepare
   DataSources.ChangeMapMaps.prepare = function(...)
-    if not isZombies() then
+    if not isZombies() or isModded() then
       return prepareMaps(...)
     end
     local startswith = LUI.startswith
@@ -205,7 +207,7 @@ CoD.LobbyMenus.AddButtonsForTarget = function(controller, id)
   for index, button in ipairs(result) do
     if changeMap and button.optionDisplay == changeMap then
       local added = {}
-      if modded then
+      if isModded() then
         if CoD.ZMMapHasCharacterSelect and CoD.ZMMapHasCharacterSelect() then
           table.insert(added, newButton("CHOOSE CHARACTER", openCharacterSelect, "btnZMCharacterSelect"))
         end
