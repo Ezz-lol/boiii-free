@@ -6090,7 +6090,40 @@
     url: "https://r2.ezz.lol/boiii/beta/boiii.exe",
     name: "versions/boiii-beta.exe",
   };
-  addVersionOption("beta", "Beta (Experimental)", true);
+  var betaInvite = document.getElementById("betaInvite");
+  if (betaInvite) {
+    betaInvite.onclick = function () {
+      betaInvite.hidden = true;
+      pickVersion("beta", "Beta (Experimental)");
+    };
+  }
+
+  function offerBeta() {
+    if (versionOptions && !versionOptions.querySelector('[data-value="beta"]')) {
+      addVersionOption("beta", "Beta (Experimental)", true);
+    }
+    if (betaInvite) betaInvite.hidden = loadedIsBeta() || _selectedVersion === "beta";
+  }
+
+  if (loadedIsBeta() || readStoredVersion() === "beta") {
+    offerBeta();
+  } else {
+    var betaXhr = new XMLHttpRequest();
+    betaXhr.open(
+      "GET",
+      "https://api.github.com/repos/Ezz-lol/boiii-free/compare/main...beta",
+      true
+    );
+    betaXhr.onreadystatechange = function () {
+      if (betaXhr.readyState !== 4) return;
+      var ahead = 1;
+      try {
+        if (betaXhr.status === 200) ahead = JSON.parse(betaXhr.responseText).ahead_by;
+      } catch (e) {}
+      if (ahead > 0) offerBeta();
+    };
+    betaXhr.send();
+  }
 
   fetchReleases();
 
