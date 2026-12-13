@@ -256,6 +256,15 @@ local function refreshRequestsTab()
   end
 end
 
+local function setEmptyText(widget)
+  if widget.noRecentPlayers then
+    widget.noRecentPlayers:setText(
+      currentTab() == "requests" and "You have no friend requests."
+        or Engine.Localize("MENU_THERE_ARE_NO_RECENT_PLAYERS")
+    )
+  end
+end
+
 local function sourceForTab(tab)
   if tab == "recent" then
     return {
@@ -304,18 +313,28 @@ local customSocialPlayers = {
     end
 
     list.updateModels(controller, list, 0, list.numElementsInList)
-    if list.socialUpdateSubscription then
-      list:removeSubscription(list.socialUpdateSubscription)
-    end
-    list.socialUpdateSubscription = list:subscribeToModel(updateModel, function()
+    local function refresh()
       refreshRequestsTab()
       if list.boiiiPlayers then
         list.boiiiPlayers = sourceForTab(currentTab())
         RefreshListFindSelectedXuid(controller, list)
         local widget = list:getParent()
         if widget then
+          setEmptyText(widget)
           widget:processEvent({ name = "update_state", menu = list.menu })
         end
+      end
+    end
+    if list.socialUpdateSubscription then
+      list:removeSubscription(list.socialUpdateSubscription)
+    end
+    list.socialUpdateSubscription = list:subscribeToModel(updateModel, refresh, false)
+    if list.socialTabSubscription then
+      list:removeSubscription(list.socialTabSubscription)
+    end
+    list.socialTabSubscription = list:subscribeToModel(Engine.CreateModel(socialRoot, "tab"), function()
+      if isOurTab() then
+        refresh()
       end
     end, false)
     if not list.boiiiFriendsRefreshTimer then
@@ -353,6 +372,10 @@ local customSocialPlayers = {
     if list.socialUpdateSubscription then
       list:removeSubscription(list.socialUpdateSubscription)
       list.socialUpdateSubscription = nil
+    end
+    if list.socialTabSubscription then
+      list:removeSubscription(list.socialTabSubscription)
+      list.socialTabSubscription = nil
     end
     if list.boiiiFriendsRefreshTimer then
       list.boiiiFriendsRefreshTimer:close()
@@ -601,9 +624,7 @@ require("ui.uieditor.widgets.Social.Social_RecentPlayers")
 local nativeRecentPlayersNew = CoD.Social_RecentPlayers.new
 CoD.Social_RecentPlayers.new = function(menu, controller)
   local widget = nativeRecentPlayersNew(menu, controller)
-  if currentTab() == "requests" and widget.noRecentPlayers then
-    widget.noRecentPlayers:setText("You have no friend requests.")
-  end
+  setEmptyText(widget)
   return widget
 end
 
