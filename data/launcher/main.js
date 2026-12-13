@@ -5318,6 +5318,11 @@
     missing: "That friend request is no longer available.",
     expired: "The master server didn't accept the request in time. Try again.",
     invalid: "The master server rejected the request.",
+    badkey:
+      "Your identity key couldn't be used to sign the request. Restart the launcher. If it keeps happening, make sure your antivirus isn't blocking %LOCALAPPDATA%\\boiii\\user.",
+    badsig:
+      "The master server couldn't verify your identity. Restart the launcher. If it keeps happening, make sure your antivirus isn't blocking %LOCALAPPDATA%\\boiii\\user.",
+    badid: "That friend code isn't valid. Copy it again and make sure no digits are missing.",
     notfound:
       "No online player has that name. They need the launcher or game open, or you can use their friend code.",
     ambiguous:

@@ -59,27 +59,38 @@ std::vector<std::string> master_hosts() {
   return hosts;
 }
 
-std::optional<sockaddr_in> resolve(const std::string &host) {
-  std::string name = host;
-  std::string port = "20810";
-  const size_t separator = host.rfind(':');
-  if (separator != std::string::npos) {
-    name = host.substr(0, separator);
-    port = host.substr(separator + 1);
+std::vector<sockaddr_in> master_addresses() {
+  std::vector<sockaddr_in> addresses;
+  for (const std::string &host : master_hosts()) {
+    std::string name = host;
+    std::string port = "20810";
+    const size_t separator = host.rfind(':');
+    if (separator != std::string::npos) {
+      name = host.substr(0, separator);
+      port = host.substr(separator + 1);
+    }
+
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    addrinfo *result{};
+    if (getaddrinfo(name.c_str(), port.c_str(), &hints, &result) != 0)
+      continue;
+
+    for (const addrinfo *entry = result; entry; entry = entry->ai_next) {
+      sockaddr_in address{};
+      std::memcpy(&address, entry->ai_addr,
+                  std::min<size_t>(sizeof(address), entry->ai_addrlen));
+      const bool known = std::ranges::any_of(addresses, [&](const sockaddr_in &other) {
+        return other.sin_addr.s_addr == address.sin_addr.s_addr &&
+               other.sin_port == address.sin_port;
+      });
+      if (!known)
+        addresses.push_back(address);
+    }
+    freeaddrinfo(result);
   }
-
-  addrinfo hints{};
-  hints.ai_family = AF_INET;
-  hints.ai_socktype = SOCK_DGRAM;
-  addrinfo *result{};
-  if (getaddrinfo(name.c_str(), port.c_str(), &hints, &result) != 0 || !result)
-    return std::nullopt;
-
-  sockaddr_in address{};
-  std::memcpy(&address, result->ai_addr,
-              std::min<size_t>(sizeof(address), result->ai_addrlen));
-  freeaddrinfo(result);
-  return address;
+  return addresses;
 }
 
 class master_connection {
@@ -170,12 +181,9 @@ std::optional<std::string> signed_request(const std::string &action,
   if (public_key.empty())
     return std::nullopt;
 
-  for (const std::string &host : master_hosts()) {
-    const std::optional<sockaddr_in> address = resolve(host);
-    if (!address)
-      continue;
+  for (const sockaddr_in &address : master_addresses()) {
+    master_connection connection(address);
 
-    master_connection connection(*address);
     if (!connection.send("friendChallenge", "1"))
       continue;
 
@@ -188,8 +196,13 @@ std::optional<std::string> signed_request(const std::string &action,
                                 std::to_string(target) + " " +
                                 clean_name(own_name);
     const std::string signature = auth::sign_message(message);
-    if (signature.empty())
-      return std::nullopt;
+    utils::cryptography::ecc::key public_key_check{};
+    public_key_check.set(public_key);
+    if (signature.empty() || !utils::cryptography::ecc::verify_message(
+                                 public_key_check, message, signature))
+      return reply == "friendResult"
+                 ? std::optional<std::string>(action + " 0 badkey")
+                 : std::nullopt;
 
     const std::string payload =
         "1 " + utils::cryptography::base64::encode(public_key) + " " +
@@ -343,12 +356,9 @@ std::vector<presence> lookup_presence(const std::vector<uint64_t> &ids) {
     token.push_back(
         "0123456789abcdef"[utils::cryptography::random::get_integer() % 16]);
 
-  for (const std::string &host : master_hosts()) {
-    const std::optional<sockaddr_in> address = resolve(host);
-    if (!address)
-      continue;
+  for (const sockaddr_in &address : master_addresses()) {
+    master_connection connection(address);
 
-    master_connection connection(*address);
     for (const uint64_t id : ids)
       connection.send("friendLookup", "1 " + token + " " + std::to_string(id));
 
@@ -397,12 +407,9 @@ std::vector<profile> lookup_profiles(const std::vector<uint64_t> &ids) {
     return result;
 
   std::scoped_lock lock(transaction_mutex);
-  for (const std::string &host : master_hosts()) {
-    const std::optional<sockaddr_in> address = resolve(host);
-    if (!address)
-      continue;
+  for (const sockaddr_in &address : master_addresses()) {
+    master_connection connection(address);
 
-    master_connection connection(*address);
     std::string request = "1";
     for (size_t i = 0; i < ids.size() && i < 64; ++i)
       request += " " + std::to_string(ids[i]);
