@@ -74,14 +74,19 @@ if DataSources.ChangeMapMaps then
   DataSources.ChangeMapMaps.prepare = function(...)
     local mapsTable = CoD.mapsTable
     local sessionModeIsMode = Engine.SessionModeIsMode
+    local isMpStillDownloading = Engine.IsMpStillDownloading
     Engine.SessionModeIsMode = function(mode, ...)
       return mode ~= CoD.SESSIONMODE_OFFLINE and sessionModeIsMode(mode, ...)
+    end
+    Engine.IsMpStillDownloading = function()
+      return false
     end
     if CoD.gameModeEnum == Enum.eModes.MODE_ZOMBIES then
       CoD.mapsTable = zombiesMapsTable()
     end
     local result = { pcall(prepareMaps, ...) }
     Engine.SessionModeIsMode = sessionModeIsMode
+    Engine.IsMpStillDownloading = isMpStillDownloading
     CoD.mapsTable = mapsTable
     if not result[1] then
       error(result[2])
