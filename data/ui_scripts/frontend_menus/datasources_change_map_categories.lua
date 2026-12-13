@@ -72,16 +72,21 @@ end
 if DataSources.ChangeMapMaps then
   local prepareMaps = DataSources.ChangeMapMaps.prepare
   DataSources.ChangeMapMaps.prepare = function(...)
-    if CoD.gameModeEnum ~= Enum.eModes.MODE_ZOMBIES then
-      return prepareMaps(...)
-    end
     local mapsTable = CoD.mapsTable
-    CoD.mapsTable = zombiesMapsTable()
-    local ok, err = pcall(prepareMaps, ...)
-    CoD.mapsTable = mapsTable
-    if not ok then
-      error(err)
+    local sessionModeIsMode = Engine.SessionModeIsMode
+    Engine.SessionModeIsMode = function(mode, ...)
+      return mode ~= CoD.SESSIONMODE_OFFLINE and sessionModeIsMode(mode, ...)
     end
+    if CoD.gameModeEnum == Enum.eModes.MODE_ZOMBIES then
+      CoD.mapsTable = zombiesMapsTable()
+    end
+    local result = { pcall(prepareMaps, ...) }
+    Engine.SessionModeIsMode = sessionModeIsMode
+    CoD.mapsTable = mapsTable
+    if not result[1] then
+      error(result[2])
+    end
+    return unpack(result, 2)
   end
 end
 
