@@ -4,6 +4,7 @@
 #include "sv.hpp"
 
 #include <game/impl/sl/sl.hpp>
+#include <game/structs/bg/cache.hpp>
 
 namespace game {
 namespace sv {
@@ -35,8 +36,13 @@ void SV_SetConfigString_Impl(const int32_t index, const char *val) {
     if (cfgstr != 0) {
       const char *set_val = val == nullptr ? "" : val;
       if (strcmp(set_val, sl::SL_ConvertToString(cfgstr)) != 0) {
+        // Late joiners should see the same casing as live HUD updates.
+        using bg::cache::ConfigStringStart;
+        const bool localized = index >= +ConfigStringStart::LocalizedString &&
+                               index < +ConfigStringStart::DebugString;
+
         sl::SL_RemoveRefToStringFree_ThreadSafe(cfgstr);
-        cfgstr = index > 0xE2C
+        cfgstr = localized || index > 0xE2C
                      ? sl::SL_GetString(set_val, SL_STRING_USER, SL_STRING_TYPE)
                      : sl::SL_GetLowercaseString(set_val, SL_STRING_USER,
                                                  SL_STRING_TYPE);
