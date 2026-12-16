@@ -40,6 +40,7 @@ constexpr const char *COMPATIBILITY_COMMANDS[] = {
 
 game::EngineDependentDvar sv_auto_gametype_settings;
 utils::hook::detour SV_MapRotate_f_hook;
+utils::hook::detour exit_level_hook;
 
 std::string next_rotation_gametype(std::string_view rotation) {
   std::istringstream tokens{std::string(rotation)};
@@ -93,7 +94,14 @@ void register_server_compatibility_commands() {
 }
 } // namespace
 
-void trigger_map_rotation() {
+void exit_level(game::scr::scriptInstance_t inst) {
+  if (game::get_dvar_string("sv_lobby_mode") == "arena") {
+    const auto skip = game::get_dvar("sv_skip_lobby");
+    if (skip.nonnull() && skip.to_string() == "0") {
+      exit_level_hook.invoke<void>(inst);
+      return;
+    }
+  }
   scheduler::once(
       [] {
         const std::optional<std::string_view> maprotation = game::maprotation();
@@ -129,7 +137,7 @@ struct component final : server_component {
                                SV_MapRotate_f_ExecGametypeSettings);
 
     // Hook GScr_ExitLevel
-    utils::hook::jump(0x1402D1AA0_g, trigger_map_rotation);
+    exit_level_hook.create(0x1402D1AA0_g, exit_level);
 
     sv_lan_only = game::register_dvar_bool(
         "sv_lanOnly", false, game::dvarFlags_e::NONE, "Don't send heartbeats");

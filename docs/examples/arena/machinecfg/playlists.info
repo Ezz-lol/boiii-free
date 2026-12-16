@@ -1,0 +1,206 @@
+///////////////////////////////////////////////////////////////////////////
+// SERVER SETTINGS
+///////////////////////////////////////////////////////////////////////////
+settings
+
+///////////////////////////////////////////////////////////////////////////
+// GAMETYPES
+///////////////////////////////////////////////////////////////////////////
+gametype tdm
+script tdm
+
+gametype dm
+script dm
+
+gametype ctf
+script ctf
+
+gametype dom
+script dom
+
+
+///////////////////////////////////////////////////////////////////////////
+// PLAYLISTS
+///////////////////////////////////////////////////////////////////////////
+gametype arena_ctf_pro
+nameref PLAYLIST_GAMETYPE_HS_CTF
+script ctf
+rule gts scorelimit 0    // Capture Limit: unlimited
+rule gts playerRespawnDelay 7.5    // Respawn Delay: 7.5 Seconds
+rule gts cumulativeRoundScores 1    // Win Condition
+rule gts teamKillPunishCount 5    // Number of teamkills before kicking: 3
+rule gts teamKillPointLoss 1    // Player will lose points for teamkills: true
+rule gts inactivityKick 60
+
+gametype arena_sd_pro
+nameref PLAYLIST_GAMETYPE_ARENA_SD
+script sd
+rule gts timelimit 1.5    // Time Limit: 1.5 Minutes
+rule gts defuseTime 7.5    // Defuse Time: 7.5 Seconds
+rule gts silentPlant 1    // Silent Plant: True
+rule gts scoreLimit 6    // Round Win Limit: 6 Rounds
+rule gts teamKillPunishCount 3    // Number of teamkills before kicking: 3
+rule gts teamKillPointLoss 1    // Player will lose points for teamkills: true
+rule gts inactivityKick 60
+
+gametype arena_ball_pro
+nameref PLAYLIST_GAMETYPE_HS_BALL
+script ball
+rule gts playerRespawnDelay 5    // Respawn Delay: 5 Seconds
+rule gts roundScoreLimit 0    // Round Score Limit: 0
+rule gts teamKillPunishCount 5    // Number of teamkills before kicking: 3
+rule gts teamKillPointLoss 1    // Player will lose points for teamkills: true
+rule gts inactivityKick 60
+
+gametype arena_koth_pro
+nameref PLAYLIST_GAMETYPE_ARENA_KOTH
+script koth
+rule gts spawnsuicidepenalty 3    // Suicide Penalty in KOTH : 3 seconds
+rule gts teamKillPunishCount 5    // Number of teamkills before kicking: 3
+rule gts teamKillPointLoss 1    // Player will lose points for teamkills: true
+rule gts inactivityKick 60
+
+maplist arena_ctf
+mp_stronghold
+mp_veiled
+mp_apartments
+mp_spire
+
+maplist arena_sd
+mp_veiled
+mp_redwood
+mp_spire
+mp_ethiopia
+mp_stronghold
+mp_apartments
+mp_infection
+
+maplist arena_ball
+mp_apartments
+mp_spire
+mp_infection
+mp_veiled
+
+maplist arena_koth
+mp_spire
+mp_stronghold
+mp_veiled
+mp_apartments
+
+category arena
+sessionmode mp
+nameref PLAYLIST_CATEGORY_ARENA
+description english "Competitive maps and game modes where players are ranked. Specialist draft and Bans and Protects are enabled. Friendly fire enabled."
+icon playlist_arena
+filter arenamatch
+unlockxp 0
+
+playlist 1
+rule party_minplayers 1
+mp_apartments,tdm
+mp_biodome,dom
+mp_apartments,ctf
+mp_biodome,tdm
+
+playlist 2
+rule party_minplayers 1
+mp_chinatown,tdm
+mp_ethiopia,tdm
+
+playlist 3
+rule party_minplayers 1
+mp_havoc,tdm
+mp_infection,tdm
+
+playlist 4
+rule party_minplayers 1
+mp_metro,tdm
+mp_redwood,tdm
+
+playlist 5
+rule party_minplayers 1
+mp_sector,tdm
+mp_spire,tdm
+
+playlist 6
+rule party_minplayers 1
+mp_stronghold,tdm
+mp_veiled,tdm
+
+// must have a hard return after this line
+
+playlist 40
+name english "Pro Series"
+maxparty 4
+maxlocalplayers 1
+categories arena
+arenaSlot 0
+icon playlist_arena_champions
+rule party_minplayers 8
+rule party_maxplayers 8
+rule gts pregamedraftenabled 1    // enable Specialist Selection
+rule gts pregameitemvoteenabled 1   // Ban/Protect
+rule gts pregamescorestreakmodifytime 20 // Scorestreak Selection Timer in seconds
+rule gts pregamedraftroundtime 20   // Draft round timer in seconds
+rule gts pregamecacmodifytime 90    // CAC Modify timer in seconds
+rule gts pregameprestagetime 3    // Pre-game Stage Timer in seconds
+rule gts pregameItemVoteRoundTime 30    // Protect/Ban timer in seconds
+rule gts friendlyfiretype 1    // Friendly Fire: Enabled
+rule gts disableThirdPersonSpectating 1 // No 3rd person spectating
+rule gts voipKillersHearVictim 0    // No VOIP to killer
+rule gts allowBattleChatter 0    // No Battlechatter
+rule gts allowMapScripting 0    // Map Interactivity set to No
+rule gts roundStartExplosiveDelay 0    // Time to use grenades: 0
+rule gts restricteditems 199 1  // Restrict UAV
+rule gts restricteditems 202 1  // Restrict Care Package
+rule gts restricteditems 213 1  // Restrict HATR
+rule gts restricteditems 58 1  // Restrict XM-53
+rule gts restricteditems 151 1  // Restrict Ghost
+rule gts restricteditems 168 1  // Restrict Sixth Sense
+rule gts restricteditems 161 1  // Restrict Tracker
+rule gts restricteditems 65 1  // Restrict Trip Mine
+rule gts restricteditems 75 1  // Restrict Shock Charge
+rule gts restricteditems 64 1  // Restrict C4
+rule gts restricteditems 203 1  // Restrict Guardian
+rule gts restricteditems 207 1  // Restrict Sentry
+rule gts restricteditems 54 1  // Restrict Crossbow
+rule gts restricteditems 8 1    // Restrict Marshal
+rule gts restricteditems 28 1   // Restrict Garand
+rule gts restricteditems 17 1 // Restrict HG 40
+rule gts restricteditems 45 1 // Restrict Interdiction
+rule gts restricteditems 57 1 // Restrict Multi-Launcher
+rule gts restricteditems 29 1 // Restrict Famas
+rule gts restricteditems 56 1 // Restrict Banshii
+rule gts restricteditems 47 1 // Restrict Rift E9
+rule gts restricteditems 92 1 // Restrict Gambler Ability
+rule gts restricteditems 93 1 // Restrict Rogue Ability
+rule gts restricteditems 7 1 // Restrict ar_peacekeeper
+rule gts restricteditems 35 1 // Restrict lmg_infinite
+rule gts restricteditems 46 1 // Restrict sniper_double
+rule gts restricteditems 123 1 // Restrict special_discgun
+rule gts restricteditems 19 1 // Restrict smg_nailgun
+rule gts restricteditems 36 1 // Restrict ar_pulse
+rule gts restricteditems 18 1 // Restrict smg_rechamber
+rule gts restricteditems 37 1 // Restrict ar_m16
+rule gts restricteditems 38 1 // Restrict smg_ppsh
+rule gts restricteditems 126 1 // Restrict ar_galil
+rule gts restricteditems 127 1 // Restrict knife_ballistic
+rule gts restricteditems 48 1 // Restrict pistol_m1911
+rule gts restricteditems 16 1 // Restrict smg_ak74u
+rule gts restricteditems 27 1 // Restrict ar_an94
+rule gts restricteditems 39 1 // Restrict launcher_ex41
+rule gts restricteditems 44 1 // Restrict shotgun_olympia
+rule gts restricteditems 34 1 // Restrict smg_msmc
+rule gts restricteditems 98 1 // Restrict sniper_xpr50
+rule gts restricteditems 128 1 // Restrict lmg_rpk
+rule gts restricteditems 110 1 // Restrict smg_sten
+rule gts restricteditems 130 1 // Restrict sniper_mosin
+rule gts restricteditems 129 1 // Restrict ar_m14
+rule gts restrictedattachments 27 weaponindex 54 1  // Restrict LRx2
+rule gts restrictedattachments 36 weaponindex 54 1  // Restrict Tri-Bolt
+rule gts restrictedattachments 39 weaponindex 54 1  // Restrict Bayonet
+rule gts loadoutKillstreaksEnabled 1    // Enable Scorestreaks
+arena_koth,arena_koth_pro,1
+arena_ball,arena_ball_pro,1
+arena_sd,arena_sd_pro,1
+arena_ctf,arena_ctf_pro,1

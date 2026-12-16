@@ -18,6 +18,7 @@ struct server {
   bool handled{false};
   game::net::netadr_t address{};
   gameserveritem_t server_item{};
+  bool arena{false};
 };
 
 void *const internet_request = reinterpret_cast<void *>(1);
@@ -135,6 +136,13 @@ void handle_server_respone(
 
     auto &srv = srvs[i];
     srv.handled = true;
+    srv.arena =
+        success && info.get("dedicated") == "1" &&
+        (info.get("arena") == "1" ||
+         (info.get("playmode") ==
+              std::to_string(static_cast<int>(game::eModes::MULTIPLAYER)) &&
+          info.get("gamemode") ==
+              std::to_string(static_cast<int>(game::eGameModes::LEAGUE))));
     srv.server_item = create_server_item(host, info, ping, success);
 
     for (const auto &entry : srvs) {
@@ -196,7 +204,8 @@ void ping_server(const game::net::netadr_t &server,
 
 bool is_lan_host(const ::utils::info_string &info) {
   if (info.get("sv_running") != "1") {
-    return false;
+    return info.get("sv_running") == "0" && info.get("dedicated") == "1" &&
+           info.get("lobby") == "game";
   }
   return info.get("dedicated") == "1" ||
          _stricmp(info.get("xuid").c_str(),
@@ -783,14 +792,17 @@ int get_raw_internet_server_count() {
       [](const servers &s) { return static_cast<int>(s.size()); });
 }
 
-gameserveritem_t *get_raw_internet_server_item(const int index) {
+gameserveritem_t *get_raw_internet_server_item(const int index, bool *arena) {
   thread_local gameserveritem_t item{};
   return internet_servers.access<gameserveritem_t *>(
-      [index](const servers &s) -> gameserveritem_t * {
+      [index, arena](const servers &s) -> gameserveritem_t * {
         if (index < 0 || static_cast<size_t>(index) >= s.size()) {
           return nullptr;
         }
         item = s[index].server_item;
+        if (arena) {
+          *arena = s[index].arena;
+        }
         return &item;
       });
 }

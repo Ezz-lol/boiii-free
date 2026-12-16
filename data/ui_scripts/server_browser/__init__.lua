@@ -17,6 +17,7 @@ local activeServerList = nil
 local CUSTOM_TYPE_ALL = 100
 local CUSTOM_TYPE_CAMPAIGN = 101
 local CUSTOM_TYPE_ZOMBIES = 102
+local CUSTOM_TYPE_ARENA = 103
 
 local currentCustomMode = nil
 local filteredServerIndices = nil
@@ -32,13 +33,14 @@ local function isCustomTab()
     or currentCustomMode == "cp"
     or currentCustomMode == "zm"
     or currentCustomMode == "mp"
+    or currentCustomMode == "arena"
 end
 
 local function isValidServer(info)
   if not info or not info.name or info.name == "" then
     return false
   end
-  if not info.gametype or info.gametype == "" then
+  if not info.arena and (not info.gametype or info.gametype == "") then
     return false
   end
   return true
@@ -203,7 +205,9 @@ local function rebuildFilteredIndices()
       if currentCustomMode == "all" then
         modeOk = true
       elseif currentCustomMode == "mp" then
-        modeOk = (info.zombies ~= true) and not (info.campaign and info.campaign == 1)
+        modeOk = (info.zombies ~= true) and not (info.campaign and info.campaign == 1) and info.arena ~= true
+      elseif currentCustomMode == "arena" then
+        modeOk = info.arena == true
       elseif currentCustomMode == "zm" then
         modeOk = (info.zombies == true)
       elseif currentCustomMode == "cp" then
@@ -262,6 +266,7 @@ if SB.RequestServers then
     currentRequestedServerType = serverType
 
     local customModes = { [CUSTOM_TYPE_ALL] = "all", [CUSTOM_TYPE_CAMPAIGN] = "cp", [CUSTOM_TYPE_ZOMBIES] = "zm" }
+    customModes[CUSTOM_TYPE_ARENA] = "arena"
     -- The stock Multiplayer tab is sorted in Lua too, as the engine's sort ranks by total players including bots
     customModes[Enum.SteamServerRequestType.STEAM_SERVER_REQUEST_TYPE_INTERNET] = "mp"
     currentCustomMode = customModes[serverType]
@@ -391,6 +396,13 @@ DataSources.ServerBrowserCategories = ListHelper_SetupDataSource("ServerBrowserC
     models = {
       tabName = "MENU_MULTIPLAYER_CAPS",
       serverType = Enum.SteamServerRequestType.STEAM_SERVER_REQUEST_TYPE_INTERNET,
+    },
+  })
+
+  table.insert(tabs, {
+    models = {
+      tabName = "ARENA",
+      serverType = CUSTOM_TYPE_ARENA,
     },
   })
 
