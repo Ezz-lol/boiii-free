@@ -165,6 +165,22 @@ void close_session() {
   session.friends = nullptr;
 }
 
+std::filesystem::path steam_folder() {
+  wchar_t buffer[MAX_PATH]{};
+  DWORD size = sizeof(buffer);
+  std::error_code ec;
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess",
+                   L"SteamClientDll64", RRF_RT_REG_SZ, nullptr, buffer,
+                   &size) == ERROR_SUCCESS &&
+      *buffer && std::filesystem::exists(buffer, ec)) {
+    return std::filesystem::path(buffer).parent_path();
+  }
+  const char *install_path = steam::SteamAPI_GetSteamInstallPath();
+  if (!install_path || !*install_path)
+    return {};
+  return install_path;
+}
+
 bool open_session() {
   if (session.client && session.user)
     return true;
@@ -176,11 +192,10 @@ bool open_session() {
     return false;
   session.next_attempt = now + RETRY_INTERVAL;
 
-  const char *install_path = steam::SteamAPI_GetSteamInstallPath();
-  if (!install_path || !*install_path)
+  const std::filesystem::path steam_path = steam_folder();
+  if (steam_path.empty())
     return false;
 
-  const std::filesystem::path steam_path = install_path;
   if (!session.client_module) {
     utils::nt::library::load(steam_path / "tier0_s64.dll");
     utils::nt::library::load(steam_path / "vstdlib_s64.dll");
