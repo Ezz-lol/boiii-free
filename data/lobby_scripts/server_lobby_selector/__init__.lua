@@ -7,15 +7,22 @@ local function split_string(str, delimiter)
   return tokens
 end
 
+local lobbyHostStart = Lobby.Actions.LobbyHostStart
+Lobby.Actions.LobbyHostStart = function(controller, mainMode, lobbyType, lobbyMode, maxClients)
+  if lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME and Engine.DvarString(nil, "sv_lobby_mode") == "zm" then
+    if Engine.DvarInt(nil, "com_maxclients") > 18 then
+      Engine.SetDvar("com_maxclients", 18)
+    end
+    maxClients = Engine.DvarInt(nil, "com_maxclients")
+  end
+  return lobbyHostStart(controller, mainMode, lobbyType, lobbyMode, maxClients)
+end
+
 Lobby.Process.CreateDedicatedModsLobby = function(controller, toTarget)
   local lobby_mode = Engine.DvarString(nil, "sv_lobby_mode")
   if lobby_mode ~= "" then
     if lobby_mode == "zm" then
       toTarget = LobbyData.UITargets.UI_ZMLOBBYONLINECUSTOMGAME
-      if Engine.DvarInt(nil, "com_maxclients") > 18 then
-        Engine.SetDvar("com_maxclients", 18)
-      end
-      toTarget.maxClients = Engine.DvarInt(nil, "com_maxclients")
     elseif lobby_mode == "cp" then
       toTarget = LobbyData.UITargets.UI_CPLOBBYONLINECUSTOMGAME
     elseif lobby_mode == "cpzm" then
