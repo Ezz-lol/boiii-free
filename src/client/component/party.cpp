@@ -227,6 +227,12 @@ void launch_from_frontend(const GameModeConfiguration mode,
 
         try {
           const ui_scripting::table globals = lua_globals();
+          if (!globals["Engine"]["IsLobbyActive"](
+                   globals["Enum"]["LobbyType"]["LOBBY_TYPE_PRIVATE"]
+                       .as<int32_t>())[0]
+                   .as<bool>()) {
+            return scheduler::COND_CONTINUE;
+          }
 
           if (!mod_ready) {
             mod_ready = true;
