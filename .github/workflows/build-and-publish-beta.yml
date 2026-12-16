@@ -34,9 +34,13 @@ jobs:
           lfs: false
 
       - name: Setup LLVM
-        uses: ZhongRuoyu/setup-llvm@v0
-        with:
-          llvm-version: 23.1.7
+        shell: pwsh
+        run: |
+          $name = "clang+llvm-23.1.7-x86_64-pc-windows-msvc"
+          curl.exe -sSfL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/$name.tar.xz"
+          tar -xf llvm.tar.xz -C $env:RUNNER_TEMP
+          Remove-Item llvm.tar.xz
+          "$env:RUNNER_TEMP\$name\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: Install premake5
         uses: Jarod42/install-premake5@v7
         with:
