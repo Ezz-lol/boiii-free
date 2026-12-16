@@ -85,5 +85,9 @@ WEAK symbol<void(move::pmove_t *pm, vehicle::VehicleState *vehicleState,
     BG_VehicleAirMove{0x0, 0x1406CD500};
 
 WEAK symbol<uint8_t> BG_PrintClientFieldMismatches_PrintfCall{0x140136987, 0x0};
+WEAK symbol<void *(int32_t heroIndex, int32_t itemType, int32_t itemIndex,
+                   int32_t mode)>
+    BG_GetHeroLoadoutItem{0x1400AD3D0, 0x0};
+WEAK symbol<uint8_t> SetHeroForCACType_GetHeroLoadoutItemCall{0x141E9DF8A, 0x0};
 } // namespace bg
 } // namespace game

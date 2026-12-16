@@ -103,6 +103,15 @@ void fix_amd_cpu_stuttering() {
       scheduler::pipeline::main);
 }
 
+void *get_hero_loadout_item_stub(const int32_t hero_index,
+                                 const int32_t item_type,
+                                 const int32_t item_index, const int32_t mode) {
+  static uint8_t empty_item[0xA8]{};
+  void *item =
+      game::bg::BG_GetHeroLoadoutItem(hero_index, item_type, item_index, mode);
+  return item ? item : empty_item;
+}
+
 bool is_mod_loaded_stub() { return false; }
 
 void patch_is_mod_loaded_checks() {
@@ -734,6 +743,9 @@ public:
       utils::hook::call(
           game::live::stats::LiveStats_CompareStatsVsStableBuffer.offset(0x130),
           return_const<0>);
+      utils::hook::call(
+          game::bg::SetHeroForCACType_GetHeroLoadoutItemCall.get(),
+          get_hero_loadout_item_stub);
     }
 
     cl_yaw_speed = game::register_dvar_float(
