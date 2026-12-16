@@ -46,21 +46,21 @@ bool execute_lua(const std::string &code) {
     const ui_scripting::table lua{globals};
 
     state->m_global->m_bytecodeSharingMode = HksBytecodeSharingMode::ON;
-    const ui_scripting::arguments load_results =
-        lua["loadstring"](code, "toast");
+    const ui_scripting::arguments load_results = lua["pcall"](
+        lua["loadstring"].as<ui_scripting::function>(), code, "toast");
     state->m_global->m_bytecodeSharingMode = HksBytecodeSharingMode::SECURE;
 
-    if (load_results[0].is<ui_scripting::function>()) {
-      const ui_scripting::arguments results = lua["pcall"](load_results);
+    if (load_results[1].is<ui_scripting::function>()) {
+      const ui_scripting::arguments results = lua["pcall"](load_results[1]);
       if (!results[0].as<bool>()) {
         const std::string err = results[1].as<std::string>();
         game::println("[Toast] Lua error: {}", err);
         return false;
       }
       return true;
-    } else if (load_results[1].is<std::string>()) {
-      const std::string err = load_results[1].as<std::string>();
-      game::println("[Toast] Lua compile error: {}", err);
+    } else if (load_results.back().is<std::string>()) {
+      game::println("[Toast] Lua compile error: {}",
+                    load_results.back().as<std::string>());
     }
   } catch (const std::exception &ex) {
     game::println("[Toast] Exception: {}", ex.what());
