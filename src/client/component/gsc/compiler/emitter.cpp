@@ -178,7 +178,7 @@ struct emitter_state {
 
   struct {
     std::vector<LineStartAddress> start_addresses;
-    uint64_t current = 0;
+    uint64_t current = 1;
   } line;
 
   void record_hash(const std::string &name, int32_t line = 0,

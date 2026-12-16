@@ -158,6 +158,7 @@ std::string preprocess_impl(const std::string &source,
       }
       continuation_count++;
     }
+    line_number += continuation_count;
 
     size_t first_nonws = line.find_first_not_of(" \t");
     if (first_nonws != std::string::npos && line[first_nonws] == '#') {
@@ -349,6 +350,7 @@ std::string preprocess_impl(const std::string &source,
           if (!inserted.empty() && inserted.back() != '\n') {
             output += '\n';
           }
+          output += std::format("#line {}\n", line_number);
         } else {
           try {
             std::string normalized_path = insert_path;
