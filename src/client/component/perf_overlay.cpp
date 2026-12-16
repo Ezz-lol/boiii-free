@@ -118,19 +118,30 @@ float size_of(game::EngineDependentDvarMut dvar) {
 
 int32_t measure_fps() {
   using clock = std::chrono::steady_clock;
-  static clock::time_point window_start = clock::now();
-  static int32_t frames = 0;
-  static int32_t fps = 0;
-
-  ++frames;
   const clock::time_point now = clock::now();
-  const std::chrono::duration<float> elapsed = now - window_start;
-  if (elapsed.count() >= 0.5f) {
-    fps = static_cast<int32_t>(std::lround(frames / elapsed.count()));
-    frames = 0;
-    window_start = now;
+  static clock::time_point previous_frame = now;
+  static clock::time_point last_display_update = now;
+  static double average_frame_time = 0.0;
+  static int32_t displayed_fps = 0;
+  constexpr double smoothing_seconds = 0.4;
+  constexpr auto display_interval = std::chrono::milliseconds(100);
+
+  const double frame_time =
+      std::chrono::duration<double>(now - previous_frame).count();
+  previous_frame = now;
+  if (frame_time > 0.0) {
+    const double weight = -std::expm1(-frame_time / smoothing_seconds);
+    average_frame_time = average_frame_time > 0.0
+                             ? std::lerp(average_frame_time, frame_time, weight)
+                             : frame_time;
   }
-  return fps;
+  if (average_frame_time > 0.0 &&
+      (displayed_fps == 0 || now - last_display_update >= display_interval)) {
+    displayed_fps = std::max(
+        1, static_cast<int32_t>(std::lround(1.0 / average_frame_time)));
+    last_display_update = now;
+  }
+  return displayed_fps;
 }
 
 void update_ping() {
