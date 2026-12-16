@@ -64,6 +64,12 @@ void print_asset_log(const std::string_view &message) {
   game::com::Com_Printf(consoleChannel_e::CHANNEL_DONT_FILTER,
                         game::consoleLabel_e::DEFAULT, "%s\n", message.data());
   game::trace("{}", message);
+  if (game::is_server()) {
+    std::istringstream lines{std::string{message}};
+    for (std::string line; std::getline(lines, line);) {
+      game::G_LogPrintf("%s\n", game::I_CleanStr(line.data()));
+    }
+  }
 }
 
 utils::hook::detour db_find_x_asset_header_hook;
