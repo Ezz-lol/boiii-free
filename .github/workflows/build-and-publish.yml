@@ -51,7 +51,7 @@ jobs:
       - name: Setup LLVM
         uses: ZhongRuoyu/setup-llvm@v0
         with:
-          llvm-version: 23
+          llvm-version: 23.1.7
       - name: Install premake5
         uses: Jarod42/install-premake5@v7
         with:
