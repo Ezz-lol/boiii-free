@@ -1,7 +1,6 @@
 local STOCK_MAX = 4
 local MAX_PLAYERS = 18
 local REVIVE_OBJECTIVE = 110
-local SCORE_LIST_ROWS = 8
 local LOBBY_ROWS = 15
 local LOBBY_ROWS_WITH_GUMS = 5
 
@@ -187,32 +186,10 @@ end
 local function addScoreRows(widget, menu, controller)
   local playerList = DataSources.ZMPlayerList.getModel(controller)
   local rows = {}
-  for place = STOCK_MAX, SCORE_LIST_ROWS - 1 do
-    local entry = Engine.CreateModel(playerList, place)
-    Engine.SetModelValue(Engine.CreateModel(entry, "zombieInventoryIcon"), "blacktransparent")
-    Engine.SetModelValue(Engine.CreateModel(entry, "zombieWearableIcon"), "blacktransparent")
-    for name, value in pairs({ zombiePlayerIcon = "blacktransparent", playerScoreShown = 0 }) do
-      local model = Engine.CreateModel(entry, name)
-      if Engine.GetModelValue(model) == nil then
-        Engine.SetModelValue(model, value)
-      end
-    end
-    local row = CoD.ZMScr_ListingSm.new(menu, controller)
-    local top = -26 * (place - STOCK_MAX + 1)
-    row:setLeftRight(true, false, 16.28, 101.28)
-    row:setTopBottom(true, false, top, top + 35)
-    row:setAlpha(0)
-    row:subscribeToGlobalModel(controller, "ZMPlayerList", tostring(place), function(model)
-      row:setModel(model, controller)
-    end)
-    widget:addElement(row)
-    widget["Listing" .. (place + 1)] = row
-    table.insert(rows, row)
-  end
 
   local extraList = Engine.CreateModel(Engine.GetModelForController(controller), "MorePlayersList")
   local extraModels = {}
-  for place = SCORE_LIST_ROWS, MAX_PLAYERS - 1 do
+  for place = STOCK_MAX, MAX_PLAYERS - 1 do
     local entry = Engine.CreateModel(extraList, place)
     Engine.SetModelValue(Engine.CreateModel(entry, "zombieInventoryIcon"), "blacktransparent")
     Engine.SetModelValue(Engine.CreateModel(entry, "zombieWearableIcon"), "blacktransparent")
@@ -238,7 +215,7 @@ local function addScoreRows(widget, menu, controller)
 
   local function portraitsByCharacter(chars)
     local portraits = {}
-    for place = 0, SCORE_LIST_ROWS - 1 do
+    for place = 0, STOCK_MAX - 1 do
       local entry = Engine.GetModel(playerList, place)
       local clientNum = modelValue(entry, "clientNum")
       local portrait = modelValue(entry, "zombiePlayerIcon")
@@ -253,11 +230,18 @@ local function addScoreRows(widget, menu, controller)
   local function refreshExtraRows()
     local team = Engine.GetModel(Engine.GetGlobalModel(), "scoreboard.team1")
     local count = team and Engine.GetModelValue(Engine.GetModel(team, "count")) or 0
+    local shown = {}
+    for place = 0, STOCK_MAX - 1 do
+      local entry = Engine.GetModel(playerList, place)
+      if modelValue(entry, "playerScoreShown") == 1 then
+        shown[modelValue(entry, "clientNum")] = true
+      end
+    end
     local players = {}
     for i = 0, count - 1 do
       local item = Engine.GetModel(team, i)
       local clientNum = item and Engine.GetModelValue(Engine.GetModel(item, "clientNum"))
-      if clientNum and clientNum >= SCORE_LIST_ROWS then
+      if clientNum and not shown[clientNum] then
         local score = tonumber(Engine.GetScoreboardColumnForClient(clientNum, 0)) or 0
         table.insert(players, { clientNum = clientNum, score = score })
       end
@@ -321,12 +305,18 @@ local function addReviveIcons(hud, controller)
   end
 
   local existing = {}
+  local stale = {}
   local child = container:getFirstChild()
   while child do
-    if child.bleedOutClient then
+    if child.bleedOutClient and child.bleedOutClient < STOCK_MAX then
       existing[child.bleedOutClient] = true
+    elseif child.bleedOutClient and not child.update then
+      table.insert(stale, child)
     end
     child = child:getNextSibling()
+  end
+  for _, widget in ipairs(stale) do
+    widget:close()
   end
 
   local bleedingOut = 2 ^ Enum.BleedOutStateFlags.BLEEDOUT_STATE_FLAG_BLEEDING_OUT
@@ -334,7 +324,7 @@ local function addReviveIcons(hud, controller)
   local icons = {}
   for client = STOCK_MAX, MAX_PLAYERS - 1 do
     if not existing[client] then
-      local model = Engine.CreateModel(indicators, "bleedOutModel" .. client)
+      local model = Engine.CreateModel(indicators, "morePlayersBleedOut" .. client)
       Engine.SetModelValue(Engine.CreateModel(model, "playerName"), Engine.GetGamertagForClient(controller, client))
       Engine.SetModelValue(Engine.CreateModel(model, "prompt"), "ZMUI_REVIVE")
       Engine.SetModelValue(Engine.CreateModel(model, "arrowAngle"), 0)
@@ -378,6 +368,9 @@ local function addReviveIcons(hud, controller)
           end
         end
         if wanted ~= shownFlags then
+          if shownFlags == 0 then
+            Engine.SetModelValue(Engine.GetModel(model, "playerName"), Engine.GetGamertagForClient(controller, client))
+          end
           shownFlags = wanted
           icon:setAlpha(down and 1 or 0)
           Engine.SetModelValue(flags, wanted)
