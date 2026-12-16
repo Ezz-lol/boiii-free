@@ -5,6 +5,8 @@
 #using scripts\zm\_zm_bgb;
 #using scripts\zm\_zm_utility;
 #using scripts\zm\_zm_weapons;
+#using scripts\zm\_zm_ai_raz;
+#using scripts\zm\_zm_ai_sentinel_drone;
 #using scripts\zm\zm_stalingrad_dragon;
 #using scripts\zm\zm_stalingrad_vo;
 
@@ -96,4 +98,16 @@ detour dragon<scripts\zm\zm_stalingrad_dragon.gsc>::function_3f0f5f61()
 	level.var_163a43e4 = [];
 	level.var_428b5b88 = 0;
 	level notify(#"hash_9a634383");
+}
+
+detour zm_ai_raz<scripts\zm\_zm_ai_raz.gsc>::function_bcbbda54()
+{
+	counts = array(2, 3, 4, 4);
+	return counts[min(level.players.size, 4) - 1];
+}
+
+detour zm_ai_sentinel_drone<scripts\zm\_zm_ai_sentinel_drone.gsc>::function_e4aafac()
+{
+	counts = array(3, 4, 5, 6);
+	return counts[min(level.players.size, 4) - 1];
 }
