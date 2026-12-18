@@ -14,7 +14,7 @@ detour zm_island_pap_quest<scripts\zm\zm_island_pap_quest.gsc>::defend_start()
 	spawn_points = struct::get_array("defend_valve_spawnpt");
 	level.var_74049442 = 0;
 	counts = array(8, 10, 14, 18);
-	max_alive = counts[min(level.players.size, 4) - 1];
+	max_alive = counts[int(max(1, min(level.players.size, 4))) - 1];
 	level flag::wait_till("penstock_debris_cleared");
 	level.mdl_gate.v_org = level.mdl_gate.origin;
 	level.mdl_gate.v_pos = struct::get(level.mdl_gate.target).origin;
