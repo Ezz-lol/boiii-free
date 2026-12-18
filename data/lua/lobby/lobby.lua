@@ -297,6 +297,33 @@ LobbyVM.OnUILoad = function(uiLoadData)
   end
 end
 
+-- Leaving a dedicated Arena lobby or match should not count towards
+-- league probation. Keep the weights for kicks, timeouts and crashes intact.
+local savedArenaQuitScalar
+local function applyDedicatedArenaQuitScalar()
+  if not InDedicatedServerLobby() or not LuaUtils.IsArenaMode() then
+    return
+  end
+  local scalar = Dvar.probation_league_quitScalar
+  if not scalar:exists() then
+    return
+  end
+  if savedArenaQuitScalar == nil then
+    savedArenaQuitScalar = scalar:get()
+  end
+  scalar:set(0)
+end
+
+local function restoreArenaQuitScalar()
+  if savedArenaQuitScalar ~= nil then
+    local scalar = Dvar.probation_league_quitScalar
+    if scalar:get() == 0 then
+      scalar:set(savedArenaQuitScalar)
+    end
+    savedArenaQuitScalar = nil
+  end
+end
+
 -- The dedicated host has already checked the party's eligibility. Avoid a
 -- second, local playlist check while entering its Arena waiting room.
 local restoreLeagueCheck = false
@@ -308,6 +335,7 @@ local function enterDedicatedArenaRoom()
     Dvar.probation_league_enabled:set(false)
     restoreLeagueCheck = true
   end
+  applyDedicatedArenaQuitScalar()
 end
 
 local function leaveDedicatedArenaRoom()
@@ -348,6 +376,7 @@ LobbyVM.OnSessionEnd = function(sessionData)
   Lobby.Steam.OnSessionEnd(sessionData)
   if lobbyModule == Enum.LobbyModule.LOBBY_MODULE_CLIENT and lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME then
     leaveDedicatedArenaRoom()
+    restoreArenaQuitScalar()
   end
 end
 
@@ -430,6 +459,7 @@ LobbyVM.OnMatchStart = function(matchData)
   local lobbyType = matchData.lobbyType
   local lobbyMode = matchData.lobbyMode
   leaveDedicatedArenaRoom()
+  applyDedicatedArenaQuitScalar()
   Lobby.Timer.OnMatchStart(matchData)
   Lobby.Stats.OnMatchStart(matchData)
   Lobby.Matchmaking.OnMatchStart(matchData)
@@ -447,6 +477,7 @@ LobbyVM.OnMatchLaunchClient = function(matchData)
   local lobbyType = matchData.lobbyType
   local lobbyMode = matchData.lobbyMode
   leaveDedicatedArenaRoom()
+  applyDedicatedArenaQuitScalar()
   Lobby.Stats.OnMatchLaunchClient(matchData)
   LuaUtils.LogQoS("match_launch_client", matchData)
 end
@@ -1345,6 +1376,16 @@ LobbyVM.GoBack = function(params)
   local currentTarget = LobbyData:UITargetFromId(LobbyData.GetLobbyNav())
   if currentTarget == nil then
     error("LobbyVM: No menu called '" .. currentMenu .. "' found.")
+  end
+  if
+    currentTarget.id == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id
+    and InDedicatedServerLobby()
+    and not Engine.IsInGame()
+    and Engine.GetCurrentMap() == "core_frontend"
+    and Engine.GetLobbyPregameState() == Enum.LobbyPregameState.LOBBY_PREGAME_STATE_IDLE
+  then
+    -- Reapply before the leave process in case playlist settings were refreshed.
+    applyDedicatedArenaQuitScalar()
   end
   local backTarget, backProcessFunc = Lobby.Process.GetBackFunc(currentTarget)
   if backTarget == nil or backProcessFunc == nil then
