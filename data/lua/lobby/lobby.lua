@@ -297,10 +297,33 @@ LobbyVM.OnUILoad = function(uiLoadData)
   end
 end
 
+-- The dedicated host has already checked the party's eligibility. Avoid a
+-- second, local playlist check while entering its Arena waiting room.
+local restoreLeagueCheck = false
+local function enterDedicatedArenaRoom()
+  if not InDedicatedServerLobby() or not LuaUtils.IsArenaMode() or Engine.IsInGame() then
+    return
+  end
+  if Engine.DvarBool(0, "probation_league_enabled") then
+    Dvar.probation_league_enabled:set(false)
+    restoreLeagueCheck = true
+  end
+end
+
+local function leaveDedicatedArenaRoom()
+  if restoreLeagueCheck then
+    Dvar.probation_league_enabled:set(true)
+    restoreLeagueCheck = false
+  end
+end
+
 LobbyVM.OnSessionStart = function(sessionData)
   local lobbyModule = sessionData.lobbyModule
   local lobbyType = sessionData.lobbyType
   local lobbyMode = sessionData.lobbyMode
+  if lobbyModule == Enum.LobbyModule.LOBBY_MODULE_CLIENT and lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME then
+    enterDedicatedArenaRoom()
+  end
   Lobby.MapVote.OnSessionStart(sessionData)
   Lobby.PartyPrivacy.OnSessionStart(sessionData)
   Lobby.Theater.OnSessionStart(sessionData)
@@ -323,6 +346,9 @@ LobbyVM.OnSessionEnd = function(sessionData)
   Lobby.Platform.OnSessionEnd(sessionData)
   Lobby.Debug.OnSessionEnd(sessionData)
   Lobby.Steam.OnSessionEnd(sessionData)
+  if lobbyModule == Enum.LobbyModule.LOBBY_MODULE_CLIENT and lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME then
+    leaveDedicatedArenaRoom()
+  end
 end
 
 LobbyVM.OnClientAdded = function(clientData)
@@ -335,6 +361,9 @@ LobbyVM.OnClientAdded = function(clientData)
     if isHost and isHost ~= 0 then
       LuaUtils.ForceLobbyButtonUpdate()
     end
+  end
+  if lobbyModule == Enum.LobbyModule.LOBBY_MODULE_CLIENT and lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME then
+    enterDedicatedArenaRoom()
   end
   Lobby.Matchmaking.OnClientAdded(clientData)
   Lobby.TeamSelection.OnClientAdded(clientData)
@@ -400,6 +429,7 @@ LobbyVM.OnMatchStart = function(matchData)
   local lobbyModule = matchData.lobbyModule
   local lobbyType = matchData.lobbyType
   local lobbyMode = matchData.lobbyMode
+  leaveDedicatedArenaRoom()
   Lobby.Timer.OnMatchStart(matchData)
   Lobby.Stats.OnMatchStart(matchData)
   Lobby.Matchmaking.OnMatchStart(matchData)
@@ -416,6 +446,7 @@ LobbyVM.OnMatchLaunchClient = function(matchData)
   local lobbyModule = matchData.lobbyModule
   local lobbyType = matchData.lobbyType
   local lobbyMode = matchData.lobbyMode
+  leaveDedicatedArenaRoom()
   Lobby.Stats.OnMatchLaunchClient(matchData)
   LuaUtils.LogQoS("match_launch_client", matchData)
 end
@@ -1621,6 +1652,9 @@ LobbyVM.UpdateUI = function(params)
 
   LobbyData.SetLobbyNav(target)
   Engine.SetLobbyUIScreen(target.id)
+  if target.id == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id then
+    enterDedicatedArenaRoom()
+  end
   Engine.SetModelValue(Engine.CreateModel(Engine.GetGlobalModel(), "lobbyRoot.lobbyMode", true), target.lobbyMode)
   Engine.SetModelValue(Engine.CreateModel(Engine.GetGlobalModel(), "lobbyRoot.lobbyMainMode", true), target.mainMode)
   Engine.SetModelValue(Engine.CreateModel(Engine.GetGlobalModel(), "lobbyRoot.lobbyGameMode", true), target.eGameModes)
