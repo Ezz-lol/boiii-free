@@ -441,6 +441,13 @@ void show_join_failure(const join_failure reason, const uint16_t port,
 void lobby_join_complete(int32_t, const game::lobby::join::JoinResult result) {
   using game::lobby::join::JoinResult;
   const std::function<void()> fallback = std::exchange(game_join_fallback, {});
+  if (result == JoinResult::IN_ARENA_PROBATION) {
+    // An explicit Arena denial isn't a connection failure to retry.
+    game::println("Connect failed: Arena probation.");
+    show_error(
+        game::seh::SEH_SafeTranslateString("MENU_JOIN_DENIED_ARENA_PROBATION"));
+    return;
+  }
   if (result != JoinResult::SUCCESS && fallback) {
     fallback();
     return;
