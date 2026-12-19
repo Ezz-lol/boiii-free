@@ -1316,16 +1316,6 @@ LobbyVM.GoBack = function(params)
     error("LobbyVM: No menu called '" .. currentMenu .. "' found.")
   end
   local backTarget, backProcessFunc = Lobby.Process.GetBackFunc(currentTarget)
-  -- Leave the dedicated lobby through the normal process and resume native Arena navigation.
-  if
-    currentTarget.id == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id
-    and InDedicatedServerLobby()
-    and not Engine.IsInGame()
-    and Engine.GetCurrentMap() == "core_frontend"
-    and Engine.GetLobbyPregameState() == Enum.LobbyPregameState.LOBBY_PREGAME_STATE_IDLE
-  then
-    backTarget = LobbyData.UITargets.UI_MPLOBBYONLINEARENA
-  end
   if backTarget == nil or backProcessFunc == nil then
     error("LobbyVM: No back process function found for '" .. currentMenu("'."))
   end
@@ -1627,6 +1617,16 @@ LobbyVM.UpdateUI = function(params)
     else
       return roomName
     end
+  end
+
+  -- Both screens are League, so the frontend keeps the match lock on
+  -- returning to the Arena menu. Clear it only once we leave the room.
+  if
+    target.id == LobbyData.UITargets.UI_MPLOBBYONLINEARENA.id
+    and LobbyData.GetLobbyNav() == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id
+    and not Engine.IsDedicatedServer()
+  then
+    LuaUtils.UnlockLobby()
   end
 
   LobbyData.SetLobbyNav(target)
