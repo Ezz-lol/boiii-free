@@ -1,5 +1,6 @@
 #using scripts\shared\exploder_shared;
 #using scripts\shared\util_shared;
+#using scripts\shared\visionset_mgr_shared;
 #using scripts\zm\zm_factory_teleporter;
 
 #namespace more_players_factory;
@@ -25,8 +26,11 @@ detour zm_factory_teleporter<scripts\zm\zm_factory_teleporter.gsc>::teleport_pla
 		if (!isdefined(player) || !self zm_factory_teleporter::player_is_near_pad(player))
 			continue;
 		touching[touching.size] = player;
+		player.b_teleporting = 1;
 		if (!isdefined(room))
 			continue;
+		visionset_mgr::deactivate("overlay", "zm_trap_electric", player);
+		visionset_mgr::activate("overlay", "zm_factory_teleport", player);
 		player DisableOffhandWeapons();
 		player DisableWeapons();
 		offset = (0, 0, 0);
@@ -76,6 +80,7 @@ detour zm_factory_teleporter<scripts\zm\zm_factory_teleporter.gsc>::teleport_pla
 		if (isdefined(player.teleport_origin))
 			player.teleport_origin Delete();
 		player.teleport_origin = undefined;
+		visionset_mgr::deactivate("overlay", "zm_factory_teleport", player);
 		player EnableWeapons();
 		player EnableOffhandWeapons();
 		player SetOrigin(core_pos[slot].origin);
@@ -84,6 +89,7 @@ detour zm_factory_teleporter<scripts\zm\zm_factory_teleporter.gsc>::teleport_pla
 		if (i >= 4)
 			player.more_players_stack_grace = GetTime() + 10000;
 		player thread zm_factory_teleporter::teleport_aftereffects();
+		player.b_teleporting = 0;
 	}
 
 	exploder::exploder_duration("mainframe_arrival", 1.7);
