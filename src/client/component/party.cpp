@@ -475,7 +475,10 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
           game::com::Com_LocalClient_GetControllerIndex(game::LOCAL_CLIENT_0),
           addr, map, type, usermap, mod);
     };
-    if (map.empty()) {
+    // After rotation an idle Arena lobby can still advertise the previous
+    // map. A failed lobby join must not fall back to connecting to that map.
+    if (map.empty() ||
+        (game_mode == game::eGameModes::LEAGUE && lobby == "game")) {
       if (game_mode == game::eGameModes::LEAGUE) {
         arena_waiting_room = addr;
       }
