@@ -29,7 +29,7 @@ detour zm_temple_pack_a_punch<scripts\zm\zm_temple_pack_a_punch.gsc>::_setup_sim
 			if (trigger.plate.active)
 				num_plates_active++;
 			if (trigger.plate.active || (trigger.requiredplayers - 1) >= num_plates_needed)
-				plate_state += pow(2, trigger.requiredplayers - 1);
+				plate_state += int(pow(2, trigger.requiredplayers - 1));
 		}
 		if (last_num_plates_active != num_plates_active || plate_state != last_plate_state)
 		{
