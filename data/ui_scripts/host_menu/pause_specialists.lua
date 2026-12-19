@@ -137,7 +137,7 @@ return function(createListMenu, option)
         send(controller, hero, item)
       end
     end)
-    local prefix = locked and "^8" or (item == session.item and "^9" or "")
+    local prefix = locked and "^8" or (item == session.item and "^3" or "")
     row.models.label = prefix .. name .. "  /  " .. itemName
     row.models.image = available and specialistIcon(item) or ""
     return row
