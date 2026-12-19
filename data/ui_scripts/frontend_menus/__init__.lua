@@ -228,15 +228,6 @@ CoD.LobbyButtons.SETTING_UP_BOTS = {
   customId = "btnSettingUpBots",
 }
 
-CoD.LobbyButtons.GameSettingsFlyoutArenas = {
-  stringRef = "MPUI_SETUP_GAME_CAPS",
-  action = function(self, element, controller, param, menu)
-    SetPerControllerTableProperty(controller, "disableGameSettingsOptions", true)
-    OpenPopup(menu, "GameSettingsFlyoutMP", controller)
-  end,
-  customId = "btnGameSettingsFlyoutMP",
-}
-
 CoD.LobbyButtons.GameSettingsFlyoutMP = {
   stringRef = "MPUI_SETUP_GAME_CAPS",
   action = function(self, element, controller, param, menu)
@@ -396,11 +387,6 @@ local addCustomButtons = function(controller, menuId, buttonTable, isLeader)
 
     lobbyMapVote(shouldShowMapVote)
     shouldShowMapVote = false
-  elseif menuId == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id and not Engine.LobbyConnectedToDedicatedHost() then
-    utils.AddLargeButton(controller, buttonTable, CoD.LobbyButtons.MP_START_GAME, 1)
-    utils.AddSmallButton(controller, buttonTable, CoD.LobbyButtons.GameSettingsFlyoutArenas, 2)
-
-    utils.AddSpacer(buttonTable, utils.GetButtonIndex(buttonTable, CoD.LobbyButtons.GameSettingsFlyoutArenas))
   end
 
   if menuId == LobbyData.UITargets.UI_ZMLOBBYONLINE.id then

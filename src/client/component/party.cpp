@@ -714,12 +714,15 @@ void handle_connect_query_response(const bool success,
       scheduler::pipeline::main);
 }
 
-void connect_finish(const game::net::netadr_t &target) {
+void prepare_connect(const game::net::netadr_t &target) {
   arena_waiting_room.reset();
   connect_host = target;
 
   profile_infos::clear_profile_infos();
+}
 
+void connect_finish(const game::net::netadr_t &target) {
+  prepare_connect(target);
   query_server(connect_host, handle_connect_query_response);
 }
 
@@ -867,6 +870,12 @@ void cleanup_queried_servers() {
 } // namespace
 
 void connect(const game::net::netadr_t &target) { connect_finish(target); }
+
+void connect(const game::net::netadr_t &target,
+             const utils::info_string &info) {
+  prepare_connect(target);
+  handle_connect_query_response(true, target, info, 0);
+}
 
 void query_server(const game::net::netadr_t &host, query_callback callback) {
   server_query query{};
