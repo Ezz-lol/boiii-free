@@ -214,6 +214,28 @@ bool has_preview(const std::string_view &id) {
   return utils::io::file_size(preview_path(id).string()) > 16;
 }
 
+// A preview saved before the item's last update may be its old image
+bool has_current_preview(const std::string_view &id,
+                         const std::uint64_t time_updated) {
+  if (!has_preview(id)) {
+    return false;
+  }
+  std::error_code ec;
+  const std::filesystem::file_time_type written =
+      std::filesystem::last_write_time(preview_path(id), ec);
+  if (time_updated == 0 || ec) {
+    return true;
+  }
+  try {
+    const std::chrono::system_clock::time_point saved =
+        std::chrono::clock_cast<std::chrono::system_clock>(written);
+    return static_cast<std::uint64_t>(
+               std::chrono::system_clock::to_time_t(saved)) >= time_updated;
+  } catch (...) {
+    return true;
+  }
+}
+
 bool is_engine_image(const std::string_view &body) {
   const uint8_t *u = reinterpret_cast<const uint8_t *>(body.data());
   return body.size() > 16 &&
@@ -371,13 +393,16 @@ void apply_cover() {
   static bool applied_final = true;
   std::string id;
   bool failed = false;
+  bool busy = false;
   {
     std::scoped_lock lock(preview_mutex);
     id = cover_id;
     failed = preview_failed.contains(id);
+    busy = preview_busy.contains(id);
   }
   if (id != applied_id || !applied_final) {
-    const bool ready = !id.empty() && has_preview(id);
+    // A stale preview is still on disk while its replacement downloads
+    const bool ready = !id.empty() && !busy && has_preview(id);
     const bool final = id.empty() || ready || failed;
     if (id != applied_id || final) {
       applied_id = id;
@@ -442,7 +467,7 @@ void request_catalog_page(const std::string_view &query, int page,
       item.type = type;
     }
     for (const item_details &item : items) {
-      request_preview(item.id, item.preview_url);
+      request_preview(item.id, item.preview_url, item.time_updated);
     }
 
     std::scoped_lock lock(catalog_mutex);
@@ -469,8 +494,9 @@ catalog_status get_catalog_status() {
   return status;
 }
 
-void request_preview(const std::string_view &id, const std::string_view &url) {
-  if (!id.empty() && !has_preview(id)) {
+void request_preview(const std::string_view &id, const std::string_view &url,
+                     const std::uint64_t time_updated) {
+  if (!id.empty() && !has_current_preview(id, time_updated)) {
     {
       std::scoped_lock lock(preview_mutex);
       if (preview_failed.contains(std::string(id)) ||

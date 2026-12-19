@@ -215,6 +215,7 @@ void request_catalog_page(const std::string_view &query, int page,
                           const std::string_view &sort = {});
 std::vector<item_details> get_catalog_page();
 catalog_status get_catalog_status();
-void request_preview(const std::string_view &id, const std::string_view &url);
+void request_preview(const std::string_view &id, const std::string_view &url,
+                     std::uint64_t time_updated = 0);
 void set_preview_cover(const std::string_view &id);
 } // namespace workshop

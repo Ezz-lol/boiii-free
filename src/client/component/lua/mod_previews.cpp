@@ -58,16 +58,22 @@ std::filesystem::path cached_preview_path(const std::string &ugc_name) {
 
 // Workshop items keep their preview next to the zone folder, under any of
 // these names
-std::optional<std::string>
-read_local_preview(const std::filesystem::path &folder) {
+std::optional<std::filesystem::path>
+find_local_preview(const std::string &ugc_name,
+                   const std::filesystem::path &folder) {
   std::error_code ec;
-  for (const std::filesystem::path &dir : {folder, folder / "zone"}) {
-    for (const char *name :
-         {"previewimage.png", "previewimage.jpg", "previewimage.jpeg"}) {
-      std::string data;
-      if (std::filesystem::is_regular_file(dir / name, ec) &&
-          utils::io::read_file(dir / name, &data)) {
-        return data;
+  for (const std::filesystem::path &base :
+       {folder, game::get_game_path() / "mods" / ugc_name,
+        game::get_game_path() / "usermaps" / ugc_name}) {
+    if (base.empty()) {
+      continue;
+    }
+    for (const std::filesystem::path &dir : {base, base / "zone"}) {
+      for (const char *name :
+           {"previewimage.png", "previewimage.jpg", "previewimage.jpeg"}) {
+        if (std::filesystem::is_regular_file(dir / name, ec)) {
+          return dir / name;
+        }
       }
     }
   }
@@ -76,16 +82,10 @@ read_local_preview(const std::filesystem::path &folder) {
 
 std::optional<std::string>
 fetch_preview_data(const std::string &ugc_name,
-                   const std::filesystem::path &folder) {
-  for (const std::filesystem::path &dir :
-       {folder, game::get_game_path() / "mods" / ugc_name,
-        game::get_game_path() / "usermaps" / ugc_name}) {
-    if (dir.empty()) {
-      continue;
-    }
-    if (std::optional<std::string> data = read_local_preview(dir)) {
-      return data;
-    }
+                   const std::optional<std::filesystem::path> &local) {
+  std::string data;
+  if (local && utils::io::read_file(*local, &data)) {
+    return data;
   }
   if (!ugc_name.empty() && std::ranges::all_of(ugc_name, ::isdigit)) {
     const std::string url = launcher::get_steam_workshop_preview_url(ugc_name);
@@ -96,10 +96,27 @@ fetch_preview_data(const std::string &ugc_name,
   return std::nullopt;
 }
 
+// Mod updates replace previewimage, so a cache older than it is stale
+bool is_cache_current(const std::filesystem::path &path,
+                      const std::optional<std::filesystem::path> &local) {
+  std::error_code ec;
+  const std::filesystem::file_time_type cached =
+      std::filesystem::last_write_time(path, ec);
+  if (ec) {
+    return false;
+  }
+  if (!local) {
+    return true;
+  }
+  const std::filesystem::file_time_type source =
+      std::filesystem::last_write_time(*local, ec);
+  return ec || source <= cached;
+}
+
 bool cache_preview(const std::string &ugc_name,
-                   const std::filesystem::path &folder,
+                   const std::optional<std::filesystem::path> &local,
                    const std::filesystem::path &path) {
-  const std::optional<std::string> data = fetch_preview_data(ugc_name, folder);
+  const std::optional<std::string> data = fetch_preview_data(ugc_name, local);
   if (data) {
     try {
       const utils::image::image decoded = utils::image::load_image(*data);
@@ -135,9 +152,10 @@ void request_download(const std::string &ugc_name,
     std::thread([ugc_name, folder] {
       download_slots.acquire();
       const std::filesystem::path path = cached_preview_path(ugc_name);
-      std::error_code error;
-      const bool cached = std::filesystem::exists(path, error) ||
-                          cache_preview(ugc_name, folder, path);
+      const std::optional<std::filesystem::path> local =
+          find_local_preview(ugc_name, folder);
+      const bool cached =
+          is_cache_current(path, local) || cache_preview(ugc_name, local, path);
       download_slots.release();
       std::scoped_lock lock(previews_mutex);
       previews[ugc_name]->state =
