@@ -49,9 +49,15 @@ local function playersToReadyUp()
   return math.ceil(MP_READY_UP_PERCENT * math.max(clients, Dvar.party_minplayers:get())) - ready
 end
 
+local arenaBreak = nil
 local autoMPPump = Lobby.Timer.AutoMPPump
 Lobby.Timer.AutoMPPump = function()
   local timer = Lobby.Timer.lobbyTimer
+  -- Hold only this dedicated Arena timer. Lobby.Timer.Pump still runs its
+  -- monitors, validates the timer and handles session shutdown.
+  if arenaBreak and arenaBreak.timer == timer then
+    return
+  end
   if timer and timer.status == Lobby.Timer.LOBBY_STATUS.STARTING then
     local count = playersToReadyUp()
     if count > 0 then
@@ -2826,7 +2832,6 @@ LobbyVM.LobbyPumpList.funcs = {
 -- A persistent dedicated lobby stays with its current players after the match.
 local ARENA_INTERMISSION_MS = 15000
 local ARENA_RETURN_TIMEOUT_MS = 30000
-local arenaBreak = nil
 local rearmedPostGameTimer = nil
 
 local function allArenaPlayersBack(target, players)
@@ -2847,7 +2852,7 @@ local function allArenaPlayersBack(target, players)
   return ready == players
 end
 
-local function holdArenaTimer(target)
+local function holdArenaTimer(timer, target)
   local players = Engine.GetLobbyClientCount(
     Enum.LobbyModule.LOBBY_MODULE_HOST,
     target.lobbyType,
@@ -2857,8 +2862,8 @@ local function holdArenaTimer(target)
     return false
   end
   local now = Engine.milliseconds()
-  if not arenaBreak then
-    arenaBreak = { started = now, waiting = {}, nextSample = 0 }
+  if not arenaBreak or arenaBreak.timer ~= timer then
+    arenaBreak = { timer = timer, started = now, waiting = {}, nextSample = 0 }
   end
   local elapsed = (now - arenaBreak.started) % 4294967296
   if not arenaBreak.returned then
@@ -2904,8 +2909,8 @@ local function rearmDedicatedArenaTimer()
 
   -- Keep the previous round's players in postgame before evaluating the
   -- next minimum. An empty room can accept new players immediately.
-  if holdArenaTimer(target) then
-    return true
+  if holdArenaTimer(timer, target) then
+    return
   end
   arenaBreak = nil
   rearmedPostGameTimer = timer
@@ -2920,13 +2925,10 @@ local function rearmDedicatedArenaTimer()
 end
 
 LobbyVM.Pump = function()
-  local holdTimer = rearmDedicatedArenaTimer()
+  rearmDedicatedArenaTimer()
   LobbyVM.LobbyPumpList.sequence = math.fmod(LobbyVM.LobbyPumpList.sequence, #LobbyVM.LobbyPumpList.funcs)
   LobbyVM.LobbyPumpList.sequence = LobbyVM.LobbyPumpList.sequence + 1
-  local pump = LobbyVM.LobbyPumpList.funcs[LobbyVM.LobbyPumpList.sequence]
-  if not holdTimer or pump ~= Lobby.Timer.Pump then
-    pump()
-  end
+  LobbyVM.LobbyPumpList.funcs[LobbyVM.LobbyPumpList.sequence]()
   if LobbyVM.AutoJoin.leaveServerImmediately == true then
     LobbyVM.AutoJoin.leaveServerImmediately = false
     if not LobbyVM.IsInTheaterLobby() then
