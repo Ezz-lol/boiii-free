@@ -1619,6 +1619,16 @@ LobbyVM.UpdateUI = function(params)
     end
   end
 
+  -- Both screens are League, so the frontend keeps the match lock on
+  -- returning to the Arena menu. Clear it only once we leave the room.
+  if
+    target.id == LobbyData.UITargets.UI_MPLOBBYONLINEARENA.id
+    and LobbyData.GetLobbyNav() == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id
+    and not Engine.IsDedicatedServer()
+  then
+    LuaUtils.UnlockLobby()
+  end
+
   LobbyData.SetLobbyNav(target)
   Engine.SetLobbyUIScreen(target.id)
   Engine.SetModelValue(Engine.CreateModel(Engine.GetGlobalModel(), "lobbyRoot.lobbyMode", true), target.lobbyMode)
