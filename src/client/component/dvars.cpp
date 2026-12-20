@@ -178,18 +178,22 @@ void dvar_set_variant_stub(game::EngineDependentDvar dvar,
 }
 
 void read_archive_dvars() {
-  if (utils::io::file_exists(CONFIG_FILE_PATH)) {
-    std::string filedata;
-    utils::io::read_file(CONFIG_FILE_PATH, &filedata);
+  std::string filedata;
+  const bool config_read = utils::io::read_file(CONFIG_FILE_PATH, &filedata);
 
+  if (config_read) {
     game::cbuf::Cbuf_ExecuteBuffer(game::LOCAL_CLIENT_0,
                                    game::ControllerIndex_t::CONTROLLER_INDEX_0,
                                    filedata.c_str());
-    initial_config_read = true;
-    scheduler::execute(scheduler::pipeline::dvars_loaded);
+  }
+
+  initial_config_read = true;
+
+  // Complete dvar initialization even when no saved config is available.
+  scheduler::execute(scheduler::pipeline::dvars_loaded);
+
+  if (config_read) {
     schedule_dvar_write();
-  } else {
-    initial_config_read = true;
   }
 }
 } // namespace
