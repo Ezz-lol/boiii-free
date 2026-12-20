@@ -464,21 +464,68 @@ local function goBackAfter(action)
   end
 end
 
+local function openLocalCombatRecord(menu, _, controller)
+  -- The stock social selector normally requests another player's stats on
+  -- entry and again on each mode selection. Use the local Barracks data instead.
+  CombatRecordSetXUIDForLocalController(controller)
+  CoD.CombatRecordMode = "public"
+  local selector = OpenOverlay(menu, "ViewRemoteCombatRecord", controller)
+  local function bindMode(button, mode, recordMenu)
+    local function openRecord(element)
+      if IsElementInState(element, "Disable") then
+        return
+      end
+      SetGlobalModelValue("combatRecordMode", mode)
+      OpenOverlay(selector, recordMenu, controller)
+      return true
+    end
+
+    button.buttonFunctions[Enum.LUIButton.LUI_KEY_XBA_PSCROSS] = openRecord
+    button.buttonFunctions.ENTER = openRecord
+  end
+
+  bindMode(selector.StartMenuBarracksButtonCP, "cp", "CombatRecordCP")
+  bindMode(selector.StartMenuBarracksButtonMP, "mp", "CombatRecordMP")
+  bindMode(selector.StartMenuBarracksButtonZM, "zm", "CombatRecordZM")
+end
+
 local function detailsButtons(controller)
   local buttons = {}
   local controllerModel = Engine.GetModelForController(controller)
   local xuid = Engine.GetModelValue(Engine.CreateModel(controllerModel, "Social.selectedFriendXUID"))
-  if not xuid or xuid == Engine.GetXUID64(controller) then
+  if not xuid then
     return buttons
   end
 
-  local player = game.getsocialplayer(hexOf(xuid))
-  local params = { controller = controller, xuid = xuid, steamId = player.steam_id, hex = hexOf(xuid) }
+  local params = { controller = controller, xuid = xuid }
+  local function add(text, action, lastInGroup)
+    table.insert(buttons, {
+      models = { displayText = Engine.Localize(text) },
+      properties = {
+        action = action,
+        actionParam = params,
+        isLastButtonInGroup = lastInGroup,
+      },
+    })
+  end
+
+  -- Public profiles contain ranks, but bdStorage only has the local stats files.
+  if xuid == Engine.GetXUID64(controller) then
+    if Engine.GetCurrentMap() ~= "core_frontend" or Engine.IsInGame() or IsUserContentRestricted(controller) then
+      return buttons
+    end
+    if Engine.GetModelValue(Engine.CreateModel(controllerModel, "Social.hideSelectedFriendShowcase")) ~= true then
+      add("MENU_SHOWCASE_CAPS", OpenPlayerShowcase)
+    end
+    add("MENU_COMBAT_RECORD_CAPS", openLocalCombatRecord)
+    return buttons
+  end
+
+  params.hex = hexOf(xuid)
+  local player = game.getsocialplayer(params.hex)
+  params.steamId = player.steam_id
   local inParty = Engine.LobbyIsPlayerInLobby(Enum.LobbyType.LOBBY_TYPE_PRIVATE, xuid)
   local inGameLobby = Engine.LobbyIsPlayerInLobby(Enum.LobbyType.LOBBY_TYPE_GAME, xuid)
-  local function add(text, action, lastInGroup)
-    table.insert(buttons, { text = text, action = action, params = params, lastInGroup = lastInGroup })
-  end
 
   if inParty and not Engine.IsInGame() and Engine.IsLeader(controller, Enum.LobbyType.LOBBY_TYPE_PRIVATE) then
     add("MENU_PROMOTE_TO_PARTY_LEADER", PromoteToLeader)
@@ -557,18 +604,7 @@ local function detailsButtons(controller)
     end
   end
 
-  local items = {}
-  for _, button in ipairs(buttons) do
-    table.insert(items, {
-      models = { displayText = Engine.Localize(button.text) },
-      properties = {
-        action = button.action,
-        actionParam = button.params,
-        isLastButtonInGroup = button.lastInGroup,
-      },
-    })
-  end
-  return items
+  return buttons
 end
 
 local nativeDetailsButtons = DataSources.SocialPlayerDetailsButtons
