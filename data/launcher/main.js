@@ -426,6 +426,80 @@
     if (stored && playerName) playerName.value = stored;
   } catch (e) {}
 
+  var LAUNCH_OPTION_DVARS = {
+    nointro: "boiii_skipIntro",
+    nocinematics: "boiii_skipCinematics",
+    noforestcinematic: "boiii_skipForestCinematic",
+    fulllogs: "boiii_fullLogs",
+    cheats: "boiii_allowCheats",
+    ultrawide: "boiii_ultrawide",
+  };
+  var SETTING_DVARS = {
+    skipIntro: "boiii_skipIntro",
+    skipAllIntros: "boiii_skipCinematics",
+  };
+
+  function saveLaunchOptions() {
+    var selected = window.getSelectedLaunchOption();
+    try {
+      localStorage.setItem("boiii_launch_options", selected);
+    } catch (e) {}
+    try {
+      var ex = getExternal();
+      if (ex && ex.saveLaunchOptions) ex.saveLaunchOptions(selected);
+    } catch (e) {}
+  }
+
+  function showGameDvar(dvar, enabled) {
+    for (var i = 0; i < launchOptionCards.length; i++) {
+      var opt = (
+        launchOptionCards[i].getAttribute("data-option") || ""
+      ).toLowerCase();
+      if (LAUNCH_OPTION_DVARS[opt] !== dvar) continue;
+      if (enabled) launchOptionCards[i].classList.add("active");
+      else launchOptionCards[i].classList.remove("active");
+    }
+    for (var key in SETTING_DVARS) {
+      if (SETTING_DVARS[key] !== dvar) continue;
+      setSetting(key, enabled);
+      var toggle = document.querySelector(
+        '.settings-toggle[data-setting="' + key + '"]'
+      );
+      if (!toggle) continue;
+      if (enabled) toggle.classList.add("active");
+      else toggle.classList.remove("active");
+    }
+  }
+
+  function applyGameDvars(settings) {
+    for (var opt in LAUNCH_OPTION_DVARS) {
+      var value = settings[LAUNCH_OPTION_DVARS[opt]];
+      if (value !== undefined)
+        showGameDvar(LAUNCH_OPTION_DVARS[opt], value === "1");
+    }
+    updateLaunchOptionCount();
+    saveLaunchOptions();
+  }
+
+  function refreshGameDvars() {
+    try {
+      var ex = getExternal();
+      var json = ex && ex.getGameSettings && ex.getGameSettings();
+      if (json)
+        applyGameDvars(typeof json === "string" ? JSON.parse(json) : json);
+    } catch (e) {}
+  }
+
+  function setGameDvar(dvar, enabled) {
+    try {
+      var ex = getExternal();
+      if (ex && ex.setGameSetting) ex.setGameSetting(dvar, enabled ? "1" : "0");
+    } catch (e) {}
+    showGameDvar(dvar, enabled);
+    updateLaunchOptionCount();
+    saveLaunchOptions();
+  }
+
   try {
     var storedOpts = null;
     try {
@@ -534,16 +608,13 @@
       card.onclick = function (e) {
         e.stopPropagation();
         card.classList.toggle("active");
+        var dvar =
+          LAUNCH_OPTION_DVARS[
+            (card.getAttribute("data-option") || "").toLowerCase()
+          ];
+        if (dvar) setGameDvar(dvar, card.classList.contains("active"));
         updateLaunchOptionCount();
-        try {
-          localStorage.setItem(
-            "boiii_launch_options",
-            window.getSelectedLaunchOption()
-          );
-          var ex = getExternal();
-          if (ex && ex.saveLaunchOptions)
-            ex.saveLaunchOptions(window.getSelectedLaunchOption());
-        } catch (e2) {}
+        saveLaunchOptions();
       };
     })(launchOptionCards[oi]);
   }
@@ -3576,6 +3647,7 @@
 
   document.getElementById("playBtn").onclick = function () {
     try {
+      refreshGameDvars();
       var opts = window.getSelectedLaunchOption();
 
       var selectedVersion = _selectedVersion || "latest";
@@ -4405,15 +4477,8 @@
       if (!ex) return;
       if (key === "reduceStutter" && ex.toggleReduceStutter) {
         ex.toggleReduceStutter(value ? "1" : "0");
-      } else if (key === "skipIntro" && ex.toggleSkipIntro) {
-        ex.toggleSkipIntro(value ? "1" : "0");
-      } else if (key === "skipAllIntros" && ex.toggleSkipAllIntros) {
-        ex.toggleSkipAllIntros(value ? "1" : "0");
-        if (value) {
-          setSetting("skipIntro", true);
-          var siToggle = document.getElementById("settingsSkipIntro");
-          if (siToggle) siToggle.classList.add("active");
-        }
+      } else if (SETTING_DVARS[key]) {
+        setGameDvar(SETTING_DVARS[key], value);
       } else if (key === "friendsOnly" && ex.setGameSetting) {
         ex.setGameSetting("friendsOnly", value ? "1" : "0");
       } else if (key === "vsync" && ex.setGameSetting) {
@@ -4696,27 +4761,7 @@
           else rst.classList.remove("active");
         }
       }
-      if (s.skipIntro !== undefined) {
-        setSetting("skipIntro", s.skipIntro === true || s.skipIntro === "1");
-        var sit = document.getElementById("settingsSkipIntro");
-        if (sit) {
-          if (s.skipIntro === true || s.skipIntro === "1")
-            sit.classList.add("active");
-          else sit.classList.remove("active");
-        }
-      }
-      if (s.skipAllIntros !== undefined) {
-        setSetting(
-          "skipAllIntros",
-          s.skipAllIntros === true || s.skipAllIntros === "1"
-        );
-        var sat = document.getElementById("settingsSkipAllIntros");
-        if (sat) {
-          if (s.skipAllIntros === true || s.skipAllIntros === "1")
-            sat.classList.add("active");
-          else sat.classList.remove("active");
-        }
-      }
+      applyGameDvars(s);
 
       if (s.assetLimits !== undefined) {
         var al =
@@ -4785,8 +4830,6 @@
             // Revert file-backed toggles
             if (ex) {
               if (ex.toggleReduceStutter) ex.toggleReduceStutter("0");
-              if (ex.toggleSkipIntro) ex.toggleSkipIntro("0");
-              if (ex.toggleSkipAllIntros) ex.toggleSkipAllIntros("0");
               if (ex.setGameSetting) {
                 ex.setGameSetting("asset_limits_enabled", "1");
                 ex.setGameSetting("disable_asset_pools", "0");
@@ -4795,6 +4838,8 @@
                 ex.setGameSetting("netpassword", "");
                 ex.setGameSetting("workshop_retry_attempts", "30");
                 ex.setGameSetting("workshop_timeout", "300");
+                ex.setGameSetting(SETTING_DVARS.skipIntro, "0");
+                ex.setGameSetting(SETTING_DVARS.skipAllIntros, "0");
                 // Reset all pool sizes to defaults
                 for (var pk in ASSET_POOL_DEFAULTS) {
                   ex.setGameSetting(pk, String(ASSET_POOL_DEFAULTS[pk]));
