@@ -134,6 +134,35 @@ std::string launcher_binds_json() {
   return {buffer.GetString(), buffer.GetSize()};
 }
 
+// Also in-game settings, so these are kept in config.cfg like Quick Settings.
+constexpr std::string_view MIRRORED_DVARS[] = {
+    "boiii_skipIntro", "boiii_skipCinematics", "boiii_skipForestCinematic",
+    "boiii_fullLogs",  "boiii_allowCheats",    "boiii_ultrawide",
+};
+
+bool is_mirrored_dvar(const std::string_view &name) {
+  return std::ranges::find(MIRRORED_DVARS, name) != std::end(MIRRORED_DVARS);
+}
+
+// Older launchers skipped videos by renaming them
+void restore_renamed_videos(const std::filesystem::path &video_dir) {
+  std::error_code ec;
+  std::vector<std::filesystem::path> renamed;
+  for (const std::filesystem::directory_entry &entry :
+       std::filesystem::directory_iterator(video_dir, ec)) {
+    const std::filesystem::path &file = entry.path();
+    if (file.extension() == ".bak" && file.stem().extension() == ".mkv") {
+      renamed.push_back(file);
+    }
+  }
+  for (const std::filesystem::path &file : renamed) {
+    const std::filesystem::path restored = file.parent_path() / file.stem();
+    if (!std::filesystem::exists(restored, ec)) {
+      std::filesystem::rename(file, restored, ec);
+    }
+  }
+}
+
 std::mutex library_list_mutex;
 std::string library_list_cache;
 std::atomic<bool> library_list_loading{false};
@@ -3136,6 +3165,14 @@ bool run() {
               const std::string timeout = extract_dvar("workshop_timeout");
               w.Key("workshop_timeout");
               w.String(timeout.empty() ? "300" : timeout.c_str());
+
+              for (const std::string_view &dvar : MIRRORED_DVARS) {
+                const std::string value = extract_dvar(dvar.data());
+                if (!value.empty()) {
+                  w.Key(dvar.data());
+                  w.String(value.c_str());
+                }
+              }
             }
           }
 
@@ -3144,29 +3181,10 @@ bool run() {
           w.Key("reduceStutter");
           w.Bool(std::filesystem::exists(dll_bak));
 
-          const std::filesystem::path video_dir =
-              std::filesystem::path(cwd) / "video";
-          const std::filesystem::path intro_bak =
-              video_dir / "BO3_Global_Logo_LogoSequence.mkv.bak";
-          w.Key("skipIntro");
-          w.Bool(std::filesystem::exists(intro_bak));
-
-          bool all_skipped = false;
-          if (std::filesystem::exists(video_dir)) {
-            int mkv_count = 0, bak_count = 0;
-            for (const std::filesystem::directory_entry &entry :
-                 std::filesystem::directory_iterator(video_dir)) {
-              const std::filesystem::path &file = entry.path();
-              if (file.extension() == ".mkv")
-                mkv_count++;
-              if (file.extension() == ".bak" &&
-                  file.stem().extension() == ".mkv")
-                bak_count++;
-            }
-            all_skipped = (bak_count > 0 && mkv_count == 0);
+          static bool videos_restored = false;
+          if (!std::exchange(videos_restored, true)) {
+            restore_renamed_videos(std::filesystem::path(cwd) / "video");
           }
-          w.Key("skipAllIntros");
-          w.Bool(all_skipped);
 
           const std::filesystem::path settings_file =
               std::filesystem::path("boiii_players") / "user" /
@@ -3252,7 +3270,8 @@ bool run() {
           }
 
           if (key == "networkpassword" || key == "netpassword" ||
-              key == "workshop_retry_attempts" || key == "workshop_timeout") {
+              key == "workshop_retry_attempts" || key == "workshop_timeout" ||
+              is_mirrored_dvar(key)) {
             // Map setting key to dvar name
             std::string dvar_name;
             if (key == "networkpassword")
@@ -3260,7 +3279,7 @@ bool run() {
             else if (key == "netpassword")
               dvar_name = "net_password";
             else
-              dvar_name = key; // workshop_retry_attempts, workshop_timeout
+              dvar_name = key;
 
             const std::filesystem::path cfg_path = std::filesystem::path(cwd) /
                                                    "boiii_players" / "user" /
@@ -3367,81 +3386,6 @@ bool run() {
             } else {
               if (std::filesystem::exists(dll_bak))
                 std::filesystem::rename(dll_bak, dll_file);
-            }
-            return CComVariant("ok");
-          } catch (...) {
-            return CComVariant("error");
-          }
-        });
-
-    window.get_html_frame()->register_callback(
-        "toggleSkipIntro",
-        [](const std::vector<html_argument> &params) -> CComVariant {
-          if (params.empty() || !params[0].is_string())
-            return CComVariant("error");
-          const bool enable = params[0].get_string() == "1";
-
-          char cwd[MAX_PATH] = {};
-          GetCurrentDirectoryA(MAX_PATH, cwd);
-          const std::filesystem::path video_dir =
-              std::filesystem::path(cwd) / "video";
-          const std::filesystem::path intro =
-              video_dir / "BO3_Global_Logo_LogoSequence.mkv";
-          const std::filesystem::path intro_bak =
-              video_dir / "BO3_Global_Logo_LogoSequence.mkv.bak";
-
-          try {
-            if (enable) {
-              if (std::filesystem::exists(intro))
-                std::filesystem::rename(intro, intro_bak);
-            } else {
-              if (std::filesystem::exists(intro_bak))
-                std::filesystem::rename(intro_bak, intro);
-            }
-            return CComVariant("ok");
-          } catch (...) {
-            return CComVariant("error");
-          }
-        });
-
-    window.get_html_frame()->register_callback(
-        "toggleSkipAllIntros",
-        [](const std::vector<html_argument> &params) -> CComVariant {
-          if (params.empty() || !params[0].is_string())
-            return CComVariant("error");
-          const bool enable = params[0].get_string() == "1";
-
-          char cwd[MAX_PATH] = {};
-          GetCurrentDirectoryA(MAX_PATH, cwd);
-          const std::filesystem::path video_dir =
-              std::filesystem::path(cwd) / "video";
-
-          if (!std::filesystem::exists(video_dir))
-            return CComVariant("no_video_dir");
-
-          try {
-            if (enable) {
-              for (const std::filesystem::directory_entry &entry :
-                   std::filesystem::directory_iterator(video_dir)) {
-                if (entry.path().extension() == ".mkv") {
-                  std::filesystem::path bak = entry.path();
-                  bak += ".bak";
-                  if (!std::filesystem::exists(bak))
-                    std::filesystem::rename(entry.path(), bak);
-                }
-              }
-            } else {
-              for (const std::filesystem::directory_entry &entry :
-                   std::filesystem::directory_iterator(video_dir)) {
-                const std::filesystem::path &file = entry.path();
-                if (file.extension() == ".bak" &&
-                    file.stem().extension() == ".mkv") {
-                  std::filesystem::path restored =
-                      file.parent_path() / file.stem();
-                  if (!std::filesystem::exists(restored))
-                    std::filesystem::rename(entry.path(), restored);
-                }
-              }
             }
             return CComVariant("ok");
           } catch (...) {
