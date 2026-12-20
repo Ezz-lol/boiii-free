@@ -48,6 +48,7 @@ struct watch {
   std::shared_ptr<batch> current;
   bool entered{};
   bool ready{};
+  bool joining{};
   bool following{};
   bool notified{};
 };
@@ -59,7 +60,6 @@ constexpr game::lobby::LobbyUIScreen ARENA_GAME_SCREEN = 351;
 
 std::optional<watch> watching;
 game::EngineDependentDvarMut quickmatch_active;
-bool arena_join_started{};
 
 void stop() {
   watching.reset();
@@ -145,6 +145,23 @@ bool active(const std::shared_ptr<batch> &request) {
          (!watching->wanted.arena || arena_lobby());
 }
 
+void retry_arena(const std::shared_ptr<batch> &request) {
+  scheduler::once(
+      [request] {
+        if (!active(request)) {
+          return;
+        }
+        watching->current.reset();
+        watching->joining = false;
+        watching->next_search =
+            std::chrono::steady_clock::now() + SEARCH_INTERVAL;
+        toast::show("Find Arena Match",
+                    "Could not join, retrying in 15 seconds",
+                    "t7_icon_connect_overlays");
+      },
+      scheduler::pipeline::main);
+}
+
 void join_arena(const std::shared_ptr<batch> &request,
                 const game::net::netadr_t &address) {
   // A lobby can fill up or launch while the other servers are replying.
@@ -160,11 +177,10 @@ void join_arena(const std::shared_ptr<batch> &request,
                   !occupancy(watching->wanted, info, group_size(true))) {
                 return;
               }
-              // A server rejection (including probation) must not trigger an
-              // automatic reconnect loop while still on the same screen.
-              arena_join_started = true;
-              stop();
-              party::connect(host, info);
+              // Keep a single join in flight. Only its failure callback can
+              // resume the same search. A probation denial consumes it in NAT.
+              watching->joining = true;
+              party::connect(host, info, [request] { retry_arena(request); });
             },
             scheduler::pipeline::main);
       });
@@ -283,9 +299,6 @@ bool everyone_ready(const game::lobby::session::LobbySession &session) {
 
 void update() {
   if (arena_lobby()) {
-    if (arena_join_started) {
-      return;
-    }
     if (!watching || !watching->wanted.arena) {
       if (watching) {
         stop();
@@ -294,11 +307,8 @@ void update() {
       watching->wanted.mode = game::eModes::MULTIPLAYER;
       watching->wanted.arena = true;
     }
-  } else {
-    arena_join_started = false;
-    if (watching && watching->wanted.arena) {
-      stop();
-    }
+  } else if (watching && watching->wanted.arena) {
+    stop();
   }
   if (!watching) {
     return;
@@ -331,7 +341,7 @@ void update() {
       watching->current.reset();
     }
   }
-  if (ready && now >= watching->next_search) {
+  if (ready && !watching->joining && now >= watching->next_search) {
     watching->next_search = now + SEARCH_INTERVAL;
     search_servers(watching->wanted);
   }
