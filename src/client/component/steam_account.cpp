@@ -175,10 +175,7 @@ std::filesystem::path steam_folder() {
       *buffer && std::filesystem::exists(buffer, ec)) {
     return std::filesystem::path(buffer).parent_path();
   }
-  const char *install_path = steam::SteamAPI_GetSteamInstallPath();
-  if (!install_path || !*install_path)
-    return {};
-  return install_path;
+  return steam::get_steam_install_path();
 }
 
 bool open_session() {
@@ -247,10 +244,8 @@ std::filesystem::path steam_executable() {
       *buffer && std::filesystem::exists(buffer, ec)) {
     return buffer;
   }
-  const char *install_path = steam::SteamAPI_GetSteamInstallPath();
-  if (!install_path || !*install_path)
-    return {};
-  return std::filesystem::path(install_path) / "steam.exe";
+  const auto install_path = steam::get_steam_install_path();
+  return install_path.empty() ? install_path : install_path / "steam.exe";
 }
 
 bool is_process_elevated(HANDLE process) {

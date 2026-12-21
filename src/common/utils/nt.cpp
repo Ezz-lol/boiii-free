@@ -16,7 +16,8 @@ library library::load(const std::string_view &name) {
 }
 
 library library::load(const std::filesystem::path &path) {
-  return load(std::string_view(path.generic_string()));
+  return library(
+      LoadLibraryW(std::filesystem::path(path).make_preferred().c_str()));
 }
 
 library library::get_by_address(const void *address) {

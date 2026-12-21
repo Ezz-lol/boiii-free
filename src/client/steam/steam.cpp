@@ -3,7 +3,6 @@
 #include "steam.hpp"
 
 #include <utils/flags.hpp>
-#include <utils/io.hpp>
 #include <utils/nt.hpp>
 
 #include "../component/steam_proxy.hpp"
@@ -92,7 +91,7 @@ void callbacks::run_callbacks() {
 bool SteamAPI_RestartAppIfNecessary() { return false; }
 
 bool SteamAPI_Init() {
-  const std::filesystem::path steam_path = SteamAPI_GetSteamInstallPath();
+  const std::filesystem::path steam_path = get_steam_install_path();
   if (steam_path.empty())
     return true;
 
@@ -128,29 +127,41 @@ void SteamAPI_UnregisterCallback(callbacks::base *handler) {
   callbacks::unregister_callback(handler);
 }
 
-const char *SteamAPI_GetSteamInstallPath() {
-  static std::string install_path{};
+std::filesystem::path get_steam_install_path() {
+  static std::mutex mutex;
+  static std::filesystem::path install_path;
+  const std::scoped_lock lock(mutex);
   if (!install_path.empty()) {
-    return install_path.data();
+    return install_path;
   }
 
-  const std::tuple<HKEY, const char *, const char *> keys[] = {
-      {HKEY_LOCAL_MACHINE, "Software\\WOW6432Node\\Valve\\Steam",
-       "InstallPath"},
-      {HKEY_LOCAL_MACHINE, "Software\\Valve\\Steam", "InstallPath"},
-      {HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath"},
+  const std::tuple<HKEY, const wchar_t *, const wchar_t *> keys[] = {
+      {HKEY_LOCAL_MACHINE, L"Software\\WOW6432Node\\Valve\\Steam",
+       L"InstallPath"},
+      {HKEY_LOCAL_MACHINE, L"Software\\Valve\\Steam", L"InstallPath"},
+      {HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"},
   };
   for (const auto &[root, key, value] : keys) {
-    char path[MAX_PATH] = {0};
-    DWORD length = sizeof(path);
-    if (RegGetValueA(root, key, value, RRF_RT_REG_SZ, nullptr, path, &length) ==
-            ERROR_SUCCESS &&
-        *path && ::utils::io::file_exists(std::string(path) + "/steam.exe")) {
-      install_path = std::filesystem::path(path).make_preferred().string();
+    wchar_t buffer[MAX_PATH]{};
+    DWORD size = sizeof(buffer);
+    if (RegGetValueW(root, key, value, RRF_RT_REG_SZ, nullptr, buffer, &size) !=
+            ERROR_SUCCESS ||
+        !*buffer) {
+      continue;
+    }
+    std::filesystem::path path(buffer);
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path / "steam.exe", ec)) {
+      install_path = std::move(path.make_preferred());
       break;
     }
   }
+  return install_path;
+}
 
+const char *SteamAPI_GetSteamInstallPath() {
+  static std::string install_path;
+  install_path = get_steam_install_path().string();
   return install_path.data();
 }
 
