@@ -461,7 +461,8 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
                      const std::string_view &usermap_id,
                      const std::string_view &mod_id,
                      const std::string_view &lobby_view,
-                     const game::eGameModes game_mode) {
+                     const game::eGameModes game_mode,
+                     const std::function<void()> &retry) {
   // The lambdas below run later, so they need their own copies
   const std::string map{mapname};
   const std::string type{gametype};
@@ -484,6 +485,10 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
       }
       if (game_mode == game::eGameModes::LEAGUE && !type.empty()) {
         game::Dvar_SetFromStringByName("ui_gametype", type.c_str(), true);
+      }
+      if (retry) {
+        nat::join_match_lobby(addr, retry);
+        return;
       }
       nat::join_match_lobby(addr, [] {
         game::println("Connect failed: Could not join the dedicated lobby.");
@@ -527,6 +532,10 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
         if (std::chrono::steady_clock::now() < deadline) {
           return scheduler::COND_CONTINUE;
         }
+        if (retry) {
+          retry();
+          return scheduler::COND_END;
+        }
         game::println(
             "Connect failed: Could not switch to the server's game mode.");
         toast::show("Connect failed", "Could not switch to the server's mode",
@@ -536,10 +545,10 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
       scheduler::pipeline::main, 250ms);
 }
 
-void handle_connect_query_response(const bool success,
+bool handle_connect_query_response(const bool success,
                                    const game::net::netadr_t &target,
                                    const utils::info_string &info,
-                                   uint32_t ping) {
+                                   const std::function<void()> &retry) {
   if (!success) {
     const std::string msg = utils::string::va(
         "No response from server %u.%u.%u.%u:%hu", target.ipv4.a, target.ipv4.b,
@@ -550,7 +559,7 @@ void handle_connect_query_response(const bool success,
                                   "a firewall is blocking UDP port %hu.",
                                   target.port),
                 "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   is_connecting_to_dedi = info.get("dedicated") == "1";
@@ -571,7 +580,7 @@ void handle_connect_query_response(const bool success,
     const char *msg = "Invalid protocol.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   const int32_t sub_protocol = atoi(info.get("sub_protocol").data());
@@ -579,7 +588,7 @@ void handle_connect_query_response(const bool success,
     const char *msg = "Invalid sub-protocol.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   const std::string gamename = info.get("gamename");
@@ -587,7 +596,7 @@ void handle_connect_query_response(const bool success,
     const char *msg = "Invalid gamename.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   // Verify network password
@@ -597,7 +606,7 @@ void handle_connect_query_response(const bool success,
       const char *msg = "Server requires a network password.";
       game::println("Connect failed: {}", msg);
       toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
+      return false;
     }
 
     const std::string client_hash =
@@ -606,7 +615,7 @@ void handle_connect_query_response(const bool success,
       const char *msg = "Network password mismatch.";
       game::println("Connect failed: {}", msg);
       toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
+      return false;
     }
   } else if (network_password::is_password_set()) {
     game::println("Client has network password set but server does not. "
@@ -624,7 +633,7 @@ void handle_connect_query_response(const bool success,
                 "They are not in a match. Ask them to open their party, then "
                 "join from your friends list.",
                 "t7_icon_connect_overlays");
-    return;
+    return false;
   }
   // A dedicated host can advertise its game lobby before loading a map.
   const bool waiting_for_map = mapname.empty() && is_connecting_to_dedi &&
@@ -633,7 +642,7 @@ void handle_connect_query_response(const bool success,
     const char *msg = "Invalid map.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   const std::string gametype = info.get("gametype");
@@ -641,11 +650,11 @@ void handle_connect_query_response(const bool success,
     const char *msg = "Invalid gametype.";
     game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   if (error_help::refuse_missing_mode(mapname)) {
-    return;
+    return false;
   }
 
   const std::string mod_id = info.get("modId");
@@ -702,7 +711,7 @@ void handle_connect_query_response(const bool success,
                  base_uri))) {
           mod_stack::set(mod_stack_list);
           connect_in_mode(target, mode, mapname, gametype, usermap_id, mod_id,
-                          lobby, game_mode);
+                          lobby, game_mode, retry);
         } else {
           const char *msg = utils::string::va(
               "Missing or invalid workshop/map dependencies for server %s.",
@@ -710,20 +719,27 @@ void handle_connect_query_response(const bool success,
           game::println("Connect failed: {}", msg);
           toast::show("Connect failed", "Missing workshop/map dependencies",
                       "t7_icon_connect_overlays");
-          // Save download reconnect
+          // Let Workshop handle reconnects without a competing Arena retry.
           workshop::set_pending_download_reconnect(addr_str);
         }
       },
       scheduler::pipeline::main);
+  return true;
 }
 
-void connect_finish(const game::net::netadr_t &target) {
+void prepare_connect(const game::net::netadr_t &target) {
   arena_waiting_room.reset();
   connect_host = target;
 
   profile_infos::clear_profile_infos();
+}
 
-  query_server(connect_host, handle_connect_query_response);
+void connect_finish(const game::net::netadr_t &target) {
+  prepare_connect(target);
+  query_server(connect_host, [](bool success, const game::net::netadr_t &host,
+                                const utils::info_string &info, uint32_t) {
+    handle_connect_query_response(success, host, info, {});
+  });
 }
 
 void connect_stub(const char *address) {
@@ -870,6 +886,14 @@ void cleanup_queried_servers() {
 } // namespace
 
 void connect(const game::net::netadr_t &target) { connect_finish(target); }
+
+void connect(const game::net::netadr_t &target, const utils::info_string &info,
+             std::function<void()> retry) {
+  prepare_connect(target);
+  if (!handle_connect_query_response(true, target, info, retry)) {
+    retry();
+  }
+}
 
 void query_server(const game::net::netadr_t &host, query_callback callback) {
   server_query query{};

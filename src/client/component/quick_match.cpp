@@ -8,6 +8,7 @@
 #include "server_list.hpp"
 #include "toast.hpp"
 
+#include <game/symbols/lobby/ui.hpp>
 #include <game/utils.hpp>
 #include <loader/component_loader.hpp>
 
@@ -20,12 +21,14 @@ namespace {
 struct candidate {
   game::net::netadr_t address{};
   uint32_t ping{};
+  int32_t players{};
 };
 
 struct filter {
   game::eModes mode{};
   std::string gametype;
   std::optional<bool> hardcore;
+  bool arena{};
 };
 
 struct search {
@@ -36,20 +39,25 @@ struct search {
   std::optional<candidate> best;
 };
 
+using batch = utils::concurrency::container<search>;
+
 struct watch {
   filter wanted;
   std::chrono::steady_clock::time_point armed_at;
   std::chrono::steady_clock::time_point next_search;
+  std::shared_ptr<batch> current;
   bool entered{};
   bool ready{};
+  bool joining{};
   bool following{};
   bool notified{};
 };
 
 constexpr auto SEARCH_INTERVAL = 15s;
 constexpr auto LOBBY_TIMEOUT = 30s;
+// UI_MPLOBBYONLINEARENAGAME. The Arena menu itself is a different screen.
+constexpr game::lobby::LobbyUIScreen ARENA_GAME_SCREEN = 351;
 
-utils::concurrency::container<std::optional<search>> current;
 std::optional<watch> watching;
 game::EngineDependentDvarMut quickmatch_active;
 
@@ -60,101 +68,202 @@ void stop() {
 
 int32_t to_int(const std::string &value) { return std::atoi(value.c_str()); }
 
-void finish() {
-  std::optional<candidate> best;
-  bool mode_found = false;
-  current.access([&](std::optional<search> &s) {
-    if (s) {
-      best = s->best;
-      mode_found = s->mode_found;
-    }
-    s.reset();
-  });
+bool arena_lobby() {
+  using namespace game::lobby;
+  if (*ui::s_uiScreen != ARENA_GAME_SCREEN ||
+      !game::com::Com_IsRunningUILevel() ||
+      !LobbyHost_IsHost(LobbyType::GAME) ||
+      party::in_arena_waiting_room_session()) {
+    return false;
+  }
+  const auto *room = LobbyHostData_GetSession(LobbyType::GAME);
+  return room && room->active == session::SessionActive::ACTIVE &&
+         room->mode == LobbyMode::ARENA;
+}
 
+int32_t group_size(bool arena) {
+  using namespace game::lobby;
+  const auto count =
+      LobbyHost_GetClientCount(LobbyType::PRIVATE, LobbyClientType::ALL);
+  // A friend may have joined the game lobby directly.
+  return std::max(
+      {1, count,
+       arena ? LobbyHost_GetClientCount(LobbyType::GAME, LobbyClientType::ALL)
+             : 0});
+}
+
+bool matches(const filter &wanted, const utils::info_string &info) {
+  if (info.get("dedicated") != "1" || info.get("isPrivate") == "1" ||
+      to_int(info.get("protocol")) != PROTOCOL ||
+      to_int(info.get("playmode")) != static_cast<int32_t>(wanted.mode)) {
+    return false;
+  }
+
+  const bool arena =
+      info.get("arena") == "1" ||
+      info.get("gamemode") ==
+          std::to_string(static_cast<int>(game::eGameModes::LEAGUE));
+  if (wanted.arena != arena) {
+    return false;
+  }
+  if (arena) {
+    const auto sub = to_int(info.get("sub_protocol"));
+    const auto password = info.get("net_password_hash");
+    return info.get("gamename") == "T7" &&
+           (sub == SUB_PROTOCOL || sub == SUB_PROTOCOL - 1) &&
+           info.get("sv_running") == "0" && info.get("lobby") == "game" &&
+           (password.empty() || password == "0");
+  }
+  return (wanted.gametype.empty() ||
+          utils::string::to_lower(info.get("gametype")) == wanted.gametype) &&
+         (!wanted.hardcore ||
+          (to_int(info.get("hc")) != 0) == *wanted.hardcore);
+}
+
+std::optional<int32_t> occupancy(const filter &wanted,
+                                 const utils::info_string &info, int32_t size) {
+  // Arena reports remote lobby members. Public matches can drop bots.
+  const int32_t clients = to_int(info.get("clients"));
+  const int32_t limit = to_int(info.get("sv_maxclients"));
+  if (wanted.arena &&
+      (info.get("clients").empty() || clients < 0 ||
+       limit > static_cast<int32_t>(game::lobby::MAX_PLAYERS))) {
+    return std::nullopt;
+  }
+  const int32_t players =
+      wanted.arena ? clients : clients - to_int(info.get("bots"));
+  if (players < 0 || players > limit || limit - players < size) {
+    return std::nullopt;
+  }
+  return players;
+}
+
+// Only the main thread owns the watch. Each round of queries gets a new
+// batch, so late replies cannot join a server after Back or a new search.
+bool active(const std::shared_ptr<batch> &request) {
+  return watching && watching->ready && watching->current == request &&
+         (!watching->wanted.arena || arena_lobby());
+}
+
+void retry_arena(const std::shared_ptr<batch> &request) {
   scheduler::once(
-      [best, mode_found] {
-        if (!watching || !watching->ready) {
+      [request] {
+        if (!active(request)) {
           return;
         }
-        if (best) {
-          stop();
-          party::connect(best->address);
+        watching->current.reset();
+        watching->joining = false;
+        watching->next_search =
+            std::chrono::steady_clock::now() + SEARCH_INTERVAL;
+        toast::show("Find Arena Match",
+                    "Could not join, retrying in 15 seconds",
+                    "t7_icon_connect_overlays");
+      },
+      scheduler::pipeline::main);
+}
+
+void join_arena(const std::shared_ptr<batch> &request,
+                const game::net::netadr_t &address) {
+  // A lobby can fill up or launch while the other servers are replying.
+  party::query_server(
+      address, [request](bool success, const game::net::netadr_t &host,
+                         const utils::info_string &info, uint32_t) {
+        if (!success) {
+          return;
+        }
+        scheduler::once(
+            [request, host, info] {
+              if (!active(request) || !matches(watching->wanted, info) ||
+                  !occupancy(watching->wanted, info, group_size(true))) {
+                return;
+              }
+              // Keep a single join in flight. Only its failure callback can
+              // resume the same search. A probation denial consumes it in NAT.
+              watching->joining = true;
+              party::connect(host, info, [request] { retry_arena(request); });
+            },
+            scheduler::pipeline::main);
+      });
+}
+
+void finish(const std::shared_ptr<batch> &request) {
+  scheduler::once(
+      [request] {
+        if (!active(request)) {
+          return;
+        }
+        const auto result = request->copy();
+        if (result.best) {
+          if (result.wanted.arena) {
+            join_arena(request, result.best->address);
+          } else {
+            stop();
+            party::connect(result.best->address);
+          }
           return;
         }
         if (!watching->notified) {
           watching->notified = true;
-          toast::show("Find Match",
-                      mode_found ? "All servers are full, waiting in the lobby"
-                                 : "No server found, waiting in the lobby",
+          toast::show(result.wanted.arena ? "Find Arena Match" : "Find Match",
+                      result.mode_found
+                          ? "All servers are full, waiting in the lobby"
+                          : "No server found, waiting in the lobby",
                       "t7_icon_connect_overlays");
         }
       },
       scheduler::pipeline::main);
 }
 
-void handle_response(const bool success, const game::net::netadr_t &host,
-                     const utils::info_string &info, const uint32_t ping) {
-  bool done = false;
-  current.access([&](std::optional<search> &s) {
-    if (!s) {
-      return;
+void handle_response(const std::shared_ptr<batch> &request, bool success,
+                     const game::net::netadr_t &host,
+                     const utils::info_string &info, uint32_t ping) {
+  const bool done = request->access<bool>([&](search &s) {
+    if (success && matches(s.wanted, info)) {
+      s.mode_found = true;
+      if (const auto players = occupancy(s.wanted, info, s.party_size)) {
+        // Fill existing Arena rooms first, then prefer the lowest ping.
+        if (!s.best || (s.wanted.arena && *players != s.best->players
+                            ? *players > s.best->players
+                            : ping < s.best->ping)) {
+          s.best = candidate{host, ping, *players};
+        }
+      }
     }
-    // Servers drop bots to make room for players
-    const int32_t players =
-        to_int(info.get("clients")) - to_int(info.get("bots"));
-    const int32_t free_slots = to_int(info.get("sv_maxclients")) - players;
-    const bool mode_matches =
-        success && info.get("dedicated") == "1" &&
-        info.get("isPrivate") != "1" &&
-        to_int(info.get("protocol")) == PROTOCOL &&
-        to_int(info.get("playmode")) == static_cast<int32_t>(s->wanted.mode) &&
-        (s->wanted.gametype.empty() ||
-         utils::string::to_lower(info.get("gametype")) == s->wanted.gametype) &&
-        (!s->wanted.hardcore ||
-         (to_int(info.get("hc")) != 0) == *s->wanted.hardcore);
-    s->mode_found |= mode_matches;
-    if (mode_matches && free_slots >= s->party_size &&
-        (!s->best || ping < s->best->ping)) {
-      s->best = candidate{host, ping};
-    }
-    done = --s->pending == 0;
+    return --s.pending == 0;
   });
-
   if (done) {
-    finish();
+    finish(request);
   }
 }
 
 void search_servers(const filter &wanted) {
-  bool searching = false;
-  current.access([&](std::optional<search> &s) {
-    searching = s.has_value();
-    if (!searching) {
-      s.emplace();
-      s->wanted = wanted;
-      s->party_size = std::max(1, game::lobby::LobbyHost_GetClientCount(
-                                      game::lobby::LobbyType::PRIVATE,
-                                      game::lobby::LobbyClientType::ALL));
-    }
+  const auto request = std::make_shared<batch>();
+  watching->current = request;
+  request->access([&](search &s) {
+    s.wanted = wanted;
+    s.party_size = group_size(wanted.arena);
   });
-  if (searching) {
-    return;
-  }
-
   server_list::request_servers(
-      [](const bool success,
-         const std::unordered_set<game::net::netadr_t> &servers) {
-        if (!success || servers.empty()) {
-          finish();
+      [weak = std::weak_ptr{request}](
+          const bool success,
+          const std::unordered_set<game::net::netadr_t> &servers) {
+        const auto pending = weak.lock();
+        if (!pending) {
           return;
         }
-        current.access([&](std::optional<search> &s) {
-          if (s) {
-            s->pending = servers.size();
-          }
-        });
+        if (!success || servers.empty()) {
+          finish(pending);
+          return;
+        }
+        pending->access([&](search &s) { s.pending = servers.size(); });
         for (const game::net::netadr_t &server : servers) {
-          party::query_server(server, handle_response);
+          party::query_server(
+              server, [weak](bool ok, const game::net::netadr_t &host,
+                             const utils::info_string &info, uint32_t ping) {
+                if (const auto current = weak.lock()) {
+                  handle_response(current, ok, host, info, ping);
+                }
+              });
         }
       });
 }
@@ -189,12 +298,26 @@ bool everyone_ready(const game::lobby::session::LobbySession &session) {
 }
 
 void update() {
+  if (arena_lobby()) {
+    if (!watching || !watching->wanted.arena) {
+      if (watching) {
+        stop();
+      }
+      watching.emplace();
+      watching->wanted.mode = game::eModes::MULTIPLAYER;
+      watching->wanted.arena = true;
+    }
+  } else if (watching && watching->wanted.arena) {
+    stop();
+  }
   if (!watching) {
     return;
   }
   const auto now = std::chrono::steady_clock::now();
-  const game::lobby::session::LobbySession *session = public_lobby();
-  if (!session) {
+  const bool arena = watching->wanted.arena;
+  const game::lobby::session::LobbySession *session =
+      arena ? nullptr : public_lobby();
+  if (!arena && !session) {
     if (watching->entered || now - watching->armed_at > LOBBY_TIMEOUT) {
       stop();
     }
@@ -206,17 +329,19 @@ void update() {
     return;
   }
 
-  const bool ready = everyone_ready(*session);
+  const bool ready = arena || everyone_ready(*session);
   if (ready != watching->ready) {
     watching->ready = ready;
     watching->notified = false;
     if (ready) {
       watching->next_search = now;
-      toast::show("Find Match", "Looking for a server...",
-                  "t7_icon_connect_overlays");
+      toast::show(arena ? "Find Arena Match" : "Find Match",
+                  "Looking for a server...", "t7_icon_connect_overlays");
+    } else {
+      watching->current.reset();
     }
   }
-  if (ready && now >= watching->next_search) {
+  if (ready && !watching->joining && now >= watching->next_search) {
     watching->next_search = now + SEARCH_INTERVAL;
     search_servers(watching->wanted);
   }

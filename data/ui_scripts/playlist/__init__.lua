@@ -7,17 +7,16 @@ if CoD.LobbyMember then
   function CoD.LobbyMember.new(menu, controller)
     local self = oldLobbyMember(menu, controller)
 
-    if Engine.GetLobbyUIScreen() == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id then
-      return self
-    end
-
-    -- Hide the playlist count text
-    if self.SearchingForPlayer then
-      self.SearchingForPlayer:setAlpha(0)
-    end
-    if self.FEMemberBlurPanelContainer0 then
-      self.FEMemberBlurPanelContainer0:setAlpha(0)
-    end
+    -- The frontend reuses the same rows when switching lobbies.
+    self:subscribeToModel(Engine.CreateModel(Engine.GetGlobalModel(), "lobbyRoot.lobbyNav"), function(model)
+      local alpha = Engine.GetModelValue(model) == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id and 1 or 0
+      if self.SearchingForPlayer then
+        self.SearchingForPlayer:setAlpha(alpha)
+      end
+      if self.FEMemberBlurPanelContainer0 then
+        self.FEMemberBlurPanelContainer0:setAlpha(alpha)
+      end
+    end)
 
     return self
   end

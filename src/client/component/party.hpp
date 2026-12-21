@@ -14,6 +14,10 @@ using query_callback =
 // Connect directly without passing through the console/browser route hook.
 void connect(const game::net::netadr_t &target);
 
+// A failed Arena lobby join may resume the search. Probation is terminal.
+void connect(const game::net::netadr_t &target, const utils::info_string &info,
+             std::function<void()> retry);
+
 void query_server(const game::net::netadr_t &host, query_callback callback);
 
 game::net::netadr_t get_connected_server(
