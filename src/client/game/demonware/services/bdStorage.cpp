@@ -163,7 +163,15 @@ void bdStorage::set_user_file(service_server *server,
   buffer->read_uint64(&owner);
 
   const std::filesystem::path path = get_user_file_path(filename);
-  utils::io::write_file(path, data);
+  if (!utils::io::write_file(path, data)) {
+    game::println("[DW][bdStorage] Failed to save user file '{}'", filename);
+    server
+        ->create_reply(
+            this->task_id(),
+            game::dw::bdLobbyErrorCode::EXTERNAL_STORAGE_SERVICE_ERROR)
+        .send();
+    return;
+  }
 
   std::unique_ptr<bdFileInfo> info = std::make_unique<bdFileInfo>();
 
@@ -205,7 +213,15 @@ void bdStorage::upload_files(service_server *server,
     buffer->read_bool(&priv);
 
     const std::filesystem::path path = get_user_file_path(filename);
-    utils::io::write_file(path, data);
+    if (!utils::io::write_file(path, data)) {
+      game::println("[DW][bdStorage] Failed to save user file '{}'", filename);
+      server
+          ->create_reply(
+              this->task_id(),
+              game::dw::bdLobbyErrorCode::EXTERNAL_STORAGE_SERVICE_ERROR)
+          .send();
+      return;
+    }
 
     std::unique_ptr<bdFile2> info = std::make_unique<bdFile2>();
 
@@ -252,7 +268,15 @@ void bdStorage::upload_files_new(service_server *server,
     buffer->read_bool(&priv);
 
     const std::filesystem::path path = get_user_file_path(filename);
-    utils::io::write_file(path, data);
+    if (!utils::io::write_file(path, data)) {
+      game::println("[DW][bdStorage] Failed to save user file '{}'", filename);
+      server
+          ->create_reply(
+              this->task_id(),
+              game::dw::bdLobbyErrorCode::EXTERNAL_STORAGE_SERVICE_ERROR)
+          .send();
+      return;
+    }
 
     std::unique_ptr<bdContextUserStorageFileInfo> info =
         std::make_unique<bdContextUserStorageFileInfo>();

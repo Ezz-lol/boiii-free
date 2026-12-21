@@ -1,6 +1,7 @@
 #include "io.hpp"
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <windows.h>
 
 namespace utils::io {
@@ -34,23 +35,55 @@ bool file_exists(const std::filesystem::path &file) {
 
 bool write_file_bytes(const std::filesystem::path &file, const uint8_t *data,
                       size_t size, const bool append) {
-  if (file.has_parent_path()) {
-    const std::filesystem::path parent = file.parent_path();
-    utils::io::create_directory(parent);
+  const auto fail = [&file](const std::wstring &reason) {
+    OutputDebugStringW((L"[IO] Failed to write file '" + file.wstring() +
+                        L"': " + reason + L"\n")
+                           .c_str());
+    return false;
+  };
+
+  if (size >
+      static_cast<size_t>((std::numeric_limits<std::streamsize>::max)())) {
+    return fail(L"data size exceeds stream limit");
+  }
+  if (size != 0 && data == nullptr) {
+    return fail(L"invalid data buffer");
   }
 
-  std::ofstream stream(file, std::ios::binary | std::ofstream::out |
-                                 (append ? std::ofstream::app : 0));
+  if (file.has_parent_path()) {
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    if (ec) {
+      return fail(L"could not create parent directory, error code: " +
+                  std::to_wstring(ec.value()));
+    }
+  }
 
-  if (stream.is_open()) {
+  std::ofstream stream(file, std::ios::binary | std::ios::out |
+                                 (append ? std::ios::app : std::ios::trunc));
+  if (!stream.is_open() || !stream) {
+    return fail(L"could not open stream");
+  }
+
+  if (size != 0) {
     stream.write(reinterpret_cast<const char *>(data),
                  static_cast<std::streamsize>(size));
-    stream.flush();
-    stream.close();
-    return true;
+    if (!stream) {
+      return fail(L"stream write failed");
+    }
   }
 
-  return false;
+  stream.flush();
+  if (!stream) {
+    return fail(L"stream flush failed");
+  }
+
+  stream.close();
+  if (!stream) {
+    return fail(L"stream close failed");
+  }
+
+  return true;
 }
 
 std::string read_file(const std::filesystem::path &file) {
