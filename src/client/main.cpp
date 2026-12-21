@@ -49,13 +49,16 @@ std::pair<void *, void *> patch_steam_import(const std::string &func,
 }
 
 bool restart_app_if_necessary_stub() {
-  const std::string steam_path = steam::SteamAPI_GetSteamInstallPath();
+  const auto steam_path = steam::get_steam_install_path();
+  std::error_code ec;
   if (steam_path.empty() ||
-      !utils::io::file_exists(steam_path + "/steam.exe")) {
+      !std::filesystem::is_regular_file(steam_path / L"steam.exe", ec)) {
     game::show_error(
-        "Steam must be installed for the game to run. Please install Steam!");
-    ShellExecuteA(nullptr, "open", "https://store.steampowered.com/about/",
-                  nullptr, nullptr, SW_SHOWNORMAL);
+        "BOIII could not locate a valid Steam installation.\n\n"
+        "If Steam is already installed, make sure its installation folder is "
+        "accessible, then launch Steam and restart BOIII.\n\n"
+        "If the problem persists, repair or reinstall Steam.",
+        "Steam installation not found");
     TerminateProcess(GetCurrentProcess(), 1);
   }
 
@@ -628,32 +631,31 @@ std::filesystem::path utf8_path(const std::string &path) {
 }
 
 bool is_valid_game_folder(const std::filesystem::path &folder) {
-  return std::filesystem::exists(folder / "BlackOps3.exe") ||
-         std::filesystem::exists(folder /
-                                 "BlackOps3_UnrankedDedicatedServer.exe");
+  std::error_code ec;
+  return std::filesystem::is_regular_file(folder / "BlackOps3.exe", ec) ||
+         std::filesystem::is_regular_file(
+             folder / "BlackOps3_UnrankedDedicatedServer.exe", ec);
 }
 
-std::string find_steam_game_path() {
+std::filesystem::path find_steam_game_path() {
   constexpr std::string_view DEFAULT_PATH =
       "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Call of Duty Black "
       "Ops III";
   if (is_valid_game_folder(DEFAULT_PATH)) {
-    return std::string(DEFAULT_PATH);
+    return DEFAULT_PATH;
   }
 
-  const std::string steam_path = steam::SteamAPI_GetSteamInstallPath();
+  const auto steam_path = steam::get_steam_install_path();
   if (!steam_path.empty()) {
-    const std::filesystem::path steamapps = std::filesystem::path(steam_path) /
-                                            "steamapps" / "common" /
-                                            "Call of Duty Black Ops III";
+    const auto steamapps =
+        steam_path / "steamapps" / "common" / "Call of Duty Black Ops III";
     if (is_valid_game_folder(steamapps)) {
-      return steamapps.string();
+      return steamapps;
     }
 
-    std::filesystem::path vdf_path =
-        std::filesystem::path(steam_path) / "steamapps" / "libraryfolders.vdf";
+    const auto vdf_path = steam_path / "steamapps" / "libraryfolders.vdf";
     std::string vdf_data;
-    if (utils::io::read_file(vdf_path.string(), &vdf_data)) {
+    if (utils::io::read_file(vdf_path, &vdf_data)) {
       std::istringstream stream(vdf_data);
       std::string line;
       while (std::getline(stream, line)) {
@@ -666,11 +668,16 @@ std::string find_steam_game_path() {
 
             std::string lib_path =
                 line.substr(first_quote + 1, last_quote - first_quote - 1);
-            const std::filesystem::path game_folder =
-                std::filesystem::path(lib_path) / "steamapps" / "common" /
-                "Call of Duty Black Ops III";
-            if (is_valid_game_folder(game_folder)) {
-              return game_folder.string();
+            lib_path = utils::string::replace(lib_path, "\\\\", "\\");
+            try {
+              const auto library_path = utf8_path(lib_path);
+              const auto game_folder = library_path / "steamapps" / "common" /
+                                       "Call of Duty Black Ops III";
+              if (is_valid_game_folder(game_folder)) {
+                return game_folder;
+              }
+            } catch (const std::system_error &) {
+              game::trace("[Steam] Invalid library path in libraryfolders.vdf");
             }
           }
         }
@@ -696,7 +703,7 @@ std::string find_steam_game_path() {
       const std::filesystem::path candidate =
           std::filesystem::path(root) / relative;
       if (is_valid_game_folder(candidate))
-        return candidate.string();
+        return candidate;
     }
   }
 
@@ -714,15 +721,13 @@ bool resolve_game_path() {
     const std::u8string utf8 = game::get_game_path().u8string();
     std::error_code ec;
     std::filesystem::create_directories(path_file.parent_path(), ec);
-    utils::io::write_file(path_file.string(),
-                          std::string(utf8.begin(), utf8.end()));
+    utils::io::write_file(path_file, std::string(utf8.begin(), utf8.end()));
     return true;
   }
 
   {
     std::string stored_path;
-    if (utils::io::read_file(path_file.string(), &stored_path) &&
-        !stored_path.empty()) {
+    if (utils::io::read_file(path_file, &stored_path) && !stored_path.empty()) {
       while (!stored_path.empty() &&
              (stored_path.back() == '\n' || stored_path.back() == '\r' ||
               stored_path.back() == ' ')) {
@@ -739,14 +744,13 @@ bool resolve_game_path() {
   }
 
   {
-    std::string steam_game = find_steam_game_path();
+    const auto steam_game = find_steam_game_path();
     if (!steam_game.empty()) {
       std::error_code ec;
       std::filesystem::create_directories(path_file.parent_path(), ec);
       if (game::set_game_path(steam_game)) {
         const std::u8string utf8 = game::get_game_path().u8string();
-        utils::io::write_file(path_file.string(),
-                              std::string(utf8.begin(), utf8.end()));
+        utils::io::write_file(path_file, std::string(utf8.begin(), utf8.end()));
         return true;
       }
     }
@@ -827,7 +831,7 @@ bool resolve_game_path() {
             } else {
               std::error_code ec;
               std::filesystem::create_directories(path_file.parent_path(), ec);
-              utils::io::write_file(path_file.string(), selected);
+              utils::io::write_file(path_file, selected);
               path_set = true;
               {
                 std::scoped_lock lock(setup_folder_mutex);
@@ -869,7 +873,7 @@ bool resolve_game_path() {
           return {"invalid"};
         std::error_code ec;
         std::filesystem::create_directories(path_file.parent_path(), ec);
-        utils::io::write_file(path_file.string(), selected);
+        utils::io::write_file(path_file, selected);
         path_set = true;
         PostMessage(static_cast<HWND>(*setup_window.get_window()), WM_CLOSE, 0,
                     0);

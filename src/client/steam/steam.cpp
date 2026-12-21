@@ -3,7 +3,6 @@
 #include "steam.hpp"
 
 #include <utils/flags.hpp>
-#include <utils/io.hpp>
 #include <utils/nt.hpp>
 
 #include "../component/steam_proxy.hpp"
@@ -92,7 +91,7 @@ void callbacks::run_callbacks() {
 bool SteamAPI_RestartAppIfNecessary() { return false; }
 
 bool SteamAPI_Init() {
-  const std::filesystem::path steam_path = SteamAPI_GetSteamInstallPath();
+  const std::filesystem::path steam_path = get_steam_install_path();
   if (steam_path.empty())
     return true;
 
@@ -128,30 +127,176 @@ void SteamAPI_UnregisterCallback(callbacks::base *handler) {
   callbacks::unregister_callback(handler);
 }
 
-const char *SteamAPI_GetSteamInstallPath() {
-  static std::string install_path{};
-  if (!install_path.empty()) {
-    return install_path.data();
+namespace {
+constexpr wchar_t steam_registry_key[] = L"Software\\Valve\\Steam";
+
+std::filesystem::path read_steam_registry_path(HKEY root, const wchar_t *value,
+                                               DWORD view, const char *source) {
+  constexpr DWORD max_path_bytes = 32768 * sizeof(wchar_t);
+  // REG_EXPAND_SZ is expanded to REG_SZ by RegGetValueW.
+  const DWORD flags = view | RRF_RT_REG_SZ;
+  DWORD size = 0;
+  LSTATUS status = RegGetValueW(root, steam_registry_key, value, flags, nullptr,
+                                nullptr, &size);
+  if (status != ERROR_SUCCESS) {
+    game::trace("[Steam] {}: registry query failed ({})", source, status);
+    return {};
   }
 
-  const std::tuple<HKEY, const char *, const char *> keys[] = {
-      {HKEY_LOCAL_MACHINE, "Software\\WOW6432Node\\Valve\\Steam",
-       "InstallPath"},
-      {HKEY_LOCAL_MACHINE, "Software\\Valve\\Steam", "InstallPath"},
-      {HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath"},
-  };
-  for (const auto &[root, key, value] : keys) {
-    char path[MAX_PATH] = {0};
-    DWORD length = sizeof(path);
-    if (RegGetValueA(root, key, value, RRF_RT_REG_SZ, nullptr, path, &length) ==
-            ERROR_SUCCESS &&
-        *path && ::utils::io::file_exists(std::string(path) + "/steam.exe")) {
-      install_path = std::filesystem::path(path).make_preferred().string();
-      break;
+  // The value may change between the size query and the actual read.
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    if (size == 0 || size > max_path_bytes || size % sizeof(wchar_t) != 0) {
+      game::trace("[Steam] {}: invalid registry value size", source);
+      return {};
     }
+
+    std::wstring buffer(size / sizeof(wchar_t), L'\0');
+    DWORD length = size;
+    status = RegGetValueW(root, steam_registry_key, value, flags, nullptr,
+                          buffer.data(), &length);
+    if (status == ERROR_MORE_DATA && length > size) {
+      size = length;
+      continue;
+    }
+    if (status != ERROR_SUCCESS) {
+      game::trace("[Steam] {}: registry read failed ({})", source, status);
+      return {};
+    }
+    if (length < sizeof(wchar_t) || length > size ||
+        length % sizeof(wchar_t) != 0) {
+      game::trace("[Steam] {}: invalid registry string size", source);
+      return {};
+    }
+
+    buffer.resize(length / sizeof(wchar_t));
+    const auto end = buffer.find(L'\0');
+    if (end == std::wstring::npos || end == 0 ||
+        buffer.find_first_not_of(L'\0', end) != std::wstring::npos) {
+      game::trace("[Steam] {}: invalid registry string", source);
+      return {};
+    }
+    buffer.resize(end);
+
+    std::filesystem::path path(buffer);
+    if (!path.is_absolute()) {
+      game::trace("[Steam] {}: installation path is not absolute", source);
+      return {};
+    }
+    path.make_preferred();
+    return path;
   }
 
-  return install_path.data();
+  game::trace("[Steam] {}: registry value changed during read", source);
+  return {};
+}
+
+bool is_steam_executable(const std::filesystem::path &path) {
+  std::error_code ec;
+  return !path.empty() &&
+         _wcsicmp(path.filename().c_str(), L"steam.exe") == 0 &&
+         std::filesystem::is_regular_file(path, ec);
+}
+
+std::filesystem::path read_user_steam_executable() {
+  auto path = read_steam_registry_path(HKEY_CURRENT_USER, L"SteamExe", 0,
+                                       "HKCU SteamExe");
+  if (is_steam_executable(path)) {
+    return path;
+  }
+  if (!path.empty()) {
+    game::trace("[Steam] HKCU SteamExe: executable is missing or invalid");
+  }
+  return {};
+}
+} // namespace
+
+std::filesystem::path get_steam_install_path() {
+  static std::mutex mutex;
+  static std::filesystem::path install_path;
+  const std::scoped_lock lock(mutex);
+  if (!install_path.empty()) {
+    return install_path;
+  }
+
+  const std::tuple<HKEY, const wchar_t *, DWORD, const char *> keys[] = {
+      {HKEY_LOCAL_MACHINE, L"InstallPath", RRF_SUBKEY_WOW6432KEY,
+       "HKLM 32-bit InstallPath"},
+      {HKEY_LOCAL_MACHINE, L"InstallPath", RRF_SUBKEY_WOW6464KEY,
+       "HKLM 64-bit InstallPath"},
+      {HKEY_CURRENT_USER, L"SteamPath", 0, "HKCU SteamPath"},
+  };
+  for (const auto &[root, value, view, source] : keys) {
+    auto path = read_steam_registry_path(root, value, view, source);
+    if (path.empty()) {
+      continue;
+    }
+    if (is_steam_executable(path / L"steam.exe")) {
+      install_path = std::move(path);
+      game::trace("[Steam] {}: installation detected", source);
+      return install_path;
+    }
+    game::trace("[Steam] {}: steam.exe is missing or invalid", source);
+  }
+
+  const auto executable = read_user_steam_executable();
+  if (!executable.empty()) {
+    install_path = executable.parent_path();
+    game::trace("[Steam] HKCU SteamExe: installation detected");
+  } else {
+    game::trace("[Steam] No valid Steam installation found");
+  }
+  return install_path;
+}
+
+std::filesystem::path get_steam_executable_path() {
+  // Preserve the per-user executable preference when launching Steam.
+  auto executable = read_user_steam_executable();
+  if (!executable.empty()) {
+    return executable;
+  }
+  const auto install_path = get_steam_install_path();
+  if (install_path.empty()) {
+    return {};
+  }
+  return install_path / L"steam.exe";
+}
+
+const char *SteamAPI_GetSteamInstallPath() {
+  // Preserve the legacy ANSI export. Internal callers use the native path.
+  static std::mutex mutex;
+  static std::string install_path;
+  const std::scoped_lock lock(mutex);
+  if (!install_path.empty()) {
+    return install_path.c_str();
+  }
+
+  const auto path = get_steam_install_path();
+  if (path.empty()) {
+    return "";
+  }
+
+  const UINT code_page = GetACP();
+  const bool unicode_code_page = code_page == CP_UTF8 || code_page == 54936;
+  const DWORD flags =
+      unicode_code_page ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
+  BOOL used_default = FALSE;
+  BOOL *used_default_ptr = unicode_code_page ? nullptr : &used_default;
+  const int length = WideCharToMultiByte(code_page, flags, path.c_str(), -1,
+                                         nullptr, 0, nullptr, used_default_ptr);
+  if (length <= 0 || used_default) {
+    return "";
+  }
+
+  std::string buffer(static_cast<size_t>(length), '\0');
+  used_default = FALSE;
+  if (WideCharToMultiByte(code_page, flags, path.c_str(), -1, buffer.data(),
+                          length, nullptr, used_default_ptr) != length ||
+      used_default) {
+    return "";
+  }
+  buffer.pop_back();
+  install_path = std::move(buffer);
+  return install_path.c_str();
 }
 
 void *SteamGameServer_GetHSteamPipe() { return reinterpret_cast<void *>(1); }

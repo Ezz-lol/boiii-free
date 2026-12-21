@@ -144,8 +144,7 @@ std::vector<std::filesystem::path> get_bo3_workshop_content_paths() {
     result.push_back(game_workshop_path);
   }
 
-  const std::filesystem::path steam_path =
-      steam::SteamAPI_GetSteamInstallPath();
+  const auto steam_path = steam::get_steam_install_path();
   if (!steam_path.empty()) {
     const std::filesystem::path steam_workshop_path =
         steam_path / "steamapps" / "workshop" / "content" / game::APP_ID_STR;
@@ -207,8 +206,7 @@ void *load_client_engine() {
 void load_client() {
   SetEnvironmentVariableA("SteamAppId", game::APP_ID_STR.data());
 
-  const std::filesystem::path steam_path =
-      steam::SteamAPI_GetSteamInstallPath();
+  const auto steam_path = steam::get_steam_install_path();
   if (steam_path.empty())
     return;
 

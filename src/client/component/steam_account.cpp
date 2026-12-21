@@ -175,10 +175,7 @@ std::filesystem::path steam_folder() {
       *buffer && std::filesystem::exists(buffer, ec)) {
     return std::filesystem::path(buffer).parent_path();
   }
-  const char *install_path = steam::SteamAPI_GetSteamInstallPath();
-  if (!install_path || !*install_path)
-    return {};
-  return install_path;
+  return steam::get_steam_install_path();
 }
 
 bool open_session() {
@@ -239,18 +236,7 @@ bool open_session() {
 }
 
 std::filesystem::path steam_executable() {
-  wchar_t buffer[MAX_PATH]{};
-  DWORD size = sizeof(buffer);
-  std::error_code ec;
-  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamExe",
-                   RRF_RT_REG_SZ, nullptr, buffer, &size) == ERROR_SUCCESS &&
-      *buffer && std::filesystem::exists(buffer, ec)) {
-    return buffer;
-  }
-  const char *install_path = steam::SteamAPI_GetSteamInstallPath();
-  if (!install_path || !*install_path)
-    return {};
-  return std::filesystem::path(install_path) / "steam.exe";
+  return steam::get_steam_executable_path();
 }
 
 bool is_process_elevated(HANDLE process) {

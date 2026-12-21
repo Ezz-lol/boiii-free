@@ -280,9 +280,8 @@ bool handle_pseudo_steam_process(const HANDLE handle,
     return false;
   }
 
-  const char *steam_folder = steam::SteamAPI_GetSteamInstallPath();
-  const std::string steam_path = steam_folder + "\\steam.exe"s;
-  const std::wstring wide_path(steam_path.begin(), steam_path.end());
+  const std::wstring wide_path =
+      steam::get_steam_install_path().wstring() + L"\\steam.exe";
 
   const ULONG required_size = static_cast<ULONG>(
       ((wide_path.size() + 1u) * 2u) + sizeof(UNICODE_STRING));
