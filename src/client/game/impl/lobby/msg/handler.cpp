@@ -513,6 +513,9 @@ void HandleJoinResponse(ControllerIndex_t controllerIndex,
           failReason = "MENU_JOIN_RESULT_NOT_JOINABLE";
           break;
         }
+        case join::JoinResult::IN_ARENA_PROBATION:
+          failReason = "MENU_JOIN_DENIED_ARENA_PROBATION";
+          break;
         case join::JoinResult::OVER_MAX_PARTY_LIMIT:
           failReason = "EXE_TO_MANY_LOCAL_PLAYERS";
           break;

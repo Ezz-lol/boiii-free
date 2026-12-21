@@ -49,9 +49,15 @@ local function playersToReadyUp()
   return math.ceil(MP_READY_UP_PERCENT * math.max(clients, Dvar.party_minplayers:get())) - ready
 end
 
+local arenaBreak = nil
 local autoMPPump = Lobby.Timer.AutoMPPump
 Lobby.Timer.AutoMPPump = function()
   local timer = Lobby.Timer.lobbyTimer
+  -- Hold only this dedicated Arena timer. Lobby.Timer.Pump still runs its
+  -- monitors, validates the timer and handles session shutdown.
+  if arenaBreak and arenaBreak.timer == timer then
+    return
+  end
   if timer and timer.status == Lobby.Timer.LOBBY_STATUS.STARTING then
     local count = playersToReadyUp()
     if count > 0 then
@@ -311,10 +317,23 @@ LobbyVM.OnSessionStart = function(sessionData)
   Lobby.Steam.OnSessionStart(sessionData)
 end
 
+-- The lobby VM survives the level change. Only arm the frontend on a
+-- completed match, never on a new connection to an Arena server.
+local arenaReturnPending = false
+local function setArenaReturnPending(pending)
+  if pending ~= arenaReturnPending then
+    arenaReturnPending = pending
+    Engine.SetModelValue(Engine.CreateModel(Engine.GetGlobalModel(), "lobbyRoot.arenaReturnPending"), pending)
+  end
+end
+
 LobbyVM.OnSessionEnd = function(sessionData)
   local lobbyModule = sessionData.lobbyModule
   local lobbyType = sessionData.lobbyType
   local lobbyMode = sessionData.lobbyMode
+  if lobbyModule == Enum.LobbyModule.LOBBY_MODULE_CLIENT and lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME then
+    setArenaReturnPending(false)
+  end
   Lobby.Hopper.OnSessionEnd(sessionData)
   Lobby.TeamSelection.OnSessionEnd(sessionData)
   Lobby.Theater.OnSessionEnd(sessionData)
@@ -397,6 +416,7 @@ LobbyVM.OnClientRemoved = function(clientData)
 end
 
 LobbyVM.OnMatchStart = function(matchData)
+  setArenaReturnPending(false)
   local lobbyModule = matchData.lobbyModule
   local lobbyType = matchData.lobbyType
   local lobbyMode = matchData.lobbyMode
@@ -413,6 +433,7 @@ LobbyVM.OnMatchStart = function(matchData)
 end
 
 LobbyVM.OnMatchLaunchClient = function(matchData)
+  setArenaReturnPending(false)
   local lobbyModule = matchData.lobbyModule
   local lobbyType = matchData.lobbyType
   local lobbyMode = matchData.lobbyMode
@@ -439,6 +460,9 @@ LobbyVM.OnMatchEnd = function(matchData)
   local lobbyType = matchData.lobbyType
   local lobbyMode = matchData.lobbyMode
   local currentScreen = Engine.GetLobbyUIScreen()
+  if currentScreen == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id and InDedicatedServerLobby() then
+    setArenaReturnPending(true)
+  end
   if currentScreen == LobbyData.UITargets.UI_CPLOBBYLANCUSTOMGAME.id then
     LobbyVM.UpdateUI({
       toTarget = LobbyData.UITargets.UI_CPLOBBYLANGAME,
@@ -2611,7 +2635,8 @@ LobbyVM.JoinableCheck = function(joinData)
         then
           return Enum.JoinResult.JOIN_RESULT_NO_JOIN_IN_PROGRESS
         elseif
-          Engine.DvarBool(0, "probation_league_enabled")
+          -- Dedicated Arena hosts must enforce party probation even without the client playlist dvar.
+          (Engine.IsDedicatedServer() or Engine.DvarBool(0, "probation_league_enabled"))
           and currentMenuTarget.lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME
         then
           for memberIndex, member in pairs(joinRequest.members) do
@@ -2815,13 +2840,64 @@ LobbyVM.LobbyPumpList.funcs = {
   Lobby.Events.Pump,
 }
 -- A persistent dedicated lobby stays with its current players after the match.
+local ARENA_INTERMISSION_MS = 15000
+local ARENA_RETURN_TIMEOUT_MS = 30000
 local rearmedPostGameTimer = nil
+
+local function allArenaPlayersBack(target, players)
+  local clients = Engine.LobbyGetSessionClients(Enum.LobbyModule.LOBBY_MODULE_HOST, target.lobbyType)
+  local ready = 0
+  for _, client in ipairs(clients and clients.sessionClients or {}) do
+    -- Require a fresh transition. A ready flag from the last round
+    -- must not start this round's interval while the map is unloading.
+    local id = client.xuid and tostring(client.xuid)
+    if id then
+      if client.readyUp == false or client.readyUp == 0 then
+        arenaBreak.waiting[id] = true
+      elseif arenaBreak.waiting[id] and (client.readyUp == true or client.readyUp == 1) then
+        ready = ready + 1
+      end
+    end
+  end
+  return ready == players
+end
+
+local function holdArenaTimer(timer, target)
+  local players = Engine.GetLobbyClientCount(
+    Enum.LobbyModule.LOBBY_MODULE_HOST,
+    target.lobbyType,
+    Enum.LobbyClientType.LOBBY_CLIENT_TYPE_REMOTE
+  )
+  if players == 0 then
+    return false
+  end
+  local now = Engine.milliseconds()
+  if not arenaBreak or arenaBreak.timer ~= timer then
+    arenaBreak = { timer = timer, started = now, waiting = {}, nextSample = 0 }
+  end
+  local elapsed = (now - arenaBreak.started) % 4294967296
+  if not arenaBreak.returned then
+    -- An older client or one stuck on the results screen cannot stall
+    -- the server forever. Even on timeout keep the full exit interval.
+    if elapsed >= ARENA_RETURN_TIMEOUT_MS then
+      arenaBreak.returned = elapsed
+    elseif elapsed >= arenaBreak.nextSample then
+      arenaBreak.nextSample = elapsed + 100
+      if allArenaPlayersBack(target, players) then
+        arenaBreak.returned = elapsed
+      end
+    end
+  end
+  return not arenaBreak.returned or elapsed - arenaBreak.returned < ARENA_INTERMISSION_MS
+end
+
 local function rearmDedicatedArenaTimer()
   local timer = Lobby.Timer.lobbyTimer
   if
     not timer
     or (timer.status ~= Lobby.Timer.LOBBY_STATUS.POST_GAME and timer.status ~= Lobby.Timer.LOBBY_STATUS.FIND_NEW_LOBBY)
   then
+    arenaBreak = nil
     rearmedPostGameTimer = nil
     return
   end
@@ -2832,20 +2908,30 @@ local function rearmDedicatedArenaTimer()
     or Engine.DvarInt(nil, "sv_skip_lobby") ~= 0
     or Engine.DvarBool(nil, "sv_running")
   then
+    arenaBreak = nil
     return
   end
   local target = LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME
-  if Engine.GetLobbyUIScreen() == target.id and Engine.IsLobbyHost(target.lobbyType) then
-    rearmedPostGameTimer = timer
-    Lobby.Timer.HostingLobby({
-      controller = Engine.GetPrimaryController(),
-      lobbyType = target.lobbyType,
-      mainMode = target.mainMode,
-      lobbyTimerType = target.lobbyTimerType,
-      matchEnded = true,
-      status = Lobby.Timer.LOBBY_STATUS.RESET_TO_NEED,
-    })
+  if Engine.GetLobbyUIScreen() ~= target.id or not Engine.IsLobbyHost(target.lobbyType) then
+    arenaBreak = nil
+    return
   end
+
+  -- Keep the previous round's players in postgame before evaluating the
+  -- next minimum. An empty room can accept new players immediately.
+  if holdArenaTimer(timer, target) then
+    return
+  end
+  arenaBreak = nil
+  rearmedPostGameTimer = timer
+  Lobby.Timer.HostingLobby({
+    controller = Engine.GetPrimaryController(),
+    lobbyType = target.lobbyType,
+    mainMode = target.mainMode,
+    lobbyTimerType = target.lobbyTimerType,
+    matchEnded = true,
+    status = Lobby.Timer.LOBBY_STATUS.RESET_TO_NEED,
+  })
 end
 
 LobbyVM.Pump = function()
