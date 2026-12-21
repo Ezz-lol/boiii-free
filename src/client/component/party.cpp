@@ -719,11 +719,8 @@ bool handle_connect_query_response(const bool success,
           game::println("Connect failed: {}", msg);
           toast::show("Connect failed", "Missing workshop/map dependencies",
                       "t7_icon_connect_overlays");
-          // Save download reconnect
+          // Let Workshop handle reconnects without a competing Arena retry.
           workshop::set_pending_download_reconnect(addr_str);
-          if (retry) {
-            retry();
-          }
         }
       },
       scheduler::pipeline::main);
