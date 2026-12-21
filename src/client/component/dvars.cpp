@@ -113,8 +113,10 @@ void write_archive_dvars() {
     }
   }
 
-  if (!config_buffer.empty()) {
-    utils::io::write_file(CONFIG_FILE_PATH, config_buffer);
+  if (!config_buffer.empty() &&
+      !utils::io::write_file(CONFIG_FILE_PATH, config_buffer)) {
+    game::println("[Dvars] Failed to save archived dvars to '{}'",
+                  CONFIG_FILE_PATH);
   }
 }
 

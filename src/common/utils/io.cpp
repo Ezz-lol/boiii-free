@@ -35,22 +35,16 @@ bool file_exists(const std::filesystem::path &file) {
 bool write_file_bytes(const std::filesystem::path &file, const uint8_t *data,
                       size_t size, const bool append) {
   if (file.has_parent_path()) {
-    const std::filesystem::path parent = file.parent_path();
-    utils::io::create_directory(parent);
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
   }
 
   std::ofstream stream(file, std::ios::binary | std::ofstream::out |
                                  (append ? std::ofstream::app : 0));
-
-  if (stream.is_open()) {
-    stream.write(reinterpret_cast<const char *>(data),
-                 static_cast<std::streamsize>(size));
-    stream.flush();
-    stream.close();
-    return true;
-  }
-
-  return false;
+  stream.write(reinterpret_cast<const char *>(data),
+               static_cast<std::streamsize>(size));
+  stream.close();
+  return stream.good();
 }
 
 std::string read_file(const std::filesystem::path &file) {

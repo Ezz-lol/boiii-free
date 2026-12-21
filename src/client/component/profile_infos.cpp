@@ -320,7 +320,7 @@ std::optional<profile_info> get_profile_info(const game::XUID xuid) {
       });
 }
 
-void update_profile_info(const profile_info &info) {
+bool update_profile_info(const profile_info &info) {
   std::string data{};
   data.reserve(4 + info.ddl.size());
 
@@ -328,7 +328,7 @@ void update_profile_info(const profile_info &info) {
               sizeof(info.version));
   data.append(info.ddl);
 
-  utils::io::write_file("boiii_players/user/profile_info", data);
+  return utils::io::write_file("boiii_players/user/profile_info", data);
 }
 
 struct component final : generic_component {

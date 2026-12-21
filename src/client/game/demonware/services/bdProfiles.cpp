@@ -59,7 +59,15 @@ void bdProfiles::setPublicInfo(service_server *server,
   buffer->read_int32(&info.version);
   buffer->read_blob(&info.ddl);
 
-  profile_infos::update_profile_info(info);
+  if (!profile_infos::update_profile_info(info)) {
+    game::println("[DW][bdProfiles] Failed to save public profile to "
+                  "'boiii_players/user/profile_info'");
+    server
+        ->create_reply(this->task_id(),
+                       game::dw::bdLobbyErrorCode::HANDLE_TASK_FAILED)
+        .send();
+    return;
+  }
 
   service_reply reply = server->create_reply(this->task_id());
   reply.send();

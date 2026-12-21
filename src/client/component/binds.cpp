@@ -58,7 +58,11 @@ void save_binds() {
   for (const auto &[key, cmd] : custom_binds) {
     buffer += utils::string::va("bind %s \"%s\"\n", key.c_str(), cmd.c_str());
   }
-  utils::io::write_file(BINDS_PATH, buffer);
+  if (!utils::io::write_file(BINDS_PATH, buffer)) {
+    game::println("[Binds] Failed to save custom binds to '{}'", BINDS_PATH);
+    toast::error("Bind Save Failed", "Check the console for details.");
+    return;
+  }
   game::println("[Binds] Saved {} custom bind(s)", custom_binds.size());
 }
 
@@ -107,8 +111,8 @@ void flush_pending() {
         changed = true;
         game::println("[Binds] Bind: {} -> {}", op.key, op.cmd);
         if (show_toasts)
-          toast::show("Bind Saved", op.key + " -> " + op.cmd,
-                      "t7_icon_save_overlays");
+          toast::show("Bind Added", op.key + " -> " + op.cmd,
+                      "t7_icon_options_overlays");
       }
       break;
     }
@@ -320,7 +324,7 @@ struct component final : client_component {
     command::add("bindlist_custom", [](const command::params &params) {
       std::scoped_lock lock(binds_mutex);
       if (custom_binds.empty()) {
-        game::println("[Binds] No custom binds saved.");
+        game::println("[Binds] No custom binds active.");
         return;
       }
       game::println("--- Custom Binds ({}) ---", custom_binds.size());
