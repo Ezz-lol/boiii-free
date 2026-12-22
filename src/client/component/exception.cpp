@@ -693,9 +693,9 @@ std::string find_culprit(const std::vector<resolved_frame> &frames) {
 
   const utils::nt::library crashed =
       utils::nt::library::get_by_address(exception_data.address);
-  if (crashed.get_ptr() == utils::nt::library::get_by_address(
-                               reinterpret_cast<const void *>(&find_culprit))
-                               .get_ptr()) {
+  const utils::nt::library self = utils::nt::library::get_by_address(
+      reinterpret_cast<const void *>(&find_culprit));
+  if (crashed == self) {
     return "This is a bug in the Ezz client, not a problem with your PC or "
            "game files.\nFix: Please report it on https://dc.ezz.lol with the "
            "crash dump.";
@@ -708,7 +708,7 @@ std::string find_culprit(const std::vector<resolved_frame> &frames) {
   for (const void *address : addresses) {
     const utils::nt::library module =
         utils::nt::library::get_by_address(address);
-    if (module) {
+    if (module && module != self) {
       if (std::string help = error_help::explain_module(module.get_path());
           !help.empty()) {
         return help;
