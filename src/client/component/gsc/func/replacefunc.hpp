@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace gsc {
 namespace func {
@@ -9,6 +10,7 @@ namespace replacefunc {
 extern std::unordered_map<uintptr_t, uintptr_t> function_replacements;
 
 extern std::atomic_bool detours_enabled;
+extern std::unordered_set<uintptr_t> skip_once;
 
 inline void add_detour(const uintptr_t target_addr,
                        const uintptr_t replacement_addr) {

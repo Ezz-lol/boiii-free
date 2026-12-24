@@ -1548,13 +1548,14 @@ const uint8_t *containing_function(const scriptInstance_t inst,
   return reinterpret_cast<const uint8_t *>(info->activeVersion) + item->address;
 }
 
+} // namespace
+
 std::string function_name(const scriptInstance_t inst, const uint8_t *pos) {
   const GSC_EXPORT_ITEM *item = containing_export(inst, pos);
   return item == nullptr ? std::string{}
                          : std::format("{}::{}", resolve_hash(item->name_space),
                                        resolve_hash(item->name));
 }
-} // namespace
 
 std::vector<script_frame> get_script_frames(scriptInstance_t inst,
                                             const uint8_t *pos) {

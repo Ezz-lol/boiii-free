@@ -90,7 +90,7 @@ WEAK symbol<void(scriptInstance_t inst, ScrVarIndex_t id)> ScrVar_ClearWaitTime{
     0x1412DB790, 0x0};
 WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, EntRefUnion entRefUnion,
                           uint32_t classnum, LocalClientNum_t clientNum)>
-    ScrVar_FindEntityId{0x1412DE1D0, 0x0};
+    ScrVar_FindEntityId{0x1412DE1D0, 0x14016A830};
 WEAK symbol<uint32_t(scriptInstance_t inst, ScrVarCanonicalName_t canonId,
                      ScrVarType_t *type)>
     ScrVar_FindField{0x1412DE270, 0x0};
@@ -110,6 +110,9 @@ WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, EntRefUnion entRefUnion,
 WEAK symbol<scr_entref_t *(scr_entref_t *retstr, scriptInstance_t inst,
                            ScrVarIndex_t entId)>
     ScrVar_GetEntityIdRef{0x1412DE760, 0x14016ADC0};
+WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, ScrVarIndex_t parentId,
+                          ScrVarCanonicalName_t name)>
+    ScrVar_GetVariableByCanonicalString{0x1412DEC80, 0x14016B2E0};
 WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, ScrVarIndex_t parentId,
                           ScrVarNameIndex_t nameIndex)>
     ScrVar_GetVariableByIndex{0x1412DED90, 0x0};

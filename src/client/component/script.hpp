@@ -59,4 +59,5 @@ uint8_t *find_export_address(const std::string &script_name,
                              int expected_params = -1);
 std::vector<script_frame> get_script_frames(scriptInstance_t inst,
                                             const uint8_t *pos = nullptr);
+std::string function_name(scriptInstance_t inst, const uint8_t *pos);
 } // namespace script

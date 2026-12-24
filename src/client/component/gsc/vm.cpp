@@ -117,6 +117,9 @@ inline bool try_redirect(scriptInstance_t inst,
     // opcode just prior to execution in `VM_Execute`.
     const uintptr_t redirected =
         reinterpret_cast<uintptr_t>(fs->pos) - sizeof(op::OP_TYPE);
+    if (gsc::func::replacefunc::skip_once.erase(redirected) != 0) {
+      return false;
+    }
     if (gsc::func::replacefunc::function_replacements.contains(redirected)) {
       fs->pos = reinterpret_cast<uint8_t *>(
           gsc::func::replacefunc::function_replacements[redirected]);
