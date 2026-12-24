@@ -218,28 +218,13 @@ void *library::get_iat_entry(const std::string_view &module_name,
 
 registry_key open_or_create_registry_key(const HKEY base,
                                          const std::string_view &input) {
-  const std::vector<std::string_view> parts = string::split(input, '\\');
-
-  registry_key current_key = base;
-
-  for (const std::string_view &part : parts) {
-    registry_key new_key{};
-    if (RegOpenKeyExA(current_key, part.data(), 0, KEY_ALL_ACCESS, &new_key) ==
-        ERROR_SUCCESS) {
-      current_key = std::move(new_key);
-      continue;
-    }
-
-    if (RegCreateKeyExA(current_key, part.data(), 0, nullptr,
-                        REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr,
-                        &new_key, nullptr) != ERROR_SUCCESS) {
-      return {};
-    }
-
-    current_key = std::move(new_key);
+  registry_key key{};
+  if (RegCreateKeyExA(base, std::string(input).c_str(), 0, nullptr,
+                      REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr, &key,
+                      nullptr) != ERROR_SUCCESS) {
+    return {};
   }
-
-  return current_key;
+  return key;
 }
 
 const library &ntdll() {
