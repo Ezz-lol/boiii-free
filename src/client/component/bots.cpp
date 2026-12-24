@@ -207,6 +207,8 @@ struct component final : generic_component {
     if (game::is_client()) {
       utils::hook::jump(game::select(0x1416542A0, 0x0),
                         get_bot_name); // SV_ZombieNameRandom
+    } else {
+      utils::hook::nop(game::relocate(0x1405304B1), 7);
     }
 
     command::add("spawnBot", [](const command::params &params) {
