@@ -1381,9 +1381,13 @@ void rebuild_script_gdb() {
     std::filesystem::remove(scriptgdb_archive_path, ec);
   }
 
-  utils::compression::zip::write_file(
-      scriptgdb_archive_path,
-      std::vector(script_gdbs.begin(), script_gdbs.end()));
+  try {
+    utils::compression::zip::write_file(
+        scriptgdb_archive_path,
+        std::vector(script_gdbs.begin(), script_gdbs.end()));
+  } catch (const std::exception &e) {
+    game::println("[Script] Could not write scriptgdb.zip: {}", e.what());
+  }
 }
 
 int32_t CG_TestServerScriptChecksum_AlwaysMatch() { return 1; }
