@@ -23,6 +23,7 @@ namespace chat {
 namespace {
 game::EngineDependentDvar g_deadChat;
 game::EngineDependentDvar sv_sayname;
+game::EngineDependentDvar sv_disableChat;
 game::lobby::AtomicLobbyClientPool<bool> muted_clients{};
 
 std::optional<game::ClientNum_t> parse_client_num(const char *value) {
@@ -39,6 +40,9 @@ std::optional<game::ClientNum_t> parse_client_num(const char *value) {
 }
 
 bool is_muted(const game::level::gentity_s *ent) {
+  if (sv_disableChat.get_bool()) {
+    return true;
+  }
   if (ent == nullptr) {
     return false;
   }
@@ -110,7 +114,9 @@ void g_say_stub(game::level::gentity_s *ent, game::level::gentity_s *target,
   if (ent && text) {
     notify_chat(ent, text);
   }
-  g_say_hook.invoke(ent, target, mode, text);
+  if (!sv_disableChat.get_bool()) {
+    g_say_hook.invoke(ent, target, mode, text);
+  }
 }
 
 utils::hook::detour g_chat_hook;
@@ -118,7 +124,9 @@ void g_chat_stub(game::level::gentity_s *ent, const char *text) {
   if (ent && text && text[0] && text[1] == ' ') {
     notify_chat(ent, text + 2);
   }
-  g_chat_hook.invoke(ent, text);
+  if (!sv_disableChat.get_bool()) {
+    g_chat_hook.invoke(ent, text);
+  }
 }
 
 void cmd_chat_f(game::level::gentity_s *ent, const command::params_sv &params) {
@@ -211,6 +219,10 @@ public:
   void post_unpack() override {
     utils::hook::call(game::select(0x141974B24, 0x14029908A),
                       divert_xuid_to_client_num_stub);
+
+    sv_disableChat = game::register_dvar_bool(
+        "sv_disableChat", false, game::dvarFlags_e::NONE,
+        "Hide player chat; scripts still receive it");
 
     client_command::register_handler("say", cmd_say_f);
     client_command::register_handler("say_team", cmd_say_f);
