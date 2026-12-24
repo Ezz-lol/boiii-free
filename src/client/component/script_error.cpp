@@ -56,6 +56,8 @@ struct known_script {
   const GSC_OBJ *obj;
 };
 
+thread_local std::vector<known_script> link_scripts;
+
 struct builtin_info {
   bool exists{};
   int32_t type{};
@@ -847,6 +849,7 @@ uint32_t Scr_LoadScript_Scoped(const scriptInstance_t inst,
 int32_t GscObjResolve_Scoped(const scriptInstance_t inst, GSC_OBJ *obj,
                              objFileInfo_t *fileInfo) {
   const instance_scope scope(inst);
+  link_scripts.clear();
   return GscObjResolve_hook.invoke<int32_t>(inst, obj, fileInfo);
 }
 
@@ -867,18 +870,15 @@ void ReportObjLinkError_Report(scriptInstance_t inst, GSC_OBJ *prime_obj,
     return;
   }
 
-  static const GSC_OBJ *scripts_owner{};
-  static std::vector<known_script> scripts;
-  if (scripts_owner != prime_obj) {
-    scripts = collect_scripts(inst);
-    scripts_owner = prime_obj;
+  if (link_scripts.empty()) {
+    link_scripts = collect_scripts(inst);
   }
 
   link_failure failure{};
   failure.script = prime_obj->get_name();
   failure.lines = Scr_GetImportLineNumbers(inst, prime_obj, fileInfo, import);
   failure.call = describe_call(*import);
-  analyze_unresolved(inst, prime_obj, *import, scripts, failure);
+  analyze_unresolved(inst, prime_obj, *import, link_scripts, failure);
 
   std::string text = errorString[0] == NULL ? "" : std::string(SEPARATOR);
   append_failure(text, failure);
