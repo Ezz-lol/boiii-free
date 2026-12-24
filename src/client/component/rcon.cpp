@@ -9,12 +9,42 @@
 
 #include <game/utils.hpp>
 
+#include <utils/concurrency.hpp>
+
 namespace rcon {
 namespace {
 game::EngineDependentDvar rcon_timeout;
 
 typedef std::unordered_map<game::net::netadr_t, int> rateLimitMap_t;
 static rateLimitMap_t rate_limit_map;
+
+utils::concurrency::container<std::unordered_set<uint32_t>> whitelist;
+
+bool is_whitelisted(const game::net::netadr_t &address) {
+  return address.ipv4.a == 127 || whitelist.access<bool>([&](const auto &ips) {
+    return ips.empty() || ips.contains(address.addr);
+  });
+}
+
+void edit_whitelist(const command::params &params, const bool add) {
+  const auto address = network::address_from_string(params[1]);
+  if (params.size() != 2 || !network::is_ip_address(address) ||
+      address.addr == 0) {
+    game::println("Usage: {} <ip>. The rcon whitelist was not changed.",
+                  params[0]);
+    return;
+  }
+
+  whitelist.access([&](auto &ips) {
+    if (add) {
+      ips.insert(address.addr);
+    } else {
+      ips.erase(address.addr);
+    }
+    game::println("rcon whitelist: {} IP(s){}", ips.size(),
+                  ips.empty() ? ", any IP can use rcon" : "");
+  });
+}
 
 std::optional<std::string>
 get_and_validate_rcon_command(const std::string &data) {
@@ -72,6 +102,10 @@ void rate_limit_cleanup(const int time) {
 void rcon_handler(const game::net::netadr_t &target,
                   const network::data_view &data,
                   game::LocalClientNum_t clientNum) {
+  if (!is_whitelisted(target)) {
+    return;
+  }
+
   const int32_t time = game::sys::Sys_Milliseconds();
   if (rate_limit_check(target, time)) {
     rate_limit_cleanup(time);
@@ -92,6 +126,12 @@ struct component final : server_component {
 
   void post_unpack() override {
     network::on("rcon", rcon_handler);
+    command::add("rconWhitelistAdd", [](const command::params &params) {
+      edit_whitelist(params, true);
+    });
+    command::add("rconWhitelistRemove", [](const command::params &params) {
+      edit_whitelist(params, false);
+    });
     rcon_timeout = game::register_dvar_int(
         "rcon_timeout", RCON_TIMEOUT_DEFAULT_VALUE, RCON_TIMEOUT_MIN_VALUE,
         RCON_TIMEOUT_MAX_VALUE, game::dvarFlags_e::NONE, "");
