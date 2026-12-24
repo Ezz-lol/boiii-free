@@ -299,12 +299,12 @@ std::string describe_scripts() {
   for (const game::scr::scriptInstance_t inst :
        {game::scr::scriptInstance_t::SERVER,
         game::scr::scriptInstance_t::CLIENT}) {
+    const bool client = inst == game::scr::scriptInstance_t::CLIENT;
     script_state state{};
-    if (!read_script_state(inst, state)) {
+    if ((client && game::is_server()) || !read_script_state(inst, state)) {
       continue;
     }
 
-    const bool client = inst == game::scr::scriptInstance_t::CLIENT;
     const char *name = client ? "CSC" : "GSC";
     const bool crashing_thread =
         client ? role == "main" && !game::is_server() : server_thread;
