@@ -1,9 +1,11 @@
 #include <std_include.hpp>
 
+#include "component/command.hpp"
 #include "component/error_help.hpp"
 #include "component/exception.hpp"
 #include "component/game_event.hpp"
 #include "component/path.hpp"
+#include "component/scheduler.hpp"
 
 #include <loader/component_loader.hpp>
 
@@ -406,6 +408,29 @@ struct component final : generic_component {
   DEFINE_COMPONENT_NAME("patches");
 
   void post_unpack() override {
+    command::add("uptime", [started = GetTickCount64()] {
+      const uint64_t seconds = (GetTickCount64() - started) / 1000;
+      game::println("Running for {}d {}h {}m {}s", seconds / 86400,
+                    seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+    });
+
+    command::add("defer", [](const command::params &params) {
+      if (params.size() < 2) {
+        game::println("Usage: defer <command>");
+        return;
+      }
+      scheduler::schedule(
+          [cmd = params.join(1) + "\n"] {
+            if (!game::com::Com_IsInGame() &&
+                !game::com::Com_IsRunningUILevel()) {
+              return scheduler::COND_CONTINUE;
+            }
+            game::cbuf::Cbuf_AddText(game::LOCAL_CLIENT_0, cmd.c_str());
+            return scheduler::COND_END;
+          },
+          scheduler::pipeline::main, 1s);
+    });
+
     G_RegisterSoundWait_hook.create(game::G_RegisterSoundWait.get(),
                                     game::G_RegisterSoundWait_Impl);
 #ifndef NDEBUG

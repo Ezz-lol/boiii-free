@@ -2,6 +2,7 @@
 
 #include <loader/component_loader.hpp>
 
+#include "command.hpp"
 #include "dvars.hpp"
 #include "scheduler.hpp"
 #include <game/utils.hpp>
@@ -218,6 +219,11 @@ public:
                 "Allow zombies character select while a mod is loaded");
           },
           scheduler::pipeline::main);
+
+      command::add("savecfg", [](const command::params &) {
+        write_archive_dvars();
+        game::println("Saved settings to {}", CONFIG_FILE_PATH);
+      });
 
       // Show all known dvars in console
       utils::hook::jump(game::Dvar_ForEachName.get(), dvar_for_each_name_stub);
