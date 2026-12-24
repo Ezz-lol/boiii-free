@@ -5,6 +5,7 @@
 #include <string_view>
 #include <windows.h>
 namespace console {
+std::string hide_addresses(const std::string &text);
 
 enum class ColorCode : char {
   BLACK = '0',

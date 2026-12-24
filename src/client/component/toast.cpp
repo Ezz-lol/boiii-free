@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include "console.hpp"
 #include "scheduler.hpp"
 #include "toast.hpp"
 
@@ -73,8 +74,10 @@ void show_as(const std::string &state, const std::string &title,
              const std::string &description, const std::string &icon) {
   if (!game::is_server()) {
     const auto escaped_state = escape_lua_string(state);
-    const auto escaped_title = escape_lua_string(title);
-    const auto escaped_description = escape_lua_string(description);
+    const auto escaped_title =
+        escape_lua_string(console::hide_addresses(title));
+    const auto escaped_description =
+        escape_lua_string(console::hide_addresses(description));
     const auto escaped_icon = escape_lua_string(icon);
 
     const std::string code = utils::string::va(

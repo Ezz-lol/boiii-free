@@ -34,6 +34,7 @@
 #include <condition_variable>
 #include <dwmapi.h>
 #include <filesystem>
+#include <regex>
 #include <richedit.h>
 #include <sstream>
 #include <unordered_set>
@@ -61,6 +62,17 @@ constexpr int32_t COMPLETION_HINT_HEIGHT = 40;
 constexpr int32_t COMPLETION_HINT_MAX_HEIGHT = 8 + (14 * 11);
 
 namespace console {
+namespace {
+game::EngineDependentDvarMut streamer_mode;
+}
+
+std::string hide_addresses(const std::string &text) {
+  static const std::regex address(R"(\b(\d{1,3}\.){3}\d{1,3}(:\d+)?\b)");
+  return streamer_mode && streamer_mode.get_bool()
+             ? std::regex_replace(text, address, "[hidden]")
+             : text;
+}
+
 namespace {
 std::atomic_bool started{false};
 std::atomic_bool terminate_runner{false};
@@ -433,8 +445,10 @@ void append_line_with_prefix(run_accumulator &acc,
   append_line_colored(acc, body, severity.value_or(get_line_base_color(body)));
 }
 
-void append_text_with_severity(const HWND richedit, const std::string &text) {
-  if (richedit != nullptr && !text.empty()) {
+void append_text_with_severity(const HWND richedit,
+                               const std::string &raw_text) {
+  if (richedit != nullptr && !raw_text.empty()) {
+    const std::string text = console::hide_addresses(raw_text);
     static std::string run_buffer;
 
     // Read scroll state before WM_SETREDRAW; RichEdit can report nPage == 0
@@ -1672,6 +1686,12 @@ struct component final : generic_component {
 
   void post_unpack() override {
     lua::register_lua_libs();
+
+    if (game::is_client()) {
+      streamer_mode = game::register_dvar_bool(
+          "cl_enableStreamerMode", false, game::dvarFlags_e::ARCHIVE,
+          "Hide IP addresses in the console and popups");
+    }
 
     // Playlist parsing prints "Invalid line in playlist" on channel 8, which
     // skips our print hook. The lines are needed, so only drop the prints
