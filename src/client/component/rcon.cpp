@@ -19,9 +19,9 @@ static rateLimitMap_t rate_limit_map;
 std::optional<std::string>
 get_and_validate_rcon_command(const std::string &data) {
   const command::params params{data};
+  const std::string_view password = game::get_rcon_password().value_or("");
 
-  if (params.size() > 1 &&
-      params[0] == game::get_rcon_password().value_or("")) {
+  if (params.size() > 1 && !password.empty() && params[0] == password) {
     return params.join(1);
   }
 
