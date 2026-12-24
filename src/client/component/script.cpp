@@ -3,6 +3,7 @@
 #include "game/impl/db/db.hpp"
 #include "script.hpp"
 
+#include <component/command.hpp>
 #include <component/dump.hpp>
 #include <component/game_event.hpp>
 #include <component/gsc/compiler/compiler.hpp>
@@ -21,6 +22,7 @@
 
 #include <utils/compression.hpp>
 #include <utils/concurrency.hpp>
+#include <utils/cryptography.hpp>
 #include <utils/hook.hpp>
 #include <utils/io.hpp>
 #include <utils/memory.hpp>
@@ -1557,6 +1559,52 @@ std::string function_name(const scriptInstance_t inst, const uint8_t *pos) {
                                        resolve_hash(item->name));
 }
 
+std::map<std::string, std::string> script_hashes() {
+  std::map<std::string, std::string> hashes;
+  for_each_loaded_script([&](const ScriptParseTree &script) {
+    hashes[script.name] = utils::cryptography::sha1::compute(
+        reinterpret_cast<const uint8_t *>(script.buffer), script.len, true);
+  });
+  return hashes;
+}
+
+std::string combined_hash(const std::map<std::string, std::string> &hashes) {
+  std::string all;
+  for (const auto &[name, hash] : hashes) {
+    all += name + hash;
+  }
+  return utils::cryptography::sha1::compute(all, true).substr(0, 12);
+}
+
+std::string scripts_identifier() {
+  const auto hashes = script_hashes();
+  return hashes.empty() ? "no custom scripts" : combined_hash(hashes);
+}
+
+void print_script_hashes() {
+  const auto hashes = script_hashes();
+  for (const auto &[name, hash] : hashes) {
+    game::println("{}  {}", hash, script_path(name));
+  }
+  game::println("{} custom scripts, identifier {}", hashes.size(),
+                combined_hash(hashes));
+}
+
+std::string callstack_text(scriptInstance_t inst) {
+  std::string text;
+  for (const script_frame &frame : get_script_frames(inst)) {
+    if (frame.file.empty()) {
+      continue;
+    }
+    text += frame.function.empty() ? frame.file : frame.function;
+    if (frame.line >= 0) {
+      text += std::format(" ({}:{})", frame.file, frame.line);
+    }
+    text += '\n';
+  }
+  return text;
+}
+
 std::vector<script_frame> get_script_frames(scriptInstance_t inst,
                                             const uint8_t *pos) {
   if (is_server()) {
@@ -1667,6 +1715,8 @@ struct component final : generic_component {
     // Return custom or overrided scripts if found
     db_find_x_asset_header_hook.create(DB_FindXAssetHeader,
                                        DB_FindXAssetHeader_TryOverride);
+
+    command::add("scripthashes", print_script_hashes);
 
     // Free our scripts when the game ends
     game_event::on_g_shutdown_game(clear_script_memory);

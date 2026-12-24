@@ -162,18 +162,7 @@ void gscr_setfield(scriptInstance_t inst, scr_entref_t *entref) {
 }
 
 void gscr_getcallstack(scriptInstance_t inst) {
-  std::string text;
-  for (const script::script_frame &frame : script::get_script_frames(inst)) {
-    if (frame.file.empty()) {
-      continue;
-    }
-    text += frame.function.empty() ? frame.file : frame.function;
-    if (frame.line >= 0) {
-      text += std::format(" ({}:{})", frame.file, frame.line);
-    }
-    text += '\n';
-  }
-  Scr_AddString(inst, text.c_str());
+  Scr_AddString(inst, script::callstack_text(inst).c_str());
 }
 } // namespace
 

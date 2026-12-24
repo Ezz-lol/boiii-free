@@ -7,7 +7,10 @@
 #include <game/impl/sv/sv.hpp>
 #include <game/utils.hpp>
 
+#include <component/client_command.hpp>
+#include <component/game_event.hpp>
 #include <component/scheduler.hpp>
+#include <component/sv.hpp>
 #include <loader/component_loader.hpp>
 
 #include <utils/hook.hpp>
@@ -75,19 +78,60 @@ void restore_server_dvars() {
   server_dvar_originals.clear();
 }
 
+constexpr const char *SHARED_CLIENT_DVARS[] = {"cg_fov",       "cg_fov_default",
+                                               "com_maxfps",   "r_mode",
+                                               "loc_language", "developer"};
+constexpr char WATCH_PREFIX = '?';
+
+bool is_shared_dvar(const std::string_view name) {
+  return std::ranges::any_of(SHARED_CLIENT_DVARS,
+                             [&](const char *dvar) { return name == dvar; });
+}
+
+std::unordered_map<std::string, std::string> watched_dvars;
+std::array<std::unordered_map<std::string, std::string>, CLIENT_INDEX_COUNT>
+    client_dvars;
+
+void send_watched_dvars() {
+  if (!com::Com_IsInGame()) {
+    watched_dvars.clear();
+    return;
+  }
+  for (auto &[name, sent] : watched_dvars) {
+    const EngineDependentDvarMut dvar = Dvar_FindVar(name.c_str());
+    if (!dvar) {
+      continue;
+    }
+    const std::string value = dvar.to_string();
+    if (value != sent) {
+      cl::CL_AddReliableCommand(LOCAL_CLIENT_0,
+                                utils::string::va("clientdvar %s \"%s\"",
+                                                  name.c_str(), value.c_str()));
+      sent = value;
+    }
+  }
+}
+
 void handle_unknown_server_command() {
   const CmdArgs *args = sys::Cmd_Argv();
   const int32_t nesting = args->nesting;
   const char *command = args->argv[nesting][0];
   if (args->argc[nesting] != 3 ||
       command[0] !=
-          static_cast<char>(sv::ReliableCommand::RESERVED_UNUSED_UNDERSCORE) ||
+          static_cast<char>(
+              game::sv::ReliableCommand::RESERVED_UNUSED_UNDERSCORE) ||
       command[1] != '\0') {
     return;
   }
 
   const char *name = args->argv[nesting][1];
   const char *value = args->argv[nesting][2];
+  if (name[0] == WATCH_PREFIX) {
+    if (is_shared_dvar(name + 1)) {
+      watched_dvars.try_emplace(name + 1);
+    }
+    return;
+  }
   EngineDependentDvarMut dvar = Dvar_FindVar(name);
   if (!dvar || (dvar.flags()._raw & PROTECTED_DVAR_FLAGS)) {
     return;
@@ -115,10 +159,10 @@ void set(scriptInstance_t inst, game::ClientNum_t client_num,
     return;
   }
 
-  sv::SV_GameSendServerCommand(
+  game::sv::SV_GameSendServerCommand(
       client_num, game::net::svscmd_type::CAN_IGNORE,
       utils::string::va("%c %s \"%s\"",
-                        sv::ReliableCommand::RESERVED_UNUSED_UNDERSCORE,
+                        game::sv::ReliableCommand::RESERVED_UNUSED_UNDERSCORE,
                         dvar->first.c_str(), dvar->second.c_str()));
 }
 
@@ -133,6 +177,46 @@ void func(scriptInstance_t inst) {
 }
 } // namespace gscr_setclientdvar
 
+void gscr_getclientdvar(scriptInstance_t inst, scr_entref_t *entref) {
+  const auto client_num = static_cast<ClientNum_t>(entref->u.entnum);
+  const std::string name = utils::string::to_lower(Scr_GetString(inst, 0));
+  if (!game::validate(client_num) || !is_shared_dvar(name)) {
+    Scr_ParamError(inst, 0, "'%s' can't be read from a client", name.c_str());
+    return;
+  }
+  const auto [it, added] = client_dvars[client_num].try_emplace(name);
+  if (added) {
+    game::sv::SV_GameSendServerCommand(
+        client_num, game::net::svscmd_type::RELIABLE,
+        utils::string::va("%c %c%s \"\"",
+                          game::sv::ReliableCommand::RESERVED_UNUSED_UNDERSCORE,
+                          WATCH_PREFIX, name.c_str()));
+  }
+  if (it->second.empty()) {
+    Scr_AddUndefined(inst);
+  } else {
+    push_string(inst, it->second.c_str());
+  }
+}
+
+void receive_client_dvar(level::gentity_s *ent,
+                         const ::command::params_sv &params) {
+  const auto client_num = static_cast<ClientNum_t>(ent->s.number);
+  if (params.size() != 3 || !game::validate(client_num)) {
+    return;
+  }
+  auto &dvars = client_dvars[client_num];
+  const auto it = dvars.find(params[1]);
+  const std::string value = params[2];
+  if (it == dvars.end() || value.size() > 64 || it->second == value) {
+    return;
+  }
+  it->second = value;
+  Scr_AddString(scriptInstance_t::SERVER, value.c_str());
+  Scr_AddString(scriptInstance_t::SERVER, it->first.c_str());
+  Scr_Notify_Canon(ent, builtin::fnv1a("client_dvar_changed"), 2);
+}
+
 struct component final : generic_component {
   DEFINE_COMPONENT_NAME("gsc/func/dvar");
 
@@ -141,6 +225,20 @@ struct component final : generic_component {
                      gscr_setclientdvar::func, 2);
     register_builtin(scriptInstance_t::SERVER, "setclientdvar",
                      gscr_setclientdvar::method, 1);
+    register_builtin(scriptInstance_t::SERVER, "getclientdvar",
+                     gscr_getclientdvar, 1);
+    client_command::register_handler("clientdvar", receive_client_dvar);
+    game_event::on_g_init_game([] {
+      for (auto &dvars : client_dvars) {
+        dvars.clear();
+      }
+    });
+    ::sv::on_removeclient([](game::sv::client_s *client, const char *) {
+      const ClientNum_t client_num = ::sv::get_client_num(client);
+      if (game::validate(client_num)) {
+        client_dvars[client_num].clear();
+      }
+    });
     if (game::is_client()) {
       utils::hook::call(
           game::cg::CG_DeployServerCommand_UnknownCommandCall.get(),
@@ -152,6 +250,7 @@ struct component final : generic_component {
             }
           },
           scheduler::pipeline::main, 1s);
+      scheduler::loop(send_watched_dvars, scheduler::pipeline::main, 1s);
     }
   }
 

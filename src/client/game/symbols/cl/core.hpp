@@ -14,6 +14,8 @@ WEAK symbol<void(game::ControllerIndex_t controllerIndex,
 WEAK symbol<bool(game::LocalClientNum_t localClientNum, int index, char *buf,
                  int size, bool addClanName)>
     CL_GetClientName{0x1413E3160, 0x0};
+WEAK symbol<void(LocalClientNum_t localClientNum, const char *cmd)>
+    CL_AddReliableCommand{0x14135D4E0, 0x0};
 WEAK symbol<bool(game::LocalClientNum_t localClientNum)>
     CL_LocalClient_IsActive{0x1427C18E0, 0x0};
 WEAK symbol<float(void *key)> CL_KeyState{0x1412FF880, 0x0};

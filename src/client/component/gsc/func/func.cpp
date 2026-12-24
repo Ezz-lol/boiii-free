@@ -182,6 +182,11 @@ constexpr frozen::unordered_set<frozen::string,
 
 template <const BuiltinFunction &Orig>
 void GScr_SetDvar_SkipStockCheatDvar(const scriptInstance_t inst) {
+  if (Scr_GetNumParam(inst) != 0 &&
+      _stricmp(Scr_GetString(inst, 0), "rcon_password") == 0) {
+    Scr_Error(inst, "scripts can't change rcon_password", false);
+    return;
+  }
   if (Scr_GetNumParam(inst) == 0 || *game::dvar_cheats == nullptr ||
       game::dvar_cheats->get_bool() ||
       !CHEAT_PROTECTED_DVAR_NAMES.contains(
