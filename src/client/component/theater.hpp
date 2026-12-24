@@ -11,6 +11,7 @@ struct film {
   uint32_t summary_size{};
   bool clip{};
   int32_t mode{};
+  int32_t port{};
   int32_t duration{};
   std::string map;
   std::string gametype;

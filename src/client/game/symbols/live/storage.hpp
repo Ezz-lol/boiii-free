@@ -46,15 +46,15 @@ WEAK symbol<int32_t()> LiveStorage_GetFFOTDVersion{0x141EB7680, 0x14047E580};
 
 WEAK symbol<dw::TaskRecord *(const ControllerIndex_t controllerIndex,
                              const FileShareStreamUpload *upload)>
-    LiveStorage_FileShare_StreamUpload{0x141EB6810, 0x0};
+    LiveStorage_FileShare_StreamUpload{0x141EB6810, 0x14047D820};
 WEAK symbol<dw::TaskRecord *(const ControllerIndex_t controllerIndex,
                              const FileShareStreamDownload *download)>
     LiveStorage_FileShare_StreamDownload{0x141EB6120, 0x0};
 WEAK symbol<bool(const ControllerIndex_t controllerIndex)>
-    LiveStorage_FileShare_IsStreamUploadInProgress{0x141EB69E0, 0x0};
+    LiveStorage_FileShare_IsStreamUploadInProgress{0x141EB69E0, 0x14047D9F0};
 WEAK symbol<dw::TaskRecord *(const ControllerIndex_t controllerIndex,
                              const FileShareMetadataUpdate *update, bool unk)>
-    LiveStorage_FileShare_UpdateMetadata{0x141EB69F0, 0x0};
+    LiveStorage_FileShare_UpdateMetadata{0x141EB69F0, 0x14047DA00};
 WEAK symbol<bool(const ControllerIndex_t controllerIndex, uint64_t fileId)>
     Fileshare_IsSummaryAvailable{0x141DE9D50, 0x0};
 WEAK symbol<FileShareSummary *(const ControllerIndex_t controllerIndex,
