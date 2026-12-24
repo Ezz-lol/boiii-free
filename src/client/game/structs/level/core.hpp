@@ -3088,11 +3088,11 @@ PACKED(struct playerState_s {
   int32_t otherFlags;
   int32_t pm_time;
   snd::LoopSoundInfo loopSound;
-  uint8_t roleIndex;
-  uint8_t level;
-  DEF_PAD(32, 2);
   vec3_t origin;
   vec3_t velocity;
+  uint8_t roleIndex;
+  uint8_t level;
+  DEF_PAD(4A, 2);
   int32_t remoteEyesEnt;
   int32_t remoteEyesTagname;
   weapon::PlayerWeaponHandState handState[2];

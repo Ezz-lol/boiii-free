@@ -1453,6 +1453,7 @@ partial_def(CG_T_SIZE, struct, cg_t, {
   bool renderingThirdPerson;
   bool renderingThirdPersonDeath;
   bool renderingThirdPersonLastFrame;
+  DEF_PAD(11A8A9, 7);
   playerState_t predictedPlayerState;
   // int32_t lastPlayerStateOverride;
   // centity_t predictedPlayerEntity;
@@ -1999,13 +2000,7 @@ partial_def(CG_T_SIZE, struct, cg_t, {
   // XUID showcaseWeaponPaintshopXUID;
   // bool isContentScreenFilterPlaying;
 
-  // 0x11A8A9 is the current predictedPlayerState offset.
-  //
-  // This is currently not assigned to a constexpr nor labelled because it's
-  // very likely incorrect, but its offset can't be computed here using
-  // `offsetof`, so this is hard-coded for now until this data strucure is
-  // reverse engineered more completely.
-  uint8_t _pad[CG_T_ZMWEAPONS_OFFSET - 0x11A8A9 - sizeof(predictedPlayerState)];
+  uint8_t _pad[CG_T_ZMWEAPONS_OFFSET - 0x11A8B0 - sizeof(predictedPlayerState)];
   zmWeaponInfo zmweapons;
   // phys::objcamCameraTable objectiveCameras;
   // phys::objcamCameraState objectiveCameraState;

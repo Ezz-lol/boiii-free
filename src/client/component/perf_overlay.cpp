@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "scheduler.hpp"
+#include "script.hpp"
 
 #include <game/utils.hpp>
 #include <loader/component_loader.hpp>
@@ -56,6 +57,8 @@ game::EngineDependentDvarMut draw_ping;
 game::EngineDependentDvarMut ping_size;
 game::EngineDependentDvarMut ping_color;
 game::EngineDependentDvarMut draw_script_usage;
+game::EngineDependentDvarMut draw_velocity;
+game::EngineDependentDvarMut draw_identifier;
 
 std::atomic<int32_t> current_ping{-1};
 
@@ -288,6 +291,36 @@ void draw_script_usage_lines(const float screen_scale) {
   }
 }
 
+void draw_centered(const char *text, const float y, const float scale) {
+  draw_text(text,
+            (static_cast<float>(game::r::vidConfig->displayWidth) -
+             text_width(text, scale)) /
+                2.0f,
+            y, scale, WHITE, game::itemTextStyle::SHADOWED);
+}
+
+void draw_game_info(const float screen_scale) {
+  if (!game::com::Com_IsInGame()) {
+    return;
+  }
+  if (draw_velocity.get_bool()) {
+    const game::vec3_t &velocity =
+        game::cg::cgArray[0].predictedPlayerState.velocity;
+    draw_centered(utils::string::va("%.0f", std::hypot(velocity.x, velocity.y)),
+                  300.0f * screen_scale, screen_scale * 0.7f);
+  }
+  if (draw_identifier.get_bool()) {
+    static std::string identifier;
+    static std::chrono::steady_clock::time_point next_update;
+    if (const auto now = std::chrono::steady_clock::now(); now > next_update) {
+      identifier = script::scripts_identifier();
+      next_update = now + 5s;
+    }
+    draw_centered(identifier.c_str(), 16.0f * screen_scale,
+                  screen_scale * 0.5f);
+  }
+}
+
 void draw_overlay() {
   const int32_t fps = measure_fps();
   const float screen_scale =
@@ -313,6 +346,7 @@ void draw_overlay() {
   }
 
   draw_script_usage_lines(screen_scale);
+  draw_game_info(screen_scale);
 }
 
 void skip_engine_fps(game::LocalClientNum_t) {}
@@ -341,6 +375,12 @@ struct component final : client_component {
     draw_script_usage = game::register_dvar_bool(
         "cg_drawScriptUsage", false, game::dvarFlags_e::NONE,
         "Show entity and script variable usage");
+    draw_velocity = game::register_dvar_bool("cg_drawVelocity", false,
+                                             game::dvarFlags_e::ARCHIVE,
+                                             "Show your movement speed");
+    draw_identifier = game::register_dvar_bool(
+        "cg_drawIdentifier", false, game::dvarFlags_e::ARCHIVE,
+        "Show a hash of the loaded scripts");
 
     utils::hook::call(game::cl::CL_UpdateScreen_DrawFpsCall.get(),
                       skip_engine_fps);
