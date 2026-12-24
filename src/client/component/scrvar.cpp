@@ -83,6 +83,8 @@ void ScrVar_EvalArray_DefaultUndefined(scriptInstance_t inst,
 
       return ScrVar_EvalArray_hook.invoke<void>(inst, value, index);
     } else {
+      ScrVar_ReleaseValue(inst, value);
+      ScrVar_ReleaseValue(inst, index);
       index->u.pointerValue = 0;
       index->type = ScrVarType::UNDEFINED;
     }
