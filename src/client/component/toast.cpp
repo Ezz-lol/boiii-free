@@ -38,6 +38,7 @@ std::string escape_lua_string(const std::string &s) {
 }
 
 bool execute_lua(const std::string &code) {
+  const ui_scripting::state_lock lock{};
   lua_State *state = *primary_luaVM;
   if (!state)
     return false;

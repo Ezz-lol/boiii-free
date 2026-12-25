@@ -227,6 +227,7 @@ void launch_from_frontend(const GameModeConfiguration mode,
           return scheduler::COND_CONTINUE;
         }
 
+        const ui_scripting::state_lock lock{};
         try {
           const ui_scripting::table globals = lua_globals();
           if (!globals["Engine"]["IsLobbyActive"](
@@ -330,6 +331,7 @@ bool ensure_networkmode_online() {
 }
 
 void call_lobby_vm(const char *function) {
+  const ui_scripting::state_lock lock{};
   try {
     lua_globals()["Engine"]["LobbyVM_CallFunc"](function,
                                                 ui_scripting::table{});

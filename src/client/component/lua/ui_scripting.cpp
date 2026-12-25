@@ -154,6 +154,7 @@ std::atomic<bool> hot_reload_in_game = false;
 
 bool execute_raw_lua(const std::string &code,
                      const char *chunk_name = "hot_reload") {
+  const state_lock lock{};
   lua_State *state = *primary_luaVM;
   if (!state)
     return false;
@@ -691,6 +692,7 @@ void start() {
 }
 
 void try_start() {
+  const state_lock lock{};
   try {
     start();
   } catch (const std::exception &ex) {
@@ -700,6 +702,7 @@ void try_start() {
 }
 
 void reload_private_game_menu_scripts() {
+  const state_lock lock{};
   if (load_ui_scripts()) {
     const std::filesystem::path roots[] = {
         game::get_data_path() / "ui_scripts",

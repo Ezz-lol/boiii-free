@@ -5,6 +5,13 @@
 
 namespace ui_scripting {
 using namespace game::lua::hks;
+
+struct state_lock : game::sys::ScopedCriticalSection {
+  state_lock()
+      : ScopedCriticalSection(game::sys::CriticalSection::UI,
+                              ScopedCriticalSectionType::NORMAL) {}
+};
+
 void push_value(const script_value &value);
 void push_value(const HksObject &value);
 
