@@ -249,6 +249,23 @@ void parse_binds_file(const std::string &data) {
   }
 }
 
+void repair_engine_bindings() {
+  constexpr std::string_view UNBIND_LINE = "\nunbindall\n";
+  for (const char *path :
+       {"boiii_players/bindings_0.cfg", "boiii_players/bindings_1.cfg"}) {
+    std::string data;
+    if (!utils::io::read_file(path, &data) || data.contains("\"+forward\"")) {
+      continue;
+    }
+
+    const size_t unbind = data.find(UNBIND_LINE);
+    if (unbind != std::string::npos) {
+      data.erase(unbind, UNBIND_LINE.size() - 1);
+      utils::io::write_file(path, data);
+    }
+  }
+}
+
 void init_hooks_and_load() {
   patch_command("bind", bind_wrapper, &original_bind_fn);
   patch_command("unbind", unbind_wrapper, &original_unbind_fn);
@@ -281,6 +298,8 @@ struct component final : client_component {
   DEFINE_COMPONENT_NAME("binds");
 
   void post_unpack() override {
+    repair_engine_bindings();
+
     command::add("binds_loaded", [] {
       current_phase = phase::ready;
       std::scoped_lock lock(binds_mutex);
