@@ -112,6 +112,15 @@ void *get_hero_loadout_item_stub(const int32_t hero_index,
   return item ? item : empty_item;
 }
 
+void *get_character_body_type_stub(const game::eModes mode,
+                                   const uint32_t index) {
+  static uint8_t empty_bodies[64 * 0xA8]{};
+  static void *empty_type[0x1C0 / sizeof(void *)]{};
+  empty_type[0xB0 / sizeof(void *)] = empty_bodies;
+  void *type = game::bg::BG_GetCharacterBodyType(mode, index);
+  return type ? type : empty_type;
+}
+
 bool is_mod_loaded_stub() { return false; }
 
 void patch_is_mod_loaded_checks() {
@@ -746,6 +755,15 @@ public:
       utils::hook::call(
           game::bg::SetHeroForCACType_GetHeroLoadoutItemCall.get(),
           get_hero_loadout_item_stub);
+      for (const uintptr_t address : {0x1411D2576, 0x140A5FF25}) {
+        utils::hook::call(game::relocate(address), get_hero_loadout_item_stub);
+      }
+      for (const uintptr_t address :
+           {0x14024940C, 0x140283A65, 0x140283B33, 0x140283C02, 0x140CF8559,
+            0x1415DF0DB, 0x1417287D2, 0x14172D802, 0x141743733}) {
+        utils::hook::call(game::relocate(address),
+                          get_character_body_type_stub);
+      }
     }
 
     cl_yaw_speed = game::register_dvar_float(
