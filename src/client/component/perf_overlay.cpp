@@ -57,6 +57,7 @@ game::EngineDependentDvarMut draw_ping;
 game::EngineDependentDvarMut ping_size;
 game::EngineDependentDvarMut ping_color;
 game::EngineDependentDvarMut draw_script_usage;
+game::EngineDependentDvarMut draw_memory_usage;
 game::EngineDependentDvarMut draw_velocity;
 game::EngineDependentDvarMut draw_identifier;
 
@@ -97,6 +98,7 @@ vm_usage gsc_usage;
 vm_usage csc_usage;
 usage_counter entity_usage;
 usage_counter fake_entity_usage;
+usage_counter memory_usage;
 
 const uint32_t *console_font() {
   return reinterpret_cast<const uint32_t *>(0x1432D2A30_g);
@@ -218,6 +220,11 @@ void update_server_usage() {
 }
 
 void update_client_usage() {
+  if (PROCESS_MEMORY_COUNTERS counters{.cb = sizeof(counters)};
+      draw_memory_usage.get_bool() &&
+      GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
+    memory_usage.set(static_cast<uint32_t>(counters.PagefileUsage >> 20));
+  }
   scan_vm(game::scr::scriptInstance_t::CLIENT, CSC_VARIABLES, csc_usage);
 }
 
@@ -291,6 +298,20 @@ void draw_script_usage_lines(const float screen_scale) {
   }
 }
 
+void draw_memory_line(const float screen_scale) {
+  if (!draw_memory_usage.get_bool()) {
+    return;
+  }
+  const float scale = screen_scale * 0.6f;
+  const char *text =
+      utils::string::va("%u MB ram  (max %u) ", memory_usage.value.load(),
+                        memory_usage.peak.load());
+  draw_text(text,
+            static_cast<float>(game::r::vidConfig->displayWidth) -
+                text_width(text, scale),
+            146.0f * screen_scale, scale, WHITE, game::itemTextStyle::SHADOWED);
+}
+
 void draw_centered(const char *text, const float y, const float scale) {
   draw_text(text,
             (static_cast<float>(game::r::vidConfig->displayWidth) -
@@ -345,6 +366,7 @@ void draw_overlay() {
                          ping < 60, ping <= 120));
   }
 
+  draw_memory_line(screen_scale);
   draw_script_usage_lines(screen_scale);
   draw_game_info(screen_scale);
 }
@@ -375,6 +397,9 @@ struct component final : client_component {
     draw_script_usage = game::register_dvar_bool(
         "cg_drawScriptUsage", false, game::dvarFlags_e::NONE,
         "Show entity and script variable usage");
+    draw_memory_usage = game::register_dvar_bool(
+        "cg_drawMemUsage", false, game::dvarFlags_e::NONE,
+        "Show how much memory the game uses");
     draw_velocity = game::register_dvar_bool("cg_drawVelocity", false,
                                              game::dvarFlags_e::ARCHIVE,
                                              "Show your movement speed");
