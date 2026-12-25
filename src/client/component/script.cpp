@@ -1794,6 +1794,9 @@ struct component final : generic_component {
     command::add("scripthashes", print_script_hashes);
     command::add("scriptusage", print_script_usage);
     utils::hook::jump(game::sv::SV_ScriptUsage_f.get(), print_script_usage);
+    if (is_server()) {
+      game_event::on_g_init_game([] { *var::max_script_variables = 0; });
+    }
 
     // Free our scripts when the game ends
     game_event::on_g_shutdown_game(clear_script_memory);
