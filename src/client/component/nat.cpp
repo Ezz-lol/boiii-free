@@ -452,14 +452,23 @@ void show_join_failure(const join_failure reason, const uint16_t port,
   show_error("Could not join your friend.\n\n" + message);
 }
 
-void lobby_join_complete(int32_t, const game::lobby::join::JoinResult result) {
+void lobby_join_complete(int32_t, game::lobby::join::JoinResult result) {
   using game::lobby::join::JoinResult;
+  if (const JoinResult reason = game::lobby::join::s_join->joinResult;
+      result == JoinResult::INVALID && reason != JoinResult::SUCCESS) {
+    result = reason;
+  }
   const std::function<void()> fallback = std::exchange(game_join_fallback, {});
   if (result == JoinResult::IN_ARENA_PROBATION) {
     // An explicit Arena denial isn't a connection failure to retry.
     game::println("Connect failed: Arena probation.");
     show_error(
         game::seh::SEH_SafeTranslateString("MENU_JOIN_DENIED_ARENA_PROBATION"));
+    return;
+  }
+  if (result == JoinResult::INVALID_PASSWORD) {
+    show_error("Your friend's lobby has a password. Ask them to clear it in "
+               "Zombies > Custom Games > Server Settings, then join again.");
     return;
   }
   if (result != JoinResult::SUCCESS && fallback) {
