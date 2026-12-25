@@ -1371,6 +1371,13 @@ void rebuild_script_gdb() {
     try {
       const std::unordered_map<std::string, std::vector<uint8_t>>
           existing_entries = utils::compression::zip::extract(data);
+      if (std::ranges::all_of(script_gdbs, [&](const auto &gdb) {
+            const auto existing = existing_entries.find(gdb.first);
+            return existing != existing_entries.end() &&
+                   existing->second == gdb.second;
+          })) {
+        return;
+      }
       for (const auto &[key, value] : existing_entries) {
         if (!script_gdbs.contains(key)) {
           script_gdbs[key] = value;
