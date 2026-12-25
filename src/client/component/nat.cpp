@@ -265,12 +265,26 @@ void add_peer(const game::net::XNADDR &address,
   profile_infos::distribute_profile_infos_to_user(endpoint);
 }
 
+bool is_own_address(const game::net::XNADDR &address) {
+  game::dw::net::bdCommonAddr *own = game::dw::net::dwGetLocalCommonAddr();
+  if (!own)
+    return false;
+  game::net::XNADDR local{};
+  own->serialize(local);
+  if (own->remove_ref() == 0)
+    own->release(1);
+  return peer_key(local) == peer_key(address);
+}
+
 std::optional<game::net::netadr_t> find_peer(const game::net::XNADDR &address) {
   constexpr size_t ENDPOINT_SIZE = 6;
+  const bool own = is_own_address(address);
   std::scoped_lock lock(peers_mutex);
   if (const lobbyPeerMap_t::iterator peer = lobby_peers.find(peer_key(address));
       peer != lobby_peers.end())
     return peer->second;
+  if (own)
+    return std::nullopt;
 
   std::optional<game::net::netadr_t> match;
   for (const auto &[key, endpoint] : lobby_peers) {

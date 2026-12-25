@@ -478,42 +478,42 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
           game::com::Com_LocalClient_GetControllerIndex(game::LOCAL_CLIENT_0),
           addr, map, type, usermap, mod);
     };
-    // After rotation an idle Arena lobby can still advertise the previous
-    // map. A failed lobby join must not fall back to connecting to that map.
-    if (map.empty() ||
-        (game_mode == game::eGameModes::LEAGUE && lobby == "game")) {
-      if (game_mode == game::eGameModes::LEAGUE) {
-        arena_waiting_room = addr;
-      }
-      if (game_mode == game::eGameModes::LEAGUE && !type.empty()) {
-        game::Dvar_SetFromStringByName("ui_gametype", type.c_str(), true);
-      }
-      if (retry) {
-        nat::join_match_lobby(addr, retry);
+    with_party_lobby([=] {
+      // After rotation an idle Arena lobby can still advertise the previous
+      // map. A failed lobby join must not fall back to connecting to that map.
+      if (map.empty() ||
+          (game_mode == game::eGameModes::LEAGUE && lobby == "game")) {
+        if (game_mode == game::eGameModes::LEAGUE) {
+          arena_waiting_room = addr;
+        }
+        if (game_mode == game::eGameModes::LEAGUE && !type.empty()) {
+          game::Dvar_SetFromStringByName("ui_gametype", type.c_str(), true);
+        }
+        if (retry) {
+          nat::join_match_lobby(addr, retry);
+          return;
+        }
+        nat::join_match_lobby(addr, [] {
+          game::println("Connect failed: Could not join the dedicated lobby.");
+          toast::show("Connect failed", "Could not join the dedicated lobby.",
+                      "t7_icon_connect_overlays");
+        });
         return;
       }
-      nat::join_match_lobby(addr, [] {
-        game::println("Connect failed: Could not join the dedicated lobby.");
-        toast::show("Connect failed", "Could not join the dedicated lobby.",
-                    "t7_icon_connect_overlays");
-      });
-      return;
-    }
-    if (lobby.empty()) {
-      with_party_lobby([=] {
+      if (lobby.empty()) {
         if (is_connecting_to_dedi) {
           connect_through_server_lobby(addr, connect_direct);
         } else {
           connect_direct();
         }
-      });
-      return;
-    }
-    nat::join_match_lobby(addr, lobby == "party" ? [] {
-      game::println("Connect failed: Could not join their party.");
-      toast::show("Connect failed", "Could not join their party",
-                  "t7_icon_connect_overlays");
-    } : std::function<void()>(connect_direct));
+        return;
+      }
+      nat::join_match_lobby(addr, lobby == "party" ? [] {
+        game::println("Connect failed: Could not join their party.");
+        toast::show("Connect failed", "Could not join their party",
+                    "t7_icon_connect_overlays");
+      } : std::function<void()>(connect_direct));
+    });
   };
 
   if (ensure_networkmode_online() && game::com::Com_SessionMode_IsMode(mode)) {
