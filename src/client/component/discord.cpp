@@ -494,7 +494,12 @@ public:
       register_launch_command();
       Discord_Initialize(DISCORD_APP_ID, &handlers, 0, nullptr);
 
-      scheduler::loop(Discord_RunCallbacks, scheduler::pipeline::async, 1s);
+      scheduler::once(
+          [] {
+            scheduler::loop(Discord_RunCallbacks, scheduler::pipeline::async,
+                            1s);
+          },
+          scheduler::pipeline::main);
       scheduler::loop(update_discord, scheduler::pipeline::main, 5s);
     }
   }
