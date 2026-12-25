@@ -417,8 +417,9 @@ std::vector<int32_t> Scr_GetImportLineNumbers(const scriptInstance_t inst,
       for (; line_idx < line_addr_count && pos > lineTable[line_idx];
            ++line_idx) {
       }
-      if (line_idx > 0 && std::ranges::find(lines, line_idx) == lines.end()) {
-        lines.push_back(line_idx);
+      if (line_idx > 0 &&
+          std::ranges::find(lines, line_idx + 1) == lines.end()) {
+        lines.push_back(line_idx + 1);
       }
     }
   }
