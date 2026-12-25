@@ -797,9 +797,9 @@ uint32_t get_currency(ControllerIndex_t controller, int32_t kind) {
 }
 
 constexpr uint32_t ROLL_SELECTION_POOL_SIZE = 3;
-constexpr std::array<std::string_view, 3> FACTORY_POWERUPS{
-    "POWER_BOOST", "DOUBLE_UP", "FREE_VIAL"};
-constexpr uint32_t FACTORY_POWERUP_PERCENT = 4;
+constexpr uint32_t POWER_BOOST_PERCENT = 15;
+constexpr uint32_t DOUBLE_UP_PERCENT = 10;
+constexpr uint32_t FREE_VIAL_PERCENT = 5;
 bool spend_vials(ControllerIndex_t controller, uint32_t count) {
 
   if (!validate(controller) || count < 1 || count > 3 ||
@@ -820,34 +820,32 @@ bool spend_vials(ControllerIndex_t controller, uint32_t count) {
   static std::mt19937 random(std::random_device{}());
   std::uniform_int_distribution<size_t> roll(0, pool.size() - 1);
   std::uniform_int_distribution<uint32_t> percent(0, 99);
+  const bool power_boost =
+      count < ROLL_SELECTION_POOL_SIZE && percent(random) < POWER_BOOST_PERCENT;
+  const uint32_t boost_vat =
+      power_boost ? percent(random) % count : ROLL_SELECTION_POOL_SIZE;
+  const uint32_t opened = power_boost ? ROLL_SELECTION_POOL_SIZE : count;
   std::array<gum, ROLL_SELECTION_POOL_SIZE> rolled;
   std::array<std::string_view, ROLL_SELECTION_POOL_SIZE> powerups{};
   for (uint32_t i = 0; i < ROLL_SELECTION_POOL_SIZE; ++i) {
     const uint32_t chance = percent(random);
-    if (chance < FACTORY_POWERUP_PERCENT * FACTORY_POWERUPS.size()) {
-      powerups[i] = FACTORY_POWERUPS[chance / FACTORY_POWERUP_PERCENT];
+    if (i == boost_vat) {
+      powerups[i] = "POWER_BOOST";
+    } else if (chance < DOUBLE_UP_PERCENT) {
+      powerups[i] = "DOUBLE_UP";
+    } else if (chance < DOUBLE_UP_PERCENT + FREE_VIAL_PERCENT) {
+      powerups[i] = "FREE_VIAL";
     } else {
       rolled[i] = pool[roll(random)];
     }
   }
 
-  bool power_boost = false;
-  uint32_t doublers = 0;
-  for (uint32_t i = 0; i < ROLL_SELECTION_POOL_SIZE; ++i) {
-    if (i >= count && !power_boost) {
-      break;
-    }
-    power_boost |= powerups[i] == "POWER_BOOST";
-    doublers += powerups[i] == "DOUBLE_UP";
-  }
-  const uint32_t times = 1u << doublers;
+  const uint32_t times = 1u << std::ranges::count(
+                             powerups | std::views::take(opened), "DOUBLE_UP");
 
   uint32_t free_vials = 0;
   std::vector<uint32_t> awarded;
-  for (uint32_t i = 0; i < ROLL_SELECTION_POOL_SIZE; ++i) {
-    if (i >= count && !power_boost) {
-      continue;
-    }
+  for (uint32_t i = 0; i < opened; ++i) {
     if (!powerups[i].empty()) {
       free_vials += powerups[i] == "FREE_VIAL" ? times : 0;
       continue;
