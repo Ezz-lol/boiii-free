@@ -251,10 +251,19 @@ void parse_binds_file(const std::string &data) {
 
 void repair_engine_bindings() {
   constexpr std::string_view UNBIND_LINE = "\nunbindall\n";
-  for (const char *path :
+  for (const std::string path :
        {"boiii_players/bindings_0.cfg", "boiii_players/bindings_1.cfg"}) {
+    const std::string backup = path + ".bak";
     std::string data;
-    if (!utils::io::read_file(path, &data) || data.contains("\"+forward\"")) {
+    if (!utils::io::read_file(path, &data)) {
+      continue;
+    }
+    if (data.contains("\"+forward\"")) {
+      utils::io::write_file(backup, data);
+      continue;
+    }
+    if (utils::io::read_file(backup, &data)) {
+      utils::io::write_file(path, data);
       continue;
     }
 
