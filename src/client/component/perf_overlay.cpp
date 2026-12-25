@@ -63,8 +63,10 @@ game::EngineDependentDvarMut draw_identifier;
 
 std::atomic<int32_t> current_ping{-1};
 
-constexpr uint32_t GSC_VARIABLES = 130000;
-constexpr uint32_t CSC_VARIABLES = 65000;
+constexpr uint32_t GSC_VARIABLES =
+    game::scr::var::SCRIPTVARIABLE_POOL_SIZE.server;
+constexpr uint32_t CSC_VARIABLES =
+    game::scr::var::SCRIPTVARIABLE_POOL_SIZE.client;
 constexpr uint32_t ENTITIES = 1022;
 constexpr uint32_t FAKE_ENTITIES_START = 1024;
 constexpr uint32_t FAKE_ENTITIES =
@@ -164,33 +166,19 @@ void update_ping() {
   }
 }
 
-void scan_vm(const game::scr::scriptInstance_t inst, const uint32_t capacity,
-             vm_usage &usage) {
-  using game::scr::var::ScrVarType;
-  const volatile game::scr::var::ScrVar_t *vars =
-      game::scr::vm::gScrVarGlob->instance[+inst].scriptVariables;
-  if (!draw_script_usage.get_bool() || !vars ||
-      !game::scr::vm::gScrVarPub->instance[+inst].bInited) {
+void scan_vm(const game::scr::scriptInstance_t inst, vm_usage &usage) {
+  const auto counts = draw_script_usage.get_bool()
+                          ? script::get_variable_usage(inst)
+                          : std::nullopt;
+  if (!counts) {
     usage.active = false;
     usage.variables.reset();
     usage.threads.reset();
     return;
   }
 
-  uint32_t used = 0;
-  uint32_t threads = 0;
-  for (uint32_t i = 1; i < capacity; ++i) {
-    const ScrVarType type = vars[i].value.type;
-    if (type == ScrVarType::FREE) {
-      continue;
-    }
-    ++used;
-    if (type >= ScrVarType::THREAD && type <= ScrVarType::CHILD_THREAD) {
-      ++threads;
-    }
-  }
-  usage.variables.set(used);
-  usage.threads.set(threads);
+  usage.variables.set(counts->used);
+  usage.threads.set(counts->threads);
   usage.active = true;
 }
 
@@ -216,7 +204,7 @@ void update_server_usage() {
   }
   entity_usage.set(entities);
   fake_entity_usage.set(fake_entities);
-  scan_vm(game::scr::scriptInstance_t::SERVER, GSC_VARIABLES, gsc_usage);
+  scan_vm(game::scr::scriptInstance_t::SERVER, gsc_usage);
 }
 
 void update_client_usage() {
@@ -225,7 +213,7 @@ void update_client_usage() {
       GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
     memory_usage.set(static_cast<uint32_t>(counters.PagefileUsage >> 20));
   }
-  scan_vm(game::scr::scriptInstance_t::CLIENT, CSC_VARIABLES, csc_usage);
+  scan_vm(game::scr::scriptInstance_t::CLIENT, csc_usage);
 }
 
 float text_width(const char *text, const float scale) {

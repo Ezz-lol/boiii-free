@@ -8,6 +8,7 @@
 namespace game {
 namespace scr {
 namespace var {
+WEAK symbol<uint32_t> max_script_variables{0x0, 0x1426BDE04};
 WEAK symbol<ScrVarIndex_t(scriptInstance_t inst)> ScrVar_AllocArray{
     0x1412D94A0, 0x140165A50};
 WEAK symbol<void(scriptInstance_t inst, ScrVarIndex_t parentId)>

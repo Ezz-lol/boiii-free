@@ -61,5 +61,11 @@ std::vector<script_frame> get_script_frames(scriptInstance_t inst,
                                             const uint8_t *pos = nullptr);
 std::string callstack_text(scriptInstance_t inst);
 std::string scripts_identifier();
+
+struct variable_usage {
+  uint32_t used;
+  uint32_t threads;
+};
+std::optional<variable_usage> get_variable_usage(scriptInstance_t inst);
 std::string function_name(scriptInstance_t inst, const uint8_t *pos);
 } // namespace script

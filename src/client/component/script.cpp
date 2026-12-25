@@ -1601,6 +1601,70 @@ void print_script_hashes() {
                 combined_hash(hashes));
 }
 
+std::optional<variable_usage> get_variable_usage(const scriptInstance_t inst) {
+  const volatile var::ScrVar_t *vars =
+      vm::gScrVarGlob->instance[+inst].scriptVariables;
+  if (!vars || !vm::gScrVarPub->instance[+inst].bInited) {
+    return std::nullopt;
+  }
+
+  variable_usage usage{};
+  for (uint32_t i = 1; i < var::SCRIPTVARIABLE_POOL_SIZE.instance[+inst]; ++i) {
+    const var::ScrVarType type = vars[i].value.type;
+    usage.used += type != var::ScrVarType::FREE;
+    usage.threads += type >= var::ScrVarType::THREAD &&
+                     type <= var::ScrVarType::CHILD_THREAD;
+  }
+  return usage;
+}
+
+uint32_t count_free_nodes(const uint32_t node, const uint32_t size) {
+  if (!node) {
+    return 0;
+  }
+  const volatile mt::MemoryNode &entry =
+      mt::gScrMemTreeServerNodes->nodes[node];
+  return size + count_free_nodes(entry.prev, size) +
+         count_free_nodes(entry.next, size);
+}
+
+uint32_t count_free_nodes() {
+  const sys::ScopedCriticalSection lock(
+      sys::CriticalSection::MEMORY_TREE,
+      sys::ScopedCriticalSection::ScopedCriticalSectionType::NORMAL);
+  uint32_t free_nodes = 0;
+  for (uint32_t i = 0; i < mt::GSCR_MEMORY_TREE_SERVER_HEAD_POOL_LEN; ++i) {
+    free_nodes += count_free_nodes(mt::gScrMemTreeServerHead->head[i], 1u << i);
+  }
+  return free_nodes;
+}
+
+void print_script_usage() {
+  const auto usage = get_variable_usage(scriptInstance_t::SERVER);
+  if (!server_running() || !usage) {
+    game::println("script VM is not running");
+    return;
+  }
+
+  constexpr uint32_t limit = var::SCRIPTVARIABLE_POOL_SIZE.server;
+  std::string text =
+      std::format("script variables used: {} / {}\n", usage->used, limit);
+  if (is_server()) {
+    text += std::format("max script variables used {} / {}\n",
+                        *var::max_script_variables, limit);
+  }
+  text += std::format("num script threads: {}\nstringlist has {} free nodes",
+                      usage->threads, count_free_nodes());
+  if (PROCESS_MEMORY_COUNTERS counters{.cb = sizeof(counters)};
+      GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
+    constexpr double mb = 1024.0 * 1024.0;
+    text += std::format("\nram: {:.1f} MB\npeak ram: {:.1f} MB",
+                        counters.WorkingSetSize / mb,
+                        counters.PeakWorkingSetSize / mb);
+  }
+  game::println("{}", text);
+}
+
 std::string callstack_text(scriptInstance_t inst) {
   std::string text;
   for (const script_frame &frame : get_script_frames(inst)) {
@@ -1728,6 +1792,8 @@ struct component final : generic_component {
                                        DB_FindXAssetHeader_TryOverride);
 
     command::add("scripthashes", print_script_hashes);
+    command::add("scriptusage", print_script_usage);
+    utils::hook::jump(game::sv::SV_ScriptUsage_f.get(), print_script_usage);
 
     // Free our scripts when the game ends
     game_event::on_g_shutdown_game(clear_script_memory);
