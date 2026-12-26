@@ -938,6 +938,7 @@ void emit_expression(emitter_state &s, const ast_ptr &node,
       emit_expression(s, node->children[1]); // true value
       s.emit_jump(Opcode::Jump, end_label, node->line);
       s.set_label(false_label);
+      s.emit<Opcode>(Opcode::DecTop, node->line);
       emit_expression(s, node->children[2]); // false value
       s.set_label(end_label);
       break;
@@ -1385,12 +1386,7 @@ void emit_statement(emitter_state &s, const ast_ptr &node) {
         break;
       }
       emit_expression(s, expr);
-      if (expr->type == node_type::n_call ||
-          expr->type == node_type::n_method_call ||
-          expr->type == node_type::n_call_ptr ||
-          expr->type == node_type::n_thread_call) {
-        s.emit<Opcode>(Opcode::DecTop, node->line);
-      }
+      s.emit<Opcode>(Opcode::DecTop, node->line);
       break;
     }
 
@@ -1802,16 +1798,9 @@ void emit_statement(emitter_state &s, const ast_ptr &node) {
       break;
     }
 
-    case node_type::n_call:
-    case node_type::n_method_call:
-    case node_type::n_call_ptr:
-    case node_type::n_thread_call:
-      emit_expression(s, node);
-      s.emit<Opcode>(Opcode::DecTop, node->line);
-      break;
-
     default:
       emit_expression(s, node);
+      s.emit<Opcode>(Opcode::DecTop, node->line);
       break;
     }
   }
