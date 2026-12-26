@@ -4324,6 +4324,8 @@
     ap_snddriverglobals: 0x1,
     ap_fx: 0x7d0,
     ap_tagfx: 0x40,
+    ap_client_fx: 0x400,
+    ap_client_tagfx: 0x40,
     ap_klf: 0x46,
     ap_impactsfxtable: 0x100,
     ap_impactsoundstable: 0x40,

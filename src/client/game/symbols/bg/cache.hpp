@@ -31,6 +31,26 @@ WEAK symbol<int32_t(ConfigStringStart configStringStart, const char *val)>
 WEAK symbol<void(LocalClientNum_t localClientNum, int32_t index)>
     BG_Cache_HandleConfigStringChange{0x1400A81B0, 0x140047090};
 
+WEAK symbol<void(bgCacheInstance inst)> BG_Cache_Init{0x1400A8310, 0x140044AC0};
+WEAK symbol<int32_t(bgCacheInstance inst, const char *name, bool addRef)>
+    BG_Cache_RegisterClientFx{0x1400A9F20, 0x140046490};
+WEAK symbol<void(bgCacheInstance inst, const char *name)>
+    BG_Cache_UnregisterClientFx{0x1400A4550, 0x140043030};
+WEAK symbol<int32_t(bgCacheInstance inst, const char *name)>
+    BG_Cache_GetClientFxIndex{0x1400A7730, 0x140043F90};
+WEAK symbol<void *(bgCacheInstance inst, int32_t index)>
+    BG_Cache_GetClientFxForIndex{0x1400A7710, 0x140043F70};
+WEAK symbol<const char *(bgCacheInstance inst, int32_t index)>
+    BG_Cache_GetClientFxNameForIndex{0x1400A7770, 0x140043FD0};
+WEAK symbol<int32_t(bgCacheInstance inst, const char *name, bool addRef)>
+    BG_Cache_RegisterClientTagFxSet{0x1400A9FC0, 0x140046530};
+WEAK symbol<void(bgCacheInstance inst, const char *name)>
+    BG_Cache_UnregisterClientTagFxSet{0x1400A45C0, 0x1400430A0};
+WEAK symbol<int32_t(bgCacheInstance inst, const char *name)>
+    BG_Cache_GetClientTagFxSetIndex{0x1400A77C0, 0x140044020};
+WEAK symbol<void *(bgCacheInstance inst, int32_t index)>
+    BG_Cache_GetClientTagFxSetForIndex{0x1400A77A0, 0x140044000};
+
 WEAK symbol<volatile BGCacheTypePool<bgCacheTypeInfo>> s_bgCacheTypeInfo{
     0x143256720, 0x14106B720};
 WEAK symbol<volatile bgCachePool> s_bgCache{0x1436051F0, 0x1413862A0};

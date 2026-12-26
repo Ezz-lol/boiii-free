@@ -16,6 +16,7 @@ struct pool_config {
 };
 
 std::vector<pool_config> parse_list(std::string &data);
+uint32_t get_configured_size(const char *setting_key, uint32_t default_size);
 void apply_list(const std::vector<pool_config> &limits);
 
 } // namespace asset_limits
