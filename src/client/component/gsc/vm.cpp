@@ -6,6 +6,7 @@
 
 #include <game/impl/scr/vm/op.hpp>
 
+#include "component/script_error.hpp"
 #include "func/replacefunc.hpp"
 
 #include <utils/string.hpp>
@@ -129,14 +130,70 @@ inline bool try_redirect(scriptInstance_t inst,
   return false;
 }
 
+inline ptrdiff_t stack_depth(scriptInstance_t inst,
+                             volatile vm::function_stack_t *fs) {
+  return fs->top - vm::gScrVmPub->instance[+inst].stack;
+}
+
+void report_stack_leak(scriptInstance_t inst) {
+  script_error::report_script_error(
+      inst,
+      "a loop keeps leaving values on the script stack, so the function "
+      "running it was stopped",
+      false);
+}
+
 template <const vm::op::Opcode Op>
 __no_optimize void redirect_or_default(scriptInstance_t inst,
                                        volatile vm::function_stack_t *fs,
                                        volatile vm::ScrVmContext_t *vmc,
                                        volatile bool *terminate) {
+  constexpr ptrdiff_t STACK_LIMIT =
+      std::extent_v<decltype(vm::scrVmPub_t::stack)> - 128;
+  if (stack_depth(inst, fs) > STACK_LIMIT) {
+    report_stack_leak(inst);
+    (*op::error_recovery(op::Opcode::CheckClearParams))(inst, fs, vmc,
+                                                        terminate);
+    (*op::handler(op::Opcode::End))(inst, fs, vmc, terminate);
+    if (!*terminate) {
+      (*op::handler(op::Opcode::End))(inst, fs, vmc, terminate);
+    }
+    return;
+  }
   if (!try_redirect(inst, fs)) {
     invoke_opcode<Op>(inst, fs, vmc, terminate);
   }
+}
+
+void drop_extra_params(scriptInstance_t inst, volatile vm::function_stack_t *fs,
+                       volatile vm::ScrVmContext_t *vmc,
+                       volatile bool *terminate) {
+  uint8_t *pos = fs->pos;
+  const uint8_t local_count = *pos++;
+  if (fs->localVarCount < local_count) {
+    Scr_Error(inst, "function called with invalid parameters", true);
+  }
+  for (uint8_t i = 0; i < local_count; ++i) {
+    pos = reinterpret_cast<uint8_t *>((reinterpret_cast<uintptr_t>(pos) + 3) &
+                                      ~uintptr_t{3}) +
+          sizeof(uint32_t) + sizeof(uint8_t);
+  }
+  fs->pos = pos;
+  (*op::error_recovery(op::Opcode::CheckClearParams))(inst, fs, vmc, terminate);
+}
+
+template <const vm::op::Opcode Op>
+__no_optimize void
+wait_or_end_thread(scriptInstance_t inst, volatile vm::function_stack_t *fs,
+                   volatile vm::ScrVmContext_t *vmc, volatile bool *terminate) {
+  constexpr ptrdiff_t LEAK_LIMIT =
+      std::extent_v<decltype(vm::scrVmPub_t::stack)> / 2;
+  if (stack_depth(inst, fs) > LEAK_LIMIT) {
+    report_stack_leak(inst);
+    (*op::handler(op::Opcode::End))(inst, fs, vmc, terminate);
+    return;
+  }
+  invoke_opcode<Op>(inst, fs, vmc, terminate);
 }
 
 void hook_opcode(vm::op::Opcode opcode, const vm::op::VM_OP_FUNC_PTR hook,
@@ -364,6 +421,16 @@ inline void flush_exec_all() {
   HOOK_OP(SafeCreateLocalVariables, redirect_or_default);
   HOOK_OP(CheckClearParams, redirect_or_default);
 
+  hook_opcode_err(
+      op::Opcode::SafeCreateLocalVariables, drop_extra_params,
+      &HOOKED_OPCODE_ERR_HANDLERS[+op::Opcode::SafeCreateLocalVariables]);
+
+  HOOK_OP(Wait, wait_or_end_thread);
+  HOOK_OP(WaitRealTime, wait_or_end_thread);
+  HOOK_OP(WaitTill, wait_or_end_thread);
+  HOOK_OP(WaitTillFrameEnd, wait_or_end_thread);
+  HOOK_OP(WaitTillMatch, wait_or_end_thread);
+
 #ifndef NDEBUG
   // Error handlers
   HOOK_ERR_FLUSH_EXEC(Bit_And);
@@ -480,7 +547,6 @@ inline void flush_exec_all() {
   HOOK_ERR_FLUSH_EXEC(WaitTill);
   HOOK_ERR_FLUSH_EXEC(WaitTillFrameEnd);
   HOOK_ERR_FLUSH_EXEC(WaitTillMatch);
-  HOOK_ERR_FLUSH_EXEC(SafeCreateLocalVariables);
   HOOK_ERR_FLUSH_EXEC(CheckClearParams);
 #endif
 }
