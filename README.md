@@ -27,6 +27,7 @@
 - [Zombies Server Setup](#zombies-server-setup)
 - [Compile from Source](#compile-from-source)
 - [GSC Scripting Additions](#gsc-scripting-additions)
+- [Hardening Tasks](#hardening-tasks)
 - [Credits](#credits)
 - [Disclaimer](#disclaimer)
 
@@ -451,6 +452,14 @@ extra utility functions to make scripting and mod development easier.
 
 For the full guide and examples, see
 [docs/gsc-scripting.md](docs/gsc-scripting.md).
+
+---
+
+## Hardening Tasks
+
+This fork aims for a secure, fully working **offline LAN** multiplayer game.
+Optional security tasks, with a recommended implementation order, are in
+[docs/hardening-tasks](docs/hardening-tasks/README.md).
 
 ---
 
