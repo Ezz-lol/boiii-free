@@ -280,7 +280,6 @@ bool is_shutdown_in_progress();
 __declspec(noreturn) void raise_hard_exception();
 std::string load_resource(int id);
 
-void relaunch_self();
 __declspec(noreturn) void terminate(uint32_t code = 0);
 
 std::string get_user_name();

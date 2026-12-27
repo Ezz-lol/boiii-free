@@ -81,16 +81,16 @@ void check_data_files() {
   if (!path_exists(data / script) &&
       !path_exists(game::get_boiii_dir_path() / script)) {
     warn(std::format("The server lobby script is missing: {}. The server "
-                     "can't start a match without it. Start boiii.exe once "
-                     "without -noupdate so it can download its data files.",
+                     "can't start a match without it. Copy the data folder "
+                     "again (see docs/installing-data.md).",
                      (data / script).string()));
   }
 
   if (!path_exists(data / "gamesettings") &&
       !path_exists(game::get_boiii_dir_path() / "gamesettings")) {
     warn(std::format("The gamesettings folder is missing: {}. Some game "
-                     "modes may not play correctly. Start boiii.exe once "
-                     "without -noupdate so it can download its data files.",
+                     "modes may not play correctly. Copy the data folder "
+                     "again (see docs/installing-data.md).",
                      (data / "gamesettings").string()));
   }
 

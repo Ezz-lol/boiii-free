@@ -91,10 +91,6 @@ int32_t parse_flags(int argc, char *argv[]) {
       .help("Launch as a dedicated server")
       .default_value(false)
       .implicit_value(true);
-  program.add_argument("-beta", "--beta")
-      .help("Launch a dedicated server on the beta update channel")
-      .default_value(false)
-      .implicit_value(true);
   program.add_argument("-nosteam", "--nosteam")
       .help("Bypass Steam entirely")
       .default_value(false)
@@ -135,18 +131,6 @@ int32_t parse_flags(int argc, char *argv[]) {
       .implicit_value(true);
   program.add_argument("-no-mod-update", "--no-mod-update")
       .help("Don't update the dedicated server's Workshop mod on startup")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-noupdate", "--noupdate")
-      .help("Disable automatic updates (not recommended)")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-update", "--update")
-      .help("Force enable updates (including host binary in debug builds)")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-norelaunch", "--norelaunch")
-      .help("Skip automatic relaunch after updates")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-headless", "--headless")

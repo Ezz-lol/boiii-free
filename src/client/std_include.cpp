@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 
+#pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "user32.lib")
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "ntdll.lib")
 #pragma comment(lib, "ws2_32.lib")

@@ -49,14 +49,12 @@ that enhances the multiplayer and zombies experience.
 
 ## Client Download
 
-**Latest Release:**
-[Download BOIII Client](https://github.com/Ezz-lol/boiii-free/releases/latest)
+Use a `boiii.exe` built from this repository, not one from upstream's releases.
+Upstream's build replaces itself and its data files with whatever its server
+sends.
 
-**Available Downloads:**
-
-- `boiii.exe` - Main BOIII client executable
-- `BOIII-Full.zip` - Complete package with all files
-- Source code available on GitHub
+This build has no updater and does not download its own files. To update, build
+the version you want and install its `data` folder with it.
 
 **Quick Links:**
 
@@ -77,11 +75,15 @@ that enhances the multiplayer and zombies experience.
 
 ## Install Instructions
 
-1. **Download** the latest `BOIII.exe` from
-   [Releases](https://github.com/Ezz-lol/boiii-free/releases/latest)
-2. **Place** the executable in your Call of Duty: Black Ops III game directory
-3. **Run** `BOIII.exe`
+1. **Install** the `data` folder to `%LOCALAPPDATA%\boiii\data` by hand. See
+   [docs/installing-data.md](docs/installing-data.md).
+2. **Place** `boiii.exe` in your Call of Duty: Black Ops III game directory
+3. **Run** `boiii.exe`
 4. **Play!** 🎮
+
+If the data files are missing, or `BlackOps3.exe` is a version this build does
+not support, BOIII says so and stops. For the second case, use **Verify
+integrity of game files** in Steam.
 
 > [!TIP]
 >
@@ -200,10 +202,7 @@ Launch BOIII with these arguments for extra features:
 | `-fulllogs`           | Disable console buffer size limit.                                                                                                                                                                                                           |
 | `-port XXXX`          | Set server port (default: 27017).                                                                                                                                                                                                            |
 | `-launch`             | Start the game immediately, skipping some launcher UI and pre-checks.                                                                                                                                                                        |
-| `-noupdate`           | Disable automatic updates (not recommended).                                                                                                                                                                                                 |
 | `-no-mod-update`      | Dedicated server: don't update the `fs_game` Workshop mod on startup.                                                                                                                                                                        |
-| `-update`             | Force enable updates (including host binary in debug builds).                                                                                                                                                                                |
-| `-norelaunch`         | Skip automatic relaunch after updates.                                                                                                                                                                                                       |
 | `-headless`           | Run in headless mode (no GUI).                                                                                                                                                                                                               |
 | `-noplugins`          | Disable plugin load.                                                                                                                                                                                                                         |
 | `-nouiscripts`        | Disable EZZ custom UI scripts, so the game uses its own menus (or a mod's).                                                                                                                                                                  |
@@ -269,7 +268,9 @@ and overall preferred approach.
 
 1. **Download** BO3 Unranked Dedicated Server from Steam (Tools section)
 
-2. **Add BOIII files** to your server directory
+2. **Add BOIII files** to your server directory, and
+   [install the data folder](docs/installing-data.md) for the Windows account
+   that runs the server
 
 3. **Configure server settings:**
    - Edit `zone/dedicated.cfg`

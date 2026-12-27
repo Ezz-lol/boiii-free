@@ -9,8 +9,6 @@ namespace utils::io {
 bool remove_file(const std::filesystem::path &file);
 bool remove_directory(const std::filesystem::path &directory,
                       bool recursive = false);
-bool move_file(const std::filesystem::path &src,
-               const std::filesystem::path &target);
 bool file_exists(const std::filesystem::path &file);
 
 bool write_file_bytes(const std::filesystem::path &file, const uint8_t *data,
@@ -43,7 +41,4 @@ void copy_folder(const std::filesystem::path &src,
 std::vector<std::filesystem::path>
 list_files(const std::filesystem::path &directory, bool recursive = false,
            bool includeDirectories = true);
-
-bool write_file_executable(const std::filesystem::path &file,
-                           const std::string &data);
 } // namespace utils::io
