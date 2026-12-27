@@ -13,6 +13,8 @@
 #include <game/utils.hpp>
 
 #include <utils/byte_buffer.hpp>
+#include <utils/challenge_table.hpp>
+#include <utils/concurrency.hpp>
 #include <utils/cryptography.hpp>
 #include <utils/flags.hpp>
 #include <utils/hook.hpp>
@@ -392,62 +394,44 @@ inline bool is_invalid_char(const int c) {
   return c == '%' || c == '~' || c < 32 || c > 126;
 }
 
-static constexpr uint64_t CHALLENGE_EVICT_MS =
-    std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::minutes(10))
-        .count();
-struct IssuedChallenge {
-  uint64_t time;
-  challenge_t challenge;
-  bool initialized;
+// Far more than can be joining at once. Bounded because addresses can be faked
+constexpr size_t MAX_ISSUED_CHALLENGES = 1024;
 
-  [[nodiscard]] bool valid() const noexcept {
-    if (initialized) {
-      const uint64_t now_ms =
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::system_clock::now().time_since_epoch())
-              .count();
-      return now_ms - time < CHALLENGE_EVICT_MS;
-    }
-    return true;
+using issued_challenges_t =
+    utils::challenge_table<game::net::netadr_t, CHALLENGE_LENGTH,
+                           MAX_ISSUED_CHALLENGES>;
+utils::concurrency::container<issued_challenges_t> issued_challenges{};
+
+// Our own game connecting to itself always gets the all-zero challenge, which
+// is also what it signs if it never asked for one. Nobody on the network can
+// send from this address type, so there is nothing to replay
+bool is_own_game(const game::net::netadr_t &target) {
+  return target.type == game::net::netadrtype_t::LOOPBACK;
+}
+
+issued_challenges_t::challenge
+issue_challenge(const game::net::netadr_t &target) {
+  if (is_own_game(target)) {
+    return {};
   }
+  return issued_challenges.access<issued_challenges_t::challenge>(
+      [&](issued_challenges_t &table) {
+        return table.issue(target, issued_challenges_t::clock::now(),
+                           utils::cryptography::random::get_data);
+      });
+}
 
-  [[nodiscard]] bool stale() const noexcept { return !valid(); }
-
-  void refresh() noexcept {
-    if (stale()) {
-      utils::cryptography::random::get_data(reinterpret_cast<void *>(challenge),
-                                            std::size(challenge));
-      time = static_cast<uint64_t>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(
-              std::chrono::system_clock::now().time_since_epoch())
-              .count());
-      initialized = true;
-    }
+// The challenge a joining player must have signed
+std::optional<issued_challenges_t::challenge>
+expected_challenge(const game::net::netadr_t &target) {
+  if (is_own_game(target)) {
+    return issued_challenges_t::challenge{};
   }
-
-  static IssuedChallenge generate() noexcept {
-    IssuedChallenge result;
-    result.refresh();
-
-    return result;
-  }
-};
-
-typedef concurrent_hash_map<game::net::netadr_t, IssuedChallenge>
-    challengeMap_t;
-static challengeMap_t issued_challenges = {};
-
-thread_local challenge_t challenge_buf = {0};
-const challenge_t &get_challenge(const game::net::netadr_t &target) {
-  while (issued_challenges.try_emplace_l(
-      target, [](concurrent_hash_map<game::net::netadr_t,
-                                     IssuedChallenge>::value_type &v) {
-        v.second.refresh();
-        memcpy(challenge_buf, &v.second.challenge, std::size(challenge_buf));
-      })) {
-  }
-  return challenge_buf;
+  return issued_challenges
+      .access<std::optional<issued_challenges_t::challenge>>(
+          [&](issued_challenges_t &table) {
+            return table.find(target, issued_challenges_t::clock::now());
+          });
 }
 
 void send_challenge(const game::net::netadr_t &addr,
@@ -465,7 +449,7 @@ void send_challenge(const game::net::netadr_t &addr,
   memcpy(challenge_response_buf, CHALLENGE_RESPONSE_COMMAND_PREFIX,
          std::size(CHALLENGE_RESPONSE_COMMAND_PREFIX));
 
-  const challenge_t &challenge = get_challenge(addr);
+  const issued_challenges_t::challenge challenge = issue_challenge(addr);
 
 #ifndef NDEBUG
   const std::string hex_challenge_resp = utils::string::hexdump(
@@ -476,28 +460,16 @@ void send_challenge(const game::net::netadr_t &addr,
 #endif
 
   memcpy(&challenge_response_buf[std::size(CHALLENGE_RESPONSE_COMMAND_PREFIX)],
-         challenge, std::size(challenge));
+         challenge.data(), challenge.size());
 
   network::send_data(addr, challenge_response_buf,
                      std::size(challenge_response_buf));
 }
 
 void evict_stale_challenges() {
-  std::vector<game::net::netadr_t> evict_addresses;
-
-  issued_challenges.for_each(
-      [&evict_addresses](const challengeMap_t::value_type &v) {
-        if (v.second.stale()) {
-          evict_addresses.push_back(v.first);
-        }
-      });
-
-  for (const game::net::netadr_t &addr : evict_addresses) {
-    issued_challenges.erase_if(addr, [](const challengeMap_t::value_type &v) {
-      // In case of modification in the interim
-      return v.second.stale();
-    });
-  }
+  issued_challenges.access([](issued_challenges_t &table) {
+    table.remove_expired(issued_challenges_t::clock::now());
+  });
 }
 
 void dispatch_connect_packet(const game::net::netadr_t &target,
@@ -510,8 +482,12 @@ void dispatch_connect_packet(const game::net::netadr_t &target,
   std::string signature_serialized_str = buffer.read_string();
   key.deserialize(&key_ser);
 
-  if (!utils::cryptography::ecc::verify_message<CHALLENGE_LENGTH>(
-          key, get_challenge(target), signature_serialized_str)) {
+  const auto challenge = expected_challenge(target);
+  if (!challenge ||
+      !utils::cryptography::ecc::verify_message(
+          key, challenge->data(), challenge->size(),
+          reinterpret_cast<const uint8_t *>(signature_serialized_str.data()),
+          signature_serialized_str.size())) {
 
     network::send(target, "error", "Bad signature");
     return;
