@@ -5,7 +5,11 @@
 namespace game {
 namespace lobby {
 namespace reservation {
+// PATCH: free slots have a XUID and key of 0, so a XUID of 0 must never match
 void ReservationRemove(reservation::Reservation &reservation, XUID xuid) {
+  if (xuid == 0) {
+    return;
+  }
 
   for (reservation::ReservationStatus &status : reservation.status) {
     if (status.xuid == xuid) {
@@ -19,6 +23,10 @@ void ReservationRemove(reservation::Reservation &reservation, XUID xuid) {
 }
 
 ReservationStatus *GetReservationStatus(Reservation &reservation, XUID xuid) {
+  if (xuid == 0) {
+    return nullptr;
+  }
+
   for (ReservationStatus &status : reservation.status) {
     if (status.xuid == xuid) {
       return &status;
@@ -29,6 +37,10 @@ ReservationStatus *GetReservationStatus(Reservation &reservation, XUID xuid) {
 
 bool ReservationIsValid(Reservation &reservation, XUID xuid, uint64_t key,
                         uint64_t &outJoinNonce) {
+  if (xuid == 0) {
+    return false;
+  }
+
   for (ReservationStatus &status : reservation.status) {
     if (status.xuid == xuid && status.key == key) {
       outJoinNonce = status.clientJoinNonce;

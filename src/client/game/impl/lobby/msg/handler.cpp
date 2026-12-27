@@ -639,7 +639,9 @@ void Host_HandleClientContent(ControllerIndex_t controllerIndex,
       session::SessionClient *const clientByXuid =
           session::LobbySession_GetClientByXuid(session, fromXUID);
 
-      if (clientByXuid != nullptr && clientByXuid->activeClient != nullptr) {
+      // PATCH: validate content type
+      if (validate(contentType) && clientByXuid != nullptr &&
+          clientByXuid->activeClient != nullptr) {
         clientcontent::ClientContent *clientContent =
             active::LobbyActiveList_GetClientContent(
                 clientByXuid->activeClient);
@@ -1720,7 +1722,9 @@ void Client_HandleClientContent(ControllerIndex_t controllerIndex,
 
     session::SessionClient *const client =
         session::LobbySession_GetClientByXuid(session, msgData.clientXUID);
-    if (client != nullptr && client->activeClient != nullptr) {
+    // PATCH: validate content type
+    if (validate(contentType) && client != nullptr &&
+        client->activeClient != nullptr) {
       clientcontent::ClientContent *const content =
           active::LobbyActiveList_GetClientContent(client->activeClient);
 

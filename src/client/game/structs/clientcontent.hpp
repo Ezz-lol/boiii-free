@@ -13,6 +13,10 @@ enum class ClientContentType : uint32_t {
 };
 IMPL_ENUM_OPERATORS(ClientContentType);
 
+constexpr bool validate(const ClientContentType type) {
+  return type < ClientContentType::COUNT;
+}
+
 enum class ClientContentTransferState : uint32_t {
   INACTIVE = 0x0,
   DIRTY = 0x1,

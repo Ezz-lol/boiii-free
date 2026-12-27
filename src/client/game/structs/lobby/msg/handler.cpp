@@ -184,6 +184,8 @@ bool Msg_LobbyState::package(LobbyMsg &lobbyMsg) {
 
         && lobbyMsg.package_uchar(
                "clientNum", reinterpret_cast<uint8_t *>(&client.clientNum)) &&
+        // PATCH: validate client index
+        validate(client.clientNum) &&
         lobbyMsg.package_string("gamertag", client.gamertag)
 
         && lobbyMsg.package_bool("isGuest", &client.isGuest) &&
@@ -295,6 +297,7 @@ bool Msg_LobbyStateGame::package(LobbyMsg &lobbyMsg) {
           lobbyMsg.package_int("team", &client.team) && validate(client.team) &&
           lobbyMsg.package_int("pregamepos", &client.pregamePosition) &&
           lobbyMsg.package_int("pregamestate", &client.pregameState) &&
+          validate(client.pregameState) &&
           lobbyMsg.package_uint("clvotecount", &client.itemVoteCount) &&
           client.itemVoteCount <= MAX_ITEM_VOTE_COUNT &&
           lobbyMsg.package_uint("character",
@@ -369,6 +372,7 @@ bool Msg_LobbyStateGame::package(LobbyMsg &lobbyMsg) {
           validate(vote.itemGroup) &&
           lobbyMsg.package_short(
               "attachment", reinterpret_cast<int16_t *>(&vote.attachment)) &&
+          validate(vote.attachment) &&
           lobbyMsg.package_short("votetype",
                                  reinterpret_cast<int16_t *>(&vote.voteType)) &&
           validate(vote.voteType) &&
@@ -389,6 +393,8 @@ bool Msg_LobbyStateGame::package(LobbyMsg &lobbyMsg) {
       result &=
           lobbyMsg.package_int("team", &client.team) && validate(client.team) &&
           lobbyMsg.package_int("mapvote", &client.mapVote) &&
+          (validate(client.mapVote) ||
+           client.mapVote == LobbyMapVote::INVALID) &&
           lobbyMsg.package_int("pregamepos", &client.pregamePosition) &&
           lobbyMsg.package_int("pregamestate", &client.pregameState) &&
           validate(client.pregameState) &&

@@ -490,6 +490,8 @@ PACKED(struct Msg_VoicePacket {
     return lobbyMsg.package_int("lobbytype", &lobbyType) &&
            validate(lobbyType) &&
            lobbyMsg.package_uchar("talker", &talkerIndex) &&
+           // PATCH: validate client index
+           validate(static_cast<ClientNum_t>(talkerIndex)) &&
            lobbyMsg.package_int("relaybits", &relayBits) &&
            lobbyMsg.package_ushort("sizeofvoicedata", &sizeofVoiceData) &&
            sizeofVoiceData <= std::size(voiceData) &&
