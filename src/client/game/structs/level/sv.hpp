@@ -120,11 +120,11 @@ ASSERT_SIZE(playerTeamState_t, 4);
 */
 constexpr uint32_t CLIENTSESSION_T_SIZE = 0x540;
 PACKED(struct clientSession_t {
-  sessionState_t sessionState;
   ClientNum_t forceSpectatorClient;
   int32_t isInKillcam;
   int32_t killCamEntity;
   int32_t killCamTargetEntity;
+  sessionState_t sessionState; // Verified
   DEF_PAD(14, 4);
   weapon::Weapon killCamWeapon;
   int32_t killCamMod;
@@ -183,6 +183,7 @@ PACKED(struct clientSession_t {
         cs.serialize(), psOffsetTime, ::serialize(scoreboardColumnCache));
   }
 });
+ASSERT_OFFSET(clientSession_t, sessionState, 0x10);
 ASSERT_OFFSET(clientSession_t, localClient, 0xF4);
 ASSERT_OFFSET(clientSession_t, _padding14, 0x14);
 ASSERT_OFFSET(clientSession_t, cs, 0x138);

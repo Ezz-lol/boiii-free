@@ -124,7 +124,17 @@ void scr_get_num_expected_players() {
   if ((mode == game::eModes::ZOMBIES || mode == game::eModes::CAMPAIGN)) {
     const int32_t min_players = lobby_min_players.get_int();
     if (min_players > 0) {
-      expected_players = min_players;
+      int32_t playing = 0;
+      game::foreach_client([&](const game::sv::client_s &client) {
+        const game::level::gentity_t *ent = client.get_gentity();
+        if (client.state == game::net::clientState_t::ACTIVE && ent &&
+            ent->client &&
+            ent->client->sess.sessionState ==
+                game::level::sessionState_t::PLAYING) {
+          ++playing;
+        }
+      });
+      expected_players = std::max(min_players, playing);
     }
   }
 
