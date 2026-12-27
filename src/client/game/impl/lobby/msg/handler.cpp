@@ -949,7 +949,12 @@ void HandleClientReliableData(ControllerIndex_t controllerIndex,
                   if (validate(itemVoteType)) {
                     clientData.pregameState =
                         LobbyClientPregameState::SELECTING;
-                  } else if (msgData.itemVote.voteType != VoteType::INVALID) {
+                  } else if (msgData.itemVote.voteType != VoteType::INVALID &&
+                             lobbyGame.pregameVoteCount <
+                                 std::size(lobbyGame.pregameVotes)) {
+                    // PATCH: the per-client limit alone doesn't bound the
+                    // shared list, as votes can outlive the client who cast
+                    // them
                     ++clientData.itemVoteCount;
                     lobbyGame.pregameVotes[lobbyGame.pregameVoteCount] =
                         msgData.itemVote;
