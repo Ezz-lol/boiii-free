@@ -846,11 +846,9 @@ inline constexpr bool is_official_map(const std::string_view mapname) {
 }
 
 std::atomic<bool> downloading_workshop_item{false};
-std::atomic<bool> launcher_downloading{false};
 
 bool is_any_download_active() {
-  return downloading_workshop_item.load() || launcher_downloading.load() ||
-         fastdl::is_downloading();
+  return downloading_workshop_item.load() || fastdl::is_downloading();
 }
 
 static std::mutex reconnect_mutex;
@@ -1291,8 +1289,7 @@ bool start_fastdl(game::ZoneType zoneType, const std::string_view &name,
 }
 
 bool is_busy_downloading() {
-  if (downloading_workshop_item.load() || launcher_downloading.load() ||
-      fastdl::is_downloading()) {
+  if (downloading_workshop_item.load() || fastdl::is_downloading()) {
     scheduler::once(
         [] {
           game::ui::UI_OpenErrorPopupWithMessage(
@@ -1360,8 +1357,7 @@ bool check_valid_usermap_id(const std::string_view &mapname,
     }
   } else {
 
-    if (downloading_workshop_item.load() || launcher_downloading.load() ||
-        fastdl::is_downloading()) {
+    if (downloading_workshop_item.load() || fastdl::is_downloading()) {
       scheduler::once(
           [] {
             game::ui::UI_OpenErrorPopupWithMessage(

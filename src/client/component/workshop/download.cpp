@@ -119,15 +119,6 @@ download_with_steamcmd(const download_job &job,
 
 download_result run_download(const std::string_view &id, game::ZoneType type,
                              const bool show_overlay) {
-  if (launcher_downloading.load()) {
-    scheduler::once(
-        [] {
-          toast::warn("Workshop", "Wait for the launcher download to finish.");
-        },
-        scheduler::pipeline::main);
-    return download_result::failed;
-  }
-
   downloading_workshop_item = true;
   cancel_requested = false;
   const workshop_info info = get_steam_workshop_info(id);

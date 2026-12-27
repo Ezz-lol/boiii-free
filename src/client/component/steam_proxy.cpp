@@ -645,9 +645,9 @@ uint64_t get_own_steam_id() {
     }
   }
 
-  // Steam's ActiveUser registry value is the same identity displayed by the
-  // launcher as the Friend Code. It is safer than accepting an arbitrary
-  // value returned by a mismatched Steam interface revision.
+  // Steam's ActiveUser registry value is the account's Friend Code. It is safer
+  // than accepting an arbitrary value returned by a mismatched Steam interface
+  // revision.
   HKEY key{};
   if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess",
                     0, KEY_READ, &key) == ERROR_SUCCESS) {

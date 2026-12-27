@@ -12,10 +12,7 @@
 #include <steam/steam.hpp>
 #include <steam/voice.hpp>
 
-#include "launcher/html/html_window.hpp"
 #include "launcher/launcher.hpp"
-
-#include <shlobj.h>
 
 namespace {
 volatile bool g_call_tls_callbacks = false;
@@ -429,168 +426,27 @@ bool resolve_game_path() {
     }
   }
 
-  bool path_set = false;
+  const int choice = MessageBoxA(
+      nullptr,
+      "BOIII could not find Call of Duty: Black Ops III.\n\n"
+      "Choose OK, then select the folder that contains BlackOps3.exe.",
+      "BOIII", MB_OKCANCEL | MB_ICONINFORMATION);
+  while (choice == IDOK) {
+    const std::optional<std::filesystem::path> folder =
+        utils::com::select_folder(
+            L"Select your Call of Duty: Black Ops III folder");
+    if (!folder) {
+      break;
+    }
+    if (is_valid_game_folder(*folder)) {
+      utils::io::write_file(path_file.string(), folder->string());
+      return SetCurrentDirectoryW(folder->c_str()) != FALSE;
+    }
+    MessageBoxA(nullptr, "That folder does not contain BlackOps3.exe.", "BOIII",
+                MB_OK | MB_ICONWARNING);
+  }
 
-  html_window setup_window("BOIII - Game Setup", 480, 300,
-                           WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU);
-
-  std::mutex setup_folder_mutex;
-  std::string setup_folder_result;
-  std::atomic<bool> setup_folder_busy{false};
-  std::atomic<bool> setup_folder_done{false};
-
-  setup_window.get_html_frame()->register_callback(
-      "openFolderPicker",
-      [&setup_folder_busy, &setup_folder_done, &setup_folder_mutex,
-       &setup_folder_result, &path_set, &setup_window, &path_file](
-          const std::vector<html_argument> & /*params*/) -> CComVariant {
-        if (setup_folder_busy.exchange(true)) {
-          return {"busy"};
-        }
-        setup_folder_done = false;
-        {
-          std::scoped_lock lock(setup_folder_mutex);
-          setup_folder_result.clear();
-        }
-        std::thread([&setup_folder_busy, &setup_folder_done,
-                     &setup_folder_mutex, &setup_folder_result, &path_set,
-                     &setup_window, &path_file]() {
-          CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-          std::string selected;
-          try {
-            IFileOpenDialog *pfd = nullptr;
-            HRESULT hr =
-                CoCreateInstance(CLSID_FileOpenDialog, nullptr,
-                                 CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pfd));
-            if (SUCCEEDED(hr) && pfd) {
-              unsigned long opts = 0;
-              pfd->GetOptions(&opts);
-              pfd->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-              pfd->SetTitle(L"Select your Black Ops 3 installation folder");
-
-              hr = pfd->Show(nullptr);
-              if (SUCCEEDED(hr)) {
-                IShellItem *psi = nullptr;
-                if (SUCCEEDED(pfd->GetResult(&psi))) {
-                  LPWSTR path_buf = nullptr;
-                  if (SUCCEEDED(
-                          psi->GetDisplayName(SIGDN_FILESYSPATH, &path_buf)) &&
-                      path_buf) {
-                    const std::wstring wp(path_buf);
-                    const int len =
-                        WideCharToMultiByte(CP_UTF8, 0, wp.c_str(), -1, nullptr,
-                                            0, nullptr, nullptr);
-                    if (len > 0) {
-                      selected.resize(len - 1);
-                      WideCharToMultiByte(CP_UTF8, 0, wp.c_str(), -1,
-                                          selected.data(), len, nullptr,
-                                          nullptr);
-                    }
-                    CoTaskMemFree(path_buf);
-                  }
-                  psi->Release();
-                }
-              }
-              pfd->Release();
-            }
-          } catch (...) {
-          }
-
-          if (!selected.empty()) {
-            if (!is_valid_game_folder(selected)) {
-              std::scoped_lock lock(setup_folder_mutex);
-              setup_folder_result = "invalid";
-            } else {
-              std::error_code ec;
-              std::filesystem::create_directories(path_file.parent_path(), ec);
-              utils::io::write_file(path_file.string(), selected);
-              SetCurrentDirectoryA(selected.c_str());
-              path_set = true;
-              {
-                std::scoped_lock lock(setup_folder_mutex);
-                setup_folder_result = selected;
-              }
-              PostMessage(static_cast<HWND>(*setup_window.get_window()),
-                          WM_CLOSE, 0, 0);
-            }
-          } else {
-            std::scoped_lock lock(setup_folder_mutex);
-            setup_folder_result = "cancelled";
-          }
-          CoUninitialize();
-          setup_folder_done = true;
-          setup_folder_busy = false;
-        }).detach();
-        return {"ok"};
-      });
-
-  setup_window.get_html_frame()->register_callback(
-      "getFolderPickerResult",
-      [&setup_folder_done, &setup_folder_mutex, &setup_folder_result](
-          const std::vector<html_argument> & /*params*/) -> CComVariant {
-        if (!setup_folder_done.load()) {
-          return {"pending"};
-        }
-        std::scoped_lock lock(setup_folder_mutex);
-        return {setup_folder_result.c_str()};
-      });
-
-  setup_window.get_html_frame()->load_html(R"html(
-<!DOCTYPE html>
-<html>
-<head>
-<meta http-equiv="X-UA-Compatible" content="IE=edge">
-<style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-	background: #1a1a1a; color: #e0e0e0; font-family: 'Segoe UI', sans-serif;
-	display: flex; flex-direction: column; align-items: center; justify-content: center;
-	height: 100vh; padding: 30px; user-select: none;
-}
-.icon { font-size: 42px; margin-bottom: 12px; }
-h2 { font-size: 17px; font-weight: 600; margin-bottom: 8px; color: #fff; }
-p { font-size: 13px; color: #aaa; text-align: center; line-height: 1.5; margin-bottom: 20px; }
-button {
-	background: #2d7d2d; color: #fff; border: none; padding: 10px 28px;
-	font-size: 14px; border-radius: 4px; cursor: pointer; font-weight: 500;
-}
-button:hover { background: #359935; }
-#status { font-size: 12px; color: #e74c3c; margin-top: 12px; min-height: 18px; }
-</style>
-</head>
-<body>
-<div class="icon">&#9888;</div>
-<h2>Game Not Found</h2>
-<p>Could not locate Black Ops 3 installation.<br>Please select your game folder to continue.</p>
-<button id="selectBtn" onclick="doSelect()">Set Game Path</button>
-<div id="status"></div>
-<script>
-function doSelect() {
-	var btn = document.getElementById('selectBtn');
-	var r = window.external.openFolderPicker();
-	if (r === 'busy') return;
-	btn.disabled = true;
-	document.getElementById('status').innerText = '';
-	var poll = setInterval(function() {
-		var result = window.external.getFolderPickerResult();
-		if (result === 'pending') return;
-		clearInterval(poll);
-		btn.disabled = false;
-		if (result === 'invalid') {
-			document.getElementById('status').innerText = 'Selected folder does not contain BlackOps3.exe';
-		} else if (result === 'cancelled') {
-			document.getElementById('status').innerText = '';
-		}
-	}, 200);
-}
-</script>
-</body>
-</html>
-)html");
-
-  window::run();
-
-  return path_set;
+  return false;
 }
 } // namespace
 

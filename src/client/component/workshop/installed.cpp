@@ -161,6 +161,28 @@ bool is_loaded_by_game(const installed_item &item) {
          (active->internalName[0] && item.folder == active->internalName);
 }
 
+// Whether the folder is inside one of the folders that hold maps and mods
+bool is_content_folder(const std::filesystem::path &folder) {
+  if (!folder.is_absolute()) {
+    return false;
+  }
+
+  const auto resolve = [](const std::filesystem::path &path) {
+    std::error_code ec;
+    std::wstring result = std::filesystem::weakly_canonical(path, ec).wstring();
+    std::ranges::transform(result, result.begin(), ::towlower);
+    return ec ? std::wstring{} : result;
+  };
+  const std::wstring target = resolve(folder);
+  return std::ranges::any_of(
+      std::array{root_for(game::ZoneType::MOD),
+                 root_for(game::ZoneType::USERMAP), steam_root()},
+      [&](const std::filesystem::path &root) {
+        const std::wstring prefix = resolve(root);
+        return !prefix.empty() && target.starts_with(prefix + L'\\');
+      });
+}
+
 bool is_in_match() {
   return game::com::Com_IsInGame() && !game::com::Com_IsRunningUILevel();
 }
@@ -331,6 +353,22 @@ bool delete_installed(const std::string_view &id, std::string &error) {
 
   if (!found) {
     error = "Item is not installed.";
+    return false;
+  }
+  scheduler::once(reload_now, scheduler::pipeline::main);
+  return true;
+}
+
+bool remove_by_path(const std::filesystem::path &folder, std::string &error) {
+  if (!is_content_folder(folder)) {
+    error = "The installation path is outside the allowed Workshop folders.";
+    return false;
+  }
+
+  std::error_code ec;
+  std::filesystem::remove_all(folder, ec);
+  if (ec) {
+    error = ec.message();
     return false;
   }
   scheduler::once(reload_now, scheduler::pipeline::main);

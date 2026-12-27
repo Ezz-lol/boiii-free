@@ -16,8 +16,8 @@
 - [Client Download](#client-download)
 - [Prerequisites](#prerequisites)
 - [Install Instructions](#install-instructions)
+- [Launcher](#launcher)
 - [Loading Mods & Custom Maps](#loading-mods--custom-maps)
-- [Workshop Downloader](#workshop-downloader)
 - [Command Line Arguments](#command-line-arguments)
 - [Hosting a Dedicated Server](#hosting-a-dedicated-server)
   - [Requirements](#requirements)
@@ -104,6 +104,26 @@ for help!
 
 ---
 
+## Launcher
+
+`boiii.exe` opens a small Windows dialog. It has no web page, opens no links and
+downloads nothing. You can:
+
+- Set your player name.
+- Choose launch options from a fixed list. For any other option, use a shortcut
+  with [command line arguments](#command-line-arguments); the launcher passes
+  them on.
+- Change the main game settings: display mode, resolution, refresh rate, frame
+  rate limit, field of view, V-Sync, frame rate display and smoothing. They are
+  in `boiii_players/config.ini`, which the game creates the first time it runs.
+  The launcher changes only the values you edit.
+- See which maps and mods are installed. Load them from the game's menu.
+
+Press **Launch** to start the game or **Exit** to close the window. `-launch`
+skips the window. All other settings, such as key binds, are in the game itself.
+
+---
+
 ## Loading Mods & Custom Maps
 
 > [!TIP]
@@ -117,9 +137,9 @@ for help!
 **Installation Steps:**
 
 1. **Download Mods/Maps**
-   - Use the built-in BOIII Workshop Downloader
-   - Or copy from your Steam workshop folder (if you own the game)
-   - Or use external workshop downloaders
+   - Subscribe to them on the Steam Workshop. BOIII loads them from Steam's
+     folder, so you can skip the steps below
+   - Or copy the folders from a source you trust
 
 2. **Create Folders** (if they don't exist):
 
@@ -158,31 +178,6 @@ for help!
 
 ---
 
-## Workshop Downloader
-
-**BOIII has a built-in Steam Workshop Downloader!** 🎉
-
-You can download Steam Workshop content directly through the BOIII client
-without needing Steam ownership.
-
-**How to use:**
-
-1. Launch `boiii.exe`
-2. Navigate to the Workshop Downloader section
-3. Enter the Workshop ID or URL
-4. Download directly to your game folder
-
-**External Tool (Alternative):** If you prefer a standalone tool, check out
-[BOIIIWD by faroukbmiled](https://github.com/faroukbmiled/BOIIIWD)
-
-**Finding Workshop IDs:**
-
-- Go to any Steam Workshop item page
-- Look at the URL: `steamcommunity.com/sharedfiles/filedetails/?id=XXXXXXXXX`
-- The numbers after `id=` are the Workshop ID
-
----
-
 ## Command Line Arguments
 
 Launch BOIII with these arguments for extra features:
@@ -201,14 +196,14 @@ Launch BOIII with these arguments for extra features:
 | `-nologs`             | Disable all patches to developer console.                                                                                                                                                                                                    |
 | `-fulllogs`           | Disable console buffer size limit.                                                                                                                                                                                                           |
 | `-port XXXX`          | Set server port (default: 27017).                                                                                                                                                                                                            |
-| `-launch`             | Start the game immediately, skipping some launcher UI and pre-checks.                                                                                                                                                                        |
+| `-launch`             | Start the game immediately, without showing the launcher.                                                                                                                                                                                    |
 | `-no-mod-update`      | Dedicated server: don't update the `fs_game` Workshop mod on startup.                                                                                                                                                                        |
 | `-headless`           | Run in headless mode (no GUI).                                                                                                                                                                                                               |
 | `-noplugins`          | Disable plugin load.                                                                                                                                                                                                                         |
 | `-nouiscripts`        | Disable EZZ custom UI scripts, so the game uses its own menus (or a mod's).                                                                                                                                                                  |
 | `-plugins`            | Load additional plugins from the `plugins/` directory.                                                                                                                                                                                       |
 | `-trimlogs`           | Trim or rotate old log files on startup.                                                                                                                                                                                                     |
-| `-keep-launcher`      | Keep the launcher process running after starting the game.                                                                                                                                                                                   |
+| `-keep-launcher`      | Keep the launcher window open after starting the game.                                                                                                                                                                                       |
 | `-ultrawide`          | Enable ultrawide UI scaling. Note: this is unstable and commonly breaks UI alignment where implemented assuming <= 1920x1080 aspect ratio.                                                                                                   |
 | `-cheats`             | Enable cheat dvar modification and cheat command execution. Note: usage when hosting a private match in client or when running dedicated server allows non-host players to execute cheat commands (e.g. `god`, `noclip`) - use with caution. |
 | `-noconsole`          | Hide the external console window without disabling logs.                                                                                                                                                                                     |

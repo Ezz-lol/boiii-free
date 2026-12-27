@@ -125,8 +125,7 @@ int32_t parse_flags(int argc, char *argv[]) {
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-launch", "--launch")
-      .help("Start the game immediately, skipping some launcher UI and "
-            "pre-checks")
+      .help("Start the game immediately, without showing the launcher")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-no-mod-update", "--no-mod-update")
@@ -146,7 +145,7 @@ int32_t parse_flags(int argc, char *argv[]) {
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-keep-launcher", "--keep-launcher")
-      .help("Keep the launcher process running after starting the game")
+      .help("Keep the launcher window open after starting the game")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-noconsole", "--noconsole")

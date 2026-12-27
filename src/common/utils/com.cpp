@@ -6,8 +6,6 @@
 
 #include <shlobj.h>
 
-#include "string.hpp"
-
 namespace utils::com {
 namespace {
 
@@ -25,71 +23,29 @@ void initialize_com() {
 }
 } // namespace
 
-bool select_folder(std::string &out_folder, const std::string &title,
-                   const std::string &selected_folder) {
+std::optional<std::filesystem::path> select_folder(const std::wstring &title) {
   initialize_com();
 
-  const std::wstring wide_title(title.begin(), title.end());
-
-  IFileOpenDialog *pfd = nullptr;
+  CComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr,
-                              CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&pfd))) ||
-      !pfd)
-    return false;
-
-  DWORD opts = 0;
-  pfd->GetOptions(&opts);
-  pfd->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-  pfd->SetTitle(wide_title.c_str());
-
-  if (!selected_folder.empty()) {
-    std::wstring wide_sel(selected_folder.begin(), selected_folder.end());
-    for (auto &c : wide_sel)
-      if (c == L'/')
-        c = L'\\';
-    IShellItem *psi_default = nullptr;
-    if (SUCCEEDED(SHCreateItemFromParsingName(wide_sel.c_str(), nullptr,
-                                              IID_PPV_ARGS(&psi_default))) &&
-        psi_default) {
-      pfd->SetFolder(psi_default);
-      psi_default->Release();
-    }
+                              CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+    throw std::runtime_error("Failed to open the folder selection window");
   }
 
-  HRESULT hr = pfd->Show(nullptr);
-  if (FAILED(hr)) {
-    pfd->Release();
-    return false;
+  DWORD options = 0;
+  dialog->GetOptions(&options);
+  dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+  dialog->SetTitle(title.c_str());
+
+  CComPtr<IShellItem> item;
+  LPWSTR path = nullptr;
+  if (FAILED(dialog->Show(nullptr)) || FAILED(dialog->GetResult(&item)) ||
+      FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+    return std::nullopt;
   }
 
-  IShellItem *psi = nullptr;
-  if (FAILED(pfd->GetResult(&psi)) || !psi) {
-    pfd->Release();
-    return false;
-  }
-
-  LPWSTR path_buf = nullptr;
-  bool ok =
-      SUCCEEDED(psi->GetDisplayName(SIGDN_FILESYSPATH, &path_buf)) && path_buf;
-  if (ok) {
-    out_folder = string::convert(std::wstring(path_buf));
-    CoTaskMemFree(path_buf);
-  }
-  psi->Release();
-  pfd->Release();
-  return ok;
-}
-
-CComPtr<IProgressDialog> create_progress_dialog() {
-  initialize_com();
-
-  CComPtr<IProgressDialog> progress_dialog{};
-  if (FAILED(CoCreateInstance(CLSID_ProgressDialog, nullptr,
-                              CLSCTX_INPROC_SERVER,
-                              IID_PPV_ARGS(&progress_dialog)))) {
-    throw std::runtime_error("Failed to create co instance");
-  }
-
-  return progress_dialog;
+  std::filesystem::path result(path);
+  CoTaskMemFree(path);
+  return result;
 }
 } // namespace utils::com

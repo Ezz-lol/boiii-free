@@ -216,10 +216,10 @@ constexpr char HELP_RELIABLE_CYCLED_OUT[] =
     "keeps happening on this server, the server or its mods are the cause.";
 constexpr char HELP_MISSING_MAP[] =
     "^1You do not have the map this server is running.\n^3Fix: ^7Download it "
-    "from the Steam Workshop or the launcher's Workshop tab, then join again.";
+    "from the Steam Workshop, then join again.";
 constexpr char HELP_MISSING_MOD[] =
     "^1This server uses a mod you do not have installed.\n^3Fix: ^7Download it "
-    "from the Steam Workshop or the launcher's Workshop tab, then join again.";
+    "from the Steam Workshop, then join again.";
 constexpr char HELP_ZONE_LIMIT[] =
     "^1Too many map and mod files are loaded at once.\n^3Fix: ^7Unload the "
     "current mod or use fewer mods together.";
