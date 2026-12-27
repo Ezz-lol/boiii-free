@@ -404,10 +404,36 @@ inline void patch_fs_functions() {
   patch_sys_path_builders();
 }
 
+utils::hook::detour Phys_SolverPrioritySort_hook;
+void Phys_SolverPrioritySort_stub(void *system, void *allocator) {
+  constexpr int32_t BLOCK_ENTRIES = (0x6000 - 0x18) / sizeof(void *);
+  const int32_t count =
+      *reinterpret_cast<int32_t *>(static_cast<uint8_t *>(system) + 0x218);
+  if (count <= BLOCK_ENTRIES) {
+    Phys_SolverPrioritySort_hook.invoke<void>(system, allocator);
+    return;
+  }
+
+  std::vector<void *> entries(count);
+  struct {
+    void *blocks = nullptr;
+    void **current;
+    void **end;
+    uint64_t total = 0;
+    uint64_t lock = 0;
+    void *pool = nullptr;
+  } large_allocator{.current = entries.data(), .end = entries.data() + count};
+  Phys_SolverPrioritySort_hook.invoke<void>(system, &large_allocator);
+}
+
 struct component final : generic_component {
   DEFINE_COMPONENT_NAME("patches");
 
   void post_unpack() override {
+    Phys_SolverPrioritySort_hook.create(
+        game::phys::Phys_SolverPrioritySort.get(),
+        Phys_SolverPrioritySort_stub);
+
     command::add("uptime", [started = GetTickCount64()] {
       const uint64_t seconds = (GetTickCount64() - started) / 1000;
       game::println("Running for {}d {}h {}m {}s", seconds / 86400,
