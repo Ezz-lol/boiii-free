@@ -1,0 +1,162 @@
+name: Build
+
+# The only supported way to build boiii.exe. See docs/building.md.
+#
+# Uses "pull_request", never "pull_request_target", so code from a pull request
+# runs with a read-only token and no access to secrets.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Nothing here may write to the repository or publish anything.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.configuration }}
+    # Windows Server 2025 with Visual Studio 2026.
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration:
+          - Debug
+          - Release
+    env:
+      CONFIGURATION: ${{ matrix.configuration }}
+      # Fixed versions. Each hash is the one published by the project for that
+      # file; docs/building.md lists the sources. Change both together.
+      LLVM_VERSION: 23.1.7
+      LLVM_SHA256: 3e54d03209f260e806a303304766ce1c8451b931f846fbfb94938416c632eac0
+      PREMAKE_VERSION: 5.0.0
+      PREMAKE_SHA256: 15e63506eed5dfd526b96c8e957a7feff2be6cfe70f46e353bfe4813b82e2fdc
+      NINJA_VERSION: 1.13.2
+      NINJA_SHA256: 07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65
+    steps:
+      - name: Check out files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Do not leave the token on disk where build steps could read it.
+          persist-credentials: false
+          # Only the submodules this repository pins, never theirs in turn:
+          # those have not been reviewed and are not needed.
+          submodules: true
+          # premake5.lua reads the version from the full history and tags.
+          fetch-depth: 0
+
+      - name: Find Visual Studio 2026 or newer
+        shell: bash
+        run: |
+          vs="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" \
+            -latest -version '[18.0,' \
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
+            -property installationPath)"
+          if [ -z "$vs" ]; then
+            echo "::error::This runner image has no Visual Studio 2026 C++ tools. See 'Runner image' in docs/building.md."
+            exit 1
+          fi
+          echo "VS_PATH=$vs" >> "$GITHUB_ENV"
+
+      # Each file is checked against its hash before it is unpacked or run. A
+      # mismatch stops the job.
+      - name: Download and check build tools
+        shell: bash
+        run: |
+          fetch() { # url, sha256, file
+            curl --fail --silent --show-error --location --retry 3 \
+              --proto '=https' --proto-redir '=https' --output "$3" "$1"
+            echo "$2  $3" | sha256sum --check --strict
+          }
+
+          mkdir "$(cygpath -u "$RUNNER_TEMP")/tools"
+          cd "$(cygpath -u "$RUNNER_TEMP")/tools"
+
+          llvm="clang+llvm-${LLVM_VERSION}-x86_64-pc-windows-msvc"
+          fetch "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/${llvm/+/%2B}.tar.xz" \
+            "$LLVM_SHA256" llvm.tar.xz
+          fetch "https://github.com/premake/premake-core/releases/download/v${PREMAKE_VERSION}/premake-${PREMAKE_VERSION}-windows.zip" \
+            "$PREMAKE_SHA256" premake.zip
+          fetch "https://github.com/ninja-build/ninja/releases/download/v${NINJA_VERSION}/ninja-win.zip" \
+            "$NINJA_SHA256" ninja.zip
+
+          mkdir llvm bin
+          tar -xf llvm.tar.xz -C llvm --strip-components=1 "$llvm/bin" "$llvm/lib/clang"
+          unzip -q premake.zip premake5.exe -d bin
+          unzip -q ninja.zip ninja.exe -d bin
+          rm llvm.tar.xz premake.zip ninja.zip
+
+          # Entries added here come before the older LLVM and Ninja in the image.
+          cygpath -w "$PWD/llvm/bin" >> "$GITHUB_PATH"
+          cygpath -w "$PWD/bin" >> "$GITHUB_PATH"
+
+      - name: Check that the pinned tools are the ones in use
+        shell: bash
+        run: |
+          clang --version | tee clang-version.txt
+          grep --quiet --fixed-strings "clang version ${LLVM_VERSION}" clang-version.txt
+          rm clang-version.txt
+          test "$(ninja --version | tr -d '\r')" = "$NINJA_VERSION"
+          case "$(command -v premake5)" in */tools/bin/premake5*) ;; *) exit 1 ;; esac
+
+      - name: Generate project files
+        run: premake5 ninja
+
+      - name: Build
+        run: ninja "${env:CONFIGURATION}_x64" -Cbuild
+
+      - name: Collect files and list their SHA-256 hashes
+        shell: bash
+        run: |
+          mkdir dist
+          cp "build/bin/x64/${CONFIGURATION}/boiii.exe" dist/
+          cp -r data dist/
+
+          # Parts of the toolchain come with the runner image and cannot be
+          # pinned, so record what was used.
+          {
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Configuration: ${CONFIGURATION}"
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            echo "LLVM: ${LLVM_VERSION}"
+            echo "Premake: ${PREMAKE_VERSION}"
+            echo "Ninja: ${NINJA_VERSION}"
+            echo "MSVC: $(tr -d '\r\n' < "$(cygpath -u "$VS_PATH")/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt")"
+            echo "Windows SDKs: $(ls '/c/Program Files (x86)/Windows Kits/10/Include' | tr '\n' ' ')"
+          } > dist/BUILD-INFO.txt
+
+          cd dist
+          find . -type f -printf '%P\0' | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/SHA256SUMS.txt"
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
+
+          # Also show the hashes on the run page, so the downloaded files can be
+          # compared with a copy that did not travel in the same zip.
+          {
+            echo "### ${CONFIGURATION}"
+            echo '```'
+            cat BUILD-INFO.txt
+            grep 'boiii\.exe$' SHA256SUMS.txt
+            sha256sum SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload boiii.exe, data and hash list
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: boiii-${{ matrix.configuration }}
+          path: dist/
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # Debug symbols, for reading crash dumps. Not needed to play.
+      - name: Upload symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: boiii-${{ matrix.configuration }}-symbols
+          path: build/bin/x64/${{ matrix.configuration }}/boiii.pdb

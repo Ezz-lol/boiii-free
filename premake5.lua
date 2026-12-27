@@ -634,6 +634,10 @@ local optimizationFlags = {
 
   -- Runtime metadata optimization
   "-fomit-frame-pointer",
+  -- Leaves out the markers used by Intel CET, a CPU feature that blocks jumps to
+  -- unexpected addresses. Kept off on purpose: this program patches and hooks
+  -- the game's running code, which CET can treat as an attack and stop. Only
+  -- turn it on after testing hosting, joining and playing with it.
   "-fcf-protection=none",
 }
 

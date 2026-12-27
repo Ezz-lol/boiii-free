@@ -371,53 +371,22 @@ zone/zm_zod_patch.ff
 
 ## Compile from Source
 
-Want to build Ezz BOIII yourself? Here's how! 🔨
+GitHub Actions is the only supported way to build this fork. You don't need to
+install any build tools.
 
-### Prerequisites
+1. Open the **Actions** tab of your copy of this repository on GitHub. In a new
+   fork, enable workflows first.
+2. Select **Build**, then **Run workflow**.
+3. When the run finishes, download **boiii-Release** from the **Artifacts**
+   section.
+4. Check the download against the SHA-256 hashes on the run page.
 
-- [Visual Studio 2022 or newer](https://visualstudio.microsoft.com/downloads/)
-  (Community Edition is free), with the **Desktop development with C++**
-  workload
-- [Ninja](https://github.com/ninja-build/ninja) for optimized and efficient
-  build execution
-- [Git](https://git-scm.com/downloads)
-- Windows 10/11 SDK
-- [clang-format](https://releases.llvm.org/) (for C/C++ formatting — install via
-  VS "C++ Clang tools" component or standalone LLVM)
-- [StyLua](https://github.com/JohnnyMorganz/StyLua/releases) (for Lua
-  formatting)
-- VS Build Tools
-  ([vs config you can import to quickly get the right ones](https://app.filen.io/#/d/52faaefc-2331-4904-897f-97bc2b36e4f1%23373366412d6a5456715853426253475063347531343161793171796d726d7445))<img width="1128" height="399" alt="image" src="https://github.com/user-attachments/assets/8f3a7a4d-b933-4d47-a193-c67260b96f16" />
+[docs/building.md](docs/building.md) explains each step and lists every build
+tool with its version, hash and source.
 
-### Build Steps
-
-1. **Clone the repository:**
-
-   ```bash
-   git clone https://github.com/Ezz-lol/boiii-free.git
-   cd boiii-free
-   ```
-
-2. **Generate project files:**
-
-   ```bash
-   generate.bat
-   ```
-
-   This initializes all Git submodules and downloads the pinned Premake version
-   automatically.
-
-   To generate the project and build `Release|x64` entirely from the command
-   line, run `build.bat` instead. The script pauses at the end so you can review
-   the build result.
-
-3. **Open in Visual Studio:**
-   - Open `build/boiii.sln`
-   - Set configuration to `Release` and platform to `x64`
-   - Build the solution (Ctrl+Shift+B)
-
-4. **Find your build:**
-   - Output will be in `build/bin/x64/Release/`
+To check formatting before you commit, install clang-format 22, StyLua 2.6.0 and
+Yarn, then run `scripts/unix/install-hooks.sh` or
+`scripts/win/install-hooks.ps1`.
 
 ---
 

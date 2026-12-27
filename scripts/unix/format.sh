@@ -88,7 +88,7 @@ trap 'kill_all_jobs' EXIT SIGINT SIGTERM SIGQUIT SIGTSTP
 # shellcheck disable=SC2119
 check_dependencies "git" "clang-format-22" "stylua" "shfmt" "yarn" "dos2unix" "kill"
 
-if ! chdir "${REPO_DIR}" yarn install; then
+if ! chdir "${REPO_DIR}" yarn install --frozen-lockfile --ignore-scripts; then
 	echo "Error: Failed to install \`yarn\` dependencies. Exiting." >&2
 	exit 1
 fi

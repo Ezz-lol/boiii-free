@@ -21,7 +21,7 @@ $MaxParallelJobs = Get-NumThreads
 Push-Location $RepoDir
 try {
     # Using cmd /c guarantees proper exit code resolution for .cmd wrappers on Windows
-    cmd / c "yarn install"
+    cmd / c "yarn install --frozen-lockfile --ignore-scripts"
     if ($LASTEXITCODE -ne 0) {
         throw "yarn install failed with exit code $LASTEXITCODE"
     }
