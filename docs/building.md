@@ -53,15 +53,12 @@ that nothing was damaged. The run page shows the hashes of `boiii.exe` and
 3. Check every file against the list:
 
    ```powershell
-   Get-Content SHA256SUMS.txt
-     | ForEach-Object {
-         $hash, $file = $_ -split ' [ *]', 2
-         if (
-           (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $hash
-         ) {
-             "MISMATCH: $file"
-         }
-     }
+   foreach ($line in Get-Content SHA256SUMS.txt) {
+       $hash, $file = $line -split ' [ *]', 2
+       if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ne $hash) {
+           "MISMATCH: $file"
+       }
+   }
    ```
 
    No output means every file matches.
