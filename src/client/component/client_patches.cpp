@@ -653,6 +653,20 @@ void stream_sort_stub(uint32_t *first, uint32_t *last, const uint8_t order) {
   });
 }
 
+utils::hook::detour R_ReleaseTechniqueSet_hook;
+void R_ReleaseTechniqueSet_stub(
+    game::db::xasset::MaterialTechniqueSet *technique_set) {
+  static bool keeping_shaders = false;
+  if (!keeping_shaders && GetModuleHandleW(L"SpecialK64.dll")) {
+    for (const size_t skip_release : {0x64, 0x87, 0xAA, 0xCE, 0xF2, 0x116}) {
+      utils::hook::set<uint8_t>(
+          game::r::R_ReleaseTechniqueSet.offset(skip_release), 0xEB);
+    }
+    keeping_shaders = true;
+  }
+  R_ReleaseTechniqueSet_hook.invoke<void>(technique_set);
+}
+
 void skip_bitlocker_query() {
   for (const char *module : {"ole32.dll", "combase.dll"}) {
     if (const auto entry = utils::hook::iat(
@@ -690,6 +704,8 @@ public:
     if (game::is_client()) {
       IN_SetActiveDevice_hook.create(game::in::IN_SetActiveDevice,
                                      IN_SetActiveDevice_stub);
+      R_ReleaseTechniqueSet_hook.create(game::r::R_ReleaseTechniqueSet.get(),
+                                        R_ReleaseTechniqueSet_stub);
       utils::hook::jump(game::in::GPad_IsDurangoGamepad.get(),
                         game::in::GPad_IsDurangoGamepad_Impl);
     }
