@@ -66,9 +66,6 @@ namespace console {
 namespace {
 std::atomic_bool started{false};
 std::atomic_bool terminate_runner{false};
-utils::concurrency::container<std::function<void(const std::string &message)>>
-    interceptor{};
-std::atomic_bool interceptor_set{false};
 std::mutex pending_output_mutex;
 std::condition_variable pending_output_cv;
 std::string pending_output;
@@ -992,16 +989,6 @@ void queue_message(const char *message) {
     return;
   }
 
-  if (interceptor_set.load(std::memory_order_acquire)) {
-    const std::string msg(message);
-    interceptor.access(
-        [&msg](const std::function<void(const std::string &)> &callback) {
-          if (callback) {
-            callback(msg);
-          }
-        });
-  }
-
   {
     std::scoped_lock lock(pending_output_mutex);
     pending_output.append(message);
@@ -1491,15 +1478,6 @@ void sys_create_console_stub(const HINSTANCE h_instance) {
 } // namespace
 
 void print(const std::string &message) { queue_message(message.c_str()); }
-
-void set_interceptor(std::function<void(const std::string &message)> callback) {
-  interceptor.access([&callback](std::function<void(const std::string &)> &c) {
-    c = std::move(callback);
-    interceptor_set.store(static_cast<bool>(c), std::memory_order_release);
-  });
-}
-
-void remove_interceptor() { set_interceptor({}); }
 
 bool is_ready() {
   return started.load(std::memory_order_seq_cst) && !terminate_runner;

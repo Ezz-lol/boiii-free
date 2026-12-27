@@ -298,13 +298,8 @@ void check_dvars() {
 
   check_rotation(lobby_mode);
 
-  if (get_string("rcon_password").empty()) {
-    warn("rcon_password is empty, so rcon and admin tools like IW4MAdmin "
-         "can't connect.");
-  }
   if (get_string("g_log").empty()) {
-    warn("g_log is empty, so no game log is written and admin tools like "
-         "IW4MAdmin can't follow the match.");
+    warn("g_log is empty, so no game log is written.");
   }
 }
 

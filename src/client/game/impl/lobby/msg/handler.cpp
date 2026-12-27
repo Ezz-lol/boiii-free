@@ -10,6 +10,8 @@
 
 #include "game/utils.hpp"
 
+#include <component/network_password.hpp>
+
 #include "handler.hpp"
 
 namespace game {
@@ -21,6 +23,13 @@ namespace {
 LobbyNetworkMode get_join_network_mode() {
   return game::is_client() ? LobbyNetworkMode::LIVE
                            : base::LobbyBase_GetNetworkMode();
+}
+
+// The two messages that get another PC into our lobby both ask this, so having
+// the lobby's keys isn't enough to skip the network password
+bool may_join(const net::netadr_t *fromAdr) {
+  return fromAdr == nullptr ? !network_password::is_password_set()
+                            : network_password::may_join(*fromAdr);
 }
 } // namespace
 
@@ -149,6 +158,10 @@ void HandleDemoState(ControllerIndex_t controllerIndex, net::netadr_t *fromAdr,
 // Host <- Client
 void HandleMemberInfo(ControllerIndex_t controllerIndex, net::netadr_t *fromAdr,
                       XUID fromXUID, LobbyMsg *lobbyMsg) {
+  if (!may_join(fromAdr)) {
+    return;
+  }
+
   Msg_JoinMemberInfo msgData{};
 
   if (msgData.package(*lobbyMsg)) {
@@ -239,6 +252,9 @@ void HandleServerInfo(ControllerIndex_t controllerIndex, net::netadr_t *fromAdr,
 void HandleJoinRequest(ControllerIndex_t controllerIndex,
                        net::netadr_t *fromAdr, XUID fromXUID,
                        LobbyMsg *lobbyMsg) {
+  if (!may_join(fromAdr)) {
+    return;
+  }
 
   ControllerIndex_t activeControllerIndex = controllerIndex;
   net::netadr_t targetAdr = {};

@@ -1,0 +1,143 @@
+# Playing on the local network only
+
+The game only talks to PCs on the local network. This page explains what it
+refuses by itself, how to add Windows Firewall as a second layer, and what the
+network password does and does not protect.
+
+## What the game refuses
+
+Every address is checked where packets are sent and received
+(`src/client/component/lan_socket.cpp`). Only these are allowed:
+
+- `10.0.0.0/8`
+- `172.16.0.0/12`
+- `192.168.0.0/16`
+- `169.254.0.0/16`
+- `127.0.0.0/8` (this PC)
+
+Anything else is dropped silently, including VPN addresses such as Tailscale's
+`100.64.0.0/10`. The game can broadcast to the local network to find hosts, but
+never accepts a packet that claims to come from the broadcast address.
+
+The check goes by the sender's address. It cannot tell a real local address from
+a forged one, or your own network from a stranger's. On public Wi-Fi everyone
+else there counts as local. That is what the firewall rules below are for.
+
+## Windows Firewall rules
+
+Run these in PowerShell as administrator. Change the path in the first line to
+where your `boiii.exe` is, and run that line again whenever you open a new
+window. The rules follow the path, so add them again if you move the file.
+
+```powershell
+$exe = "C:\Games\Call of Duty Black Ops III\boiii.exe"
+```
+
+### 1. Remove broader rules
+
+The first time a game hosts, Windows asks whether to allow it and may add rules
+that also cover public networks. Those would still let others in, so remove
+every existing rule for the exe first:
+
+```powershell
+$filters = Get-NetFirewallApplicationFilter | Where-Object Program -eq $exe
+foreach ($filter in $filters) {
+    Remove-NetFirewallRule -Name $filter.InstanceID
+}
+```
+
+### 2. Let players in from your own network only
+
+This allows UDP to the game from the same subnet, and only while Windows treats
+the network as private:
+
+```powershell
+New-NetFirewallRule -DisplayName "BOIII LAN in" -Direction Inbound -Program $exe -Protocol UDP -Profile Private -RemoteAddress LocalSubnet -Action Allow
+```
+
+Windows blocks everything else coming in by default, and with this rule in place
+it should not ask about the game again. If it does ask and you choose
+**Cancel**, Windows may add blocking rules, which win over this one. Repeat
+steps 1 to 3 if others can no longer join.
+
+Check that your home network is set to private, and that public Wi-Fi is not:
+
+```powershell
+Get-NetConnectionProfile
+Set-NetConnectionProfile -InterfaceAlias "Ethernet" -NetworkCategory Private
+```
+
+### 3. Keep the game off the internet
+
+This blocks the game from reaching every internet address, over any protocol and
+on any network. The list is every unicast IPv4 address outside the ranges above,
+plus public IPv6:
+
+```powershell
+New-NetFirewallRule -DisplayName "BOIII block internet out" -Direction Outbound -Program $exe -Profile Any -Action Block -RemoteAddress @(
+  "1.0.0.0-9.255.255.255",
+  "11.0.0.0-126.255.255.255",
+  "128.0.0.0-169.253.255.255",
+  "169.255.0.0-172.15.255.255",
+  "172.32.0.0-192.167.255.255",
+  "192.169.0.0-223.255.255.255",
+  "2000::/3"
+)
+```
+
+It only covers `boiii.exe`. Steam is a separate program and keeps its own
+access. Windows also looks up host names on the game's behalf, so join by IP
+address if no lookups should leave your PC.
+
+### Checking and removing the rules
+
+```powershell
+Get-NetFirewallRule -DisplayName "BOIII*"
+
+Remove-NetFirewallRule -DisplayName "BOIII LAN in"
+Remove-NetFirewallRule -DisplayName "BOIII block internet out"
+```
+
+You need no port forwarding. If your router forwards a port to this PC for the
+game, or UPnP added one, remove it.
+
+## Network password
+
+Set the same `net_password` on every PC that plays together, before the host
+opens their lobby:
+
+```
+net_password "several unrelated words"
+```
+
+The password is never sent. The host sends a random challenge, and the joining
+game answers with an HMAC-SHA-256 that needs the password. The host checks the
+answer and refuses anyone without a valid one, both in the lobby and when they
+connect to the match. Each challenge works once, for one address, for 10
+seconds, and an address gets at most 10 a minute. Once accepted, a player can
+rejoin from the same address and port for 12 hours, or until the password
+changes.
+
+What it does not do:
+
+- **Guessing offline:** someone who can watch the traffic, or whose game you try
+  to join, gets a challenge and its answer. They can then test guesses against
+  it on their own hardware, as fast as it allows. Use a long password that is
+  used nowhere else. A short or common one can be found quickly.
+- **Encryption:** game traffic itself is not encrypted or signed. The password
+  controls who can join. It does not stop someone who can already read or forge
+  traffic on your network from interfering with a match, or posing as a player
+  who was let in.
+- **A host leaving:** if the host leaves and the lobby moves to someone else,
+  that player's PC has not checked the others yet. If it refuses them, connect
+  to it by IP address.
+- **Storage:** the game may save the password as plain text in its config file.
+
+It is separate from the game's own password (`g_password`), which is not
+protected this way.
+
+## Remote admin
+
+RCON has been removed, because it sent its password without encryption. The game
+ignores RCON packets, and tools that need it, such as IW4MAdmin, do not work.
+Type commands into the server's own console instead.

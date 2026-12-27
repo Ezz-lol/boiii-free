@@ -136,10 +136,9 @@ struct component final : generic_component {
       info.set("workshop_id", usermapId);
       info.set("usermapId", usermapId);
 
-      if (network_password::is_password_set()) {
-        info.set("net_password_hash",
-                 network_password::get_password_hash_string());
-      }
+      // Only says that one is needed. The joiner proves it knows the password
+      // by answering a challenge, see network_password.cpp
+      info.set("net_password", network_password::is_password_set() ? "1" : "0");
 
       network::send(target, "infoResponse", info.build(), '\n');
     });

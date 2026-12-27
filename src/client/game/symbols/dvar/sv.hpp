@@ -6,8 +6,6 @@ namespace game {
 WEAK symbol<EngineDependentDvarMut> goodping{0x1556CE740, 0x1485811E0};
 WEAK symbol<EngineDependentDvarMut> terribleping{0x1556CE750, 0x1485811F0};
 
-WEAK symbol<EngineDependentDvarMut> rcon_password{0x1577367F8, 0x14A178278};
-
 WEAK symbol<EngineDependentDvarMut> sv_allowAnonymous{0x0, 0x14A179788};
 WEAK symbol<EngineDependentDvarMut> sv_antilaganim{0x1577469F8, 0x14A189A00};
 WEAK symbol<EngineDependentDvarMut> sv_assistworkers{0x0, 0x14A189990};

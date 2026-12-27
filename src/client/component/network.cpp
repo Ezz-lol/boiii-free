@@ -6,12 +6,14 @@
 #include <loader/component_loader.hpp>
 
 #include "command.hpp"
+#include "lan_socket.hpp"
 #include "network.hpp"
 #include "scheduler.hpp"
 
 #include <str.hpp>
 
 #include <utils/hook.hpp>
+#include <utils/lan_address.hpp>
 #include <utils/string.hpp>
 
 #include <cstdint>
@@ -38,6 +40,13 @@ int64_t handle_command(const game::net::netadr_t *address, const char *command,
       address == nullptr ? "NULL" : address->serialize(),
       command == nullptr ? "NULL" : command, serialize(localClientNum));
 #endif
+
+  // lan_socket already drops these where packets are read. Checking the sender
+  // again here keeps them from every handler, ours and the engine's, even if a
+  // packet gets in some other way
+  if (is_ip_address(*address) && !is_lan_address(*address)) {
+    return static_cast<int64_t>(false);
+  }
 
   const std::string cmd_string = utils::string::to_lower(command);
   const size_t offset = cmd_string.size() + 5;
@@ -125,8 +134,7 @@ uint16_t first_free_client_port() { return first_free_port(27017); }
 void print_port_in_use_warning(const uint16_t wanted_port,
                                const uint16_t port) {
   printf("[WARNING] Port %u is already in use, so the server is running on "
-         "port %u instead. Players, port forwarding and admin tools set to "
-         "port %u won't reach it.\n",
+         "port %u instead. Players connecting to port %u won't reach it.\n",
          static_cast<uint32_t>(wanted_port), static_cast<uint32_t>(port),
          static_cast<uint32_t>(wanted_port));
 }
@@ -222,12 +230,6 @@ int32_t verify_checksum_stub(void * /*data*/, const int32_t length) {
   return length + (socket_byte_missing() ? 1 : 0);
 }
 
-void con_restricted_execute_buf_stub(game::LocalClientNum_t local_client_num,
-                                     game::ControllerIndex_t controller_index,
-                                     const char *buffer) {
-  game::cbuf::Cbuf_ExecuteBuffer(local_client_num, controller_index, buffer);
-}
-
 int32_t bind_stub(const SOCKET s, const sockaddr *addr, const int32_t namelen) {
   sockaddr_in address{};
   if (addr->sa_family != AF_INET || std::cmp_less(namelen, sizeof(address))) {
@@ -269,6 +271,15 @@ void com_error_oob_stub(const char *file, int32_t line, game::errorParm code,
   printf("%s", log_str.c_str());
   game::com::Com_Error_(file, line, code, "%s", buffer);
 }
+
+std::string build_packet(const std::string &command, const std::string &data,
+                         const char separator) {
+  std::string packet = "\xFF\xFF\xFF\xFF";
+  packet.append(command);
+  packet.push_back(separator);
+  packet.append(data);
+  return packet;
+}
 } // namespace
 
 void on(const std::string &command, const callback &callback) {
@@ -277,12 +288,14 @@ void on(const std::string &command, const callback &callback) {
 
 void send(const game::net::netadr_t &address, const std::string &command,
           const std::string &data, const char separator) {
-  std::string packet = "\xFF\xFF\xFF\xFF";
-  packet.append(command);
-  packet.push_back(separator);
-  packet.append(data);
+  send_data(address, build_packet(command, data, separator));
+}
 
-  send_data(address, packet);
+void send_broadcast(const uint16_t port, const std::string &command,
+                    const std::string &data) {
+  const std::string packet = build_packet(command, data, ' ');
+  lan_socket::send_broadcast(*game::net::ip_socket, packet.data(),
+                             static_cast<int>(packet.size()), port);
 }
 
 sockaddr_in convert_to_sockaddr(const game::net::netadr_t &address) {
@@ -296,9 +309,9 @@ sockaddr_in convert_to_sockaddr(const game::net::netadr_t &address) {
 void send_data(const game::net::netadr_t &address, const void *data,
                const size_t length) {
   const sockaddr_in to = convert_to_sockaddr(address);
-  sendto(*game::net::ip_socket, static_cast<const char *>(data),
-         static_cast<int>(length), 0, reinterpret_cast<const sockaddr *>(&to),
-         sizeof(to));
+  lan_socket::send_to(*game::net::ip_socket, static_cast<const char *>(data),
+                      static_cast<int>(length), 0,
+                      reinterpret_cast<const sockaddr *>(&to), sizeof(to));
 }
 
 void send_data(const game::net::netadr_t &address, const std::string &data) {
@@ -356,52 +369,48 @@ bool is_ip_address(const game::net::netadr_t &addr) {
          addr.type == game::net::netadrtype_t::RAWIP;
 }
 
+bool is_lan_address(const game::net::netadr_t &addr) {
+  // netadr_t::addr is in network byte order, is_lan takes host byte order
+  return is_ip_address(addr) && utils::lan_address::is_lan(ntohl(addr.addr));
+}
+
 bool is_connectable_address(const game::net::netadr_t &addr) {
-  return is_ip_address(addr) && addr.addr != 0 && addr.ipv4.a != 0 &&
-         addr.ipv4.a != 127 && addr.ipv4.a < 224 && addr.port >= 1024;
+  return is_lan_address(addr) && addr.ipv4.a != 127 && addr.port >= 1024;
 }
 
 uint16_t get_bound_port() { return bound_port; }
+
+std::optional<game::net::netadr_t>
+get_local_address_for(const game::net::netadr_t &peer) {
+  if (!is_lan_address(peer) || bound_port == 0) {
+    return std::nullopt;
+  }
+
+  const SOCKET sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (sock == INVALID_SOCKET) {
+    return std::nullopt;
+  }
+  const auto _ = gsl_lite::finally([sock] { closesocket(sock); });
+
+  const sockaddr_in to = convert_to_sockaddr(peer);
+  sockaddr_in local{};
+  int local_length = sizeof(local);
+  if (lan_socket::connect_to(sock, reinterpret_cast<const sockaddr *>(&to),
+                             sizeof(to)) == SOCKET_ERROR ||
+      getsockname(sock, reinterpret_cast<sockaddr *>(&local), &local_length) ==
+          SOCKET_ERROR) {
+    return std::nullopt;
+  }
+
+  // Both sides are in network byte order
+  return address_from_ip(local.sin_addr.s_addr, bound_port);
+}
 
 std::string address_to_string(const game::net::netadr_t &addr) {
   if (!is_ip_address(addr))
     return {};
   return utils::string::va("%u.%u.%u.%u:%hu", addr.ipv4.a, addr.ipv4.b,
                            addr.ipv4.c, addr.ipv4.d, addr.port);
-}
-
-int32_t net_sendpacket_stub(const game::net::netsrc_t sock,
-                            const int32_t length, const char *data,
-                            const game::net::netadr_t *to) {
-  // printf("Sending packet of size: %X\n", length);
-
-  if (to->type != game::net::netadrtype_t::RAWIP) {
-    printf("NET_SendPacket: bad address type\n");
-    return 0;
-  }
-
-  const SOCKET s = *game::net::ip_socket;
-  if (s == 0u || sock > game::net::netsrc_t::MAXCLIENTS) {
-    return 0;
-  }
-
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_port = htons(to->port);
-  address.sin_addr.s_addr =
-      htonl(((to->ipv4.c | ((to->ipv4.b | (to->ipv4.a << 8)) << 8)) << 8) |
-            to->ipv4.d);
-
-  const size_t size = static_cast<size_t>(length);
-
-  std::vector<char> buffer{};
-  buffer.resize(size + 1);
-  buffer[0] = static_cast<char>((static_cast<uint32_t>(sock) & 0xF) |
-                                ((+to->localNetID & 0xF) << 4));
-  memcpy(buffer.data() + 1, data, size);
-
-  return sendto(s, buffer.data(), static_cast<int>(buffer.size()), 0,
-                reinterpret_cast<sockaddr *>(&address), sizeof(address));
 }
 
 template <game::forEachClientIterator_t &ForEachClientIterator>
@@ -453,6 +462,11 @@ struct component final : generic_component {
     scheduler::loop(game::fragment_handler::clean, scheduler::pipeline::async,
                     5s);
 
+    // Remote admin is removed: it sends its password in cleartext. The engine
+    // has a handler of its own for this command, so take it over and do nothing
+    on("rcon", [](const game::net::netadr_t &, const data_view &,
+                  game::LocalClientNum_t) {});
+
     // don't increment data pointer to optionally skip socket byte
     utils::hook::nop(game::sys::Sys_GetPacket.offset(0x106), 4);
 
@@ -460,16 +474,19 @@ struct component final : generic_component {
     utils::hook::call(game::sys::Sys_GetPacket.offset(0xD3),
                       read_socket_byte_stub);
 
+    // The next two patches switch the engine's packet checksum off, on both the
+    // receiving and the sending side. It only catches corruption, which UDP's
+    // own checksum already does, and never stopped an attacker. Our own packets
+    // go out through send_data without one, and packets without a socket byte
+    // have a different length, so verifying it again should drop them and break
+    // connecting. Test hosting and joining before turning it back on
+
     // skip checksum verification
     utils::hook::call(game::sys::Sys_GetPacket.offset(0x111),
                       verify_checksum_stub);
 
     // don't add checksum to packet
     utils::hook::set<uint8_t>(game::net::NET_SendPacket.offset(0xEE), 0);
-
-    // Recreate NET_SendPacket to increase max packet size
-    // utils::hook::jump(game::select(0x1422b9240, 0x140596E40),
-    // net_sendpacket_stub);
 
     // set initial connection state to challenging
     utils::hook::set<uint32_t>(
@@ -491,10 +508,6 @@ struct component final : generic_component {
     if (game::is_server()) {
       utils::hook::call(game::net::NET_GetLocalAddrs.offset(0x127),
                         dw_server_port_stub);
-
-      // Remove restrictions for rcon commands
-      utils::hook::call(0x140538D5C_g,
-                        con_restricted_execute_buf_stub); // SVC_RemoteCommand
 
       // intercept command handling
       utils::hook::call(0x14018E698_g, cl_dispatch_connectionless_packet_stub);

@@ -288,7 +288,9 @@ lobbyJoin <token> <xnaddr>
 - **Host handling**:
   - Ignored unless the token is the host's current token (or `match` and the
     host has a joinable lobby), and the sender's address is usable: IPv4, port
-    1024 or higher, and not 0.x.x.x or multicast. Loopback is allowed.
+    1024 or higher, and on the local network. Loopback is allowed.
+  - Ignored if the host has a network password and the sender has not proved it
+    knows it (see [Network password](#network-password)).
   - If the host is in a match with no game lobby to join, replies `lobbyGame`.
   - Otherwise it remembers that the joiner's `XNADDR` maps to the sender's
     endpoint, so the engine's later lobby packets reach the joiner, and replies
@@ -340,12 +342,52 @@ lobbyGame <token>
 
 ### `getInfo` and `infoResponse`
 
-The standard server query. Two keys matter for lobbies:
+The standard server query. These keys matter for joining:
 
 - `lobby`: `party` or `game` when a player-hosted match can be joined through
   its lobby (send `lobbyJoin` with token `match`), empty otherwise. Dedicated
   servers always send it empty.
 - `modId`: the server's mod, so a joiner can get the same mod before joining.
+- `net_password`: `1` if the host has a network password, `0` otherwise. Nothing
+  derived from the password is sent.
+
+### Network password
+
+If `getInfo` returned `net_password` as `1`, the joiner proves it knows the
+password before sending `lobbyJoin` or `getchallenge`:
+
+```
+netPasswordRequest <nonce>                 (joiner to host)
+netPasswordChallenge <nonce> <challenge>   (host to joiner)
+netPasswordProof <nonce> <proof>           (joiner to host)
+netPasswordResult <nonce> <1 or 0>         (host to joiner)
+```
+
+- `<nonce>` is 16 random bytes the joiner picks for each attempt, and
+  `<challenge>` is 32 random bytes from the host. Both are hex blobs.
+- `<proof>` is the hex HMAC-SHA-256, keyed with the password, of these bytes in
+  order:
+
+| Bytes | Field                                                          |
+| ----- | -------------------------------------------------------------- |
+| 32    | The ASCII text `boiii net_password v1 join proof`              |
+| 16    | The nonce                                                      |
+| 32    | The challenge                                                  |
+| 4     | The host's IP the joiner connected to, in network byte order   |
+| 2     | The host's port the joiner connected to, in network byte order |
+
+- **Joiner**: repeats its current packet every 500 ms, and gives up after 5
+  seconds. It only answers the first challenge, from the host it is joining.
+- **Host**: keeps one challenge per sender address and port, valid for 10
+  seconds and for a single proof. A repeated request with the same nonce gets
+  the same challenge. An IP address gets at most 10 challenges a minute, and at
+  most 64 can be open at once. Requests over a limit get no answer.
+- The host works out the proof with its own address, as reached by that joiner,
+  so a proof made for another host is refused.
+- Once accepted, the sender's address and port can join until it has not been
+  seen joining for 12 hours, or the host's password changes. The host checks
+  this before handling `lobbyJoin`, `connect`, and the engine's lobby join
+  request and member info messages.
 
 ### `getchallenge` (client to server)
 
@@ -385,6 +427,8 @@ The reassembled message:
 | string  | The engine's connect info string                                       |
 
 - **Server handling**:
+  - If the server has a network password and the sender has not proved it knows
+    it, replies `error Network password required` to each fragment.
   - Verifies the signature against the challenge it issued to the sender. On
     failure it replies `error Bad signature`.
   - Reads `xuid` from the info string. It must equal the hash of the public key,

@@ -14,6 +14,7 @@
 #include <game/demonware/servers/stun_server.hpp>
 #include <game/demonware/servers/umbrella_server.hpp>
 
+#include "lan_socket.hpp"
 #include "localized_strings.hpp"
 
 #define TCP_BLOCKING true
@@ -211,7 +212,7 @@ int connect_stub(const SOCKET s, const struct sockaddr *addr, const int len) {
     }
   }
 
-  return connect(s, addr, len);
+  return lan_socket::connect_to(s, addr, len);
 }
 
 int closesocket_stub(const SOCKET s) {
@@ -243,7 +244,7 @@ int recv_stub(const SOCKET s, char *buf, const int len, const int flags) {
     return -1;
   }
 
-  return recv(s, buf, len, flags);
+  return lan_socket::receive(s, buf, len, flags);
 }
 
 int sendto_stub(const SOCKET s, const char *buf, const int len, const int flags,
@@ -256,14 +257,14 @@ int sendto_stub(const SOCKET s, const char *buf, const int len, const int flags,
     return len;
   }
 
-  return sendto(s, buf, len, flags, to, tolen);
+  return lan_socket::send_to(s, buf, len, flags, to, tolen);
 }
 
 int recvfrom_stub(const SOCKET s, char *buf, const int len, const int flags,
                   struct sockaddr *from, int *fromlen) {
   // Not supported yet
   if (is_socket_blocking(s, UDP_BLOCKING)) {
-    return recvfrom(s, buf, len, flags, from, fromlen);
+    return lan_socket::receive_from(s, buf, len, flags, from, fromlen);
   }
 
   size_t result = 0;
@@ -278,7 +279,7 @@ int recvfrom_stub(const SOCKET s, char *buf, const int len, const int flags,
     return static_cast<int>(result);
   }
 
-  return recvfrom(s, buf, len, flags, from, fromlen);
+  return lan_socket::receive_from(s, buf, len, flags, from, fromlen);
 }
 
 int select_stub(const int nfds, fd_set *readfds, fd_set *writefds,

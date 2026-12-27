@@ -23,7 +23,6 @@
   - [Requirements](#requirements)
   - [Server Setup](#server-setup)
   - [Connecting](#connecting)
-  - [Port Forwarding Alternatives](#port-forwarding-alternatives)
 - [Zombies Server Setup](#zombies-server-setup)
 - [Compile from Source](#compile-from-source)
 - [GSC Scripting Additions](#gsc-scripting-additions)
@@ -249,11 +248,8 @@ boiii.exe -nointro -console -unsafe-lua
 - ✅ Text editor ([VS Code](https://code.visualstudio.com/),
   [Notepad++](https://notepad-plus-plus.org/), or
   [Sublime Text](https://www.sublimetext.com/))
-- ✅ Computer or VPS with 24/7 uptime
-- ✅ Decent internet connection (10+ Mbps upload recommended)
+- ✅ A PC on the same local network as the players
 - ✅ Basic technical knowledge
-- ⚠️ Port forwarding access (or see
-  [alternatives](#port-forwarding-alternatives))
 
 ### Initial Configuration
 
@@ -281,8 +277,8 @@ and overall preferred approach.
    - Configure player count and rules
 
 4. **Setup firewall rules:**
-   - Allow UDP port 27017 (or your custom port)
-   - Allow TCP port 27017 (optional but recommended)
+   - Follow [docs/firewall.md](docs/firewall.md), which allows the game on your
+     own network only
 
 5. **Launch server:**
 
@@ -310,34 +306,14 @@ and overall preferred approach.
 - Open console (press `~`)
 - Type: `/connect IP:PORT`
 
-**Examples:**
+For example: `/connect 192.168.1.100:27017`
 
-- Local: `/connect 192.168.1.100:27017`
-- WAN: `/connect 45.123.67.89:27017`
+Only games on the local network can be joined. Internet and VPN addresses are
+refused, see [docs/firewall.md](docs/firewall.md).
 
 > [!TIP]
 >
 > Find your local IP: Press `Win + R`, type `cmd`, then type `ipconfig`
->
-> Find your WAN IP: Visit [WhatIsMyIP.com](https://www.whatismyip.com/)
-
-### Port Forwarding Alternatives
-
-Don't want to mess with port forwarding? Use these VPN tools to play with
-friends! 😎
-
-**Recommended Options:**
-
-- **ZeroTier** (Best for gaming)
-- **Radmin VPN** (Easy setup)
-- **Hamachi** (Classic choice)
-
-**Setup:**
-
-1. Download and install your chosen VPN tool
-2. Create/join a network
-3. Start your BOIII server
-4. Friends connect using your VPN IP: `/connect VPN_IP:27017`
 
 ---
 

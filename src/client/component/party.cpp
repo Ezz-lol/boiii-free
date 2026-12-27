@@ -503,6 +503,9 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
       scheduler::pipeline::main, 250ms);
 }
 
+void join_queried_server(const game::net::netadr_t &target,
+                         const utils::info_string &info);
+
 void handle_connect_query_response(const bool success,
                                    const game::net::netadr_t &target,
                                    const utils::info_string &info,
@@ -556,29 +559,43 @@ void handle_connect_query_response(const bool success,
     return;
   }
 
-  // Verify network password
-  const std::string server_net_hash = info.get("net_password_hash");
-  if (!server_net_hash.empty() && server_net_hash != "0") {
-    if (!network_password::is_password_set()) {
-      const char *msg = "Server requires a network password.";
-      printf("Connect failed: %s\n", msg);
-      toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
+  if (info.get("net_password") != "1") {
+    if (network_password::is_password_set()) {
+      printf("Client has network password set but server does not. Allowing "
+             "connection.\n");
     }
-
-    const std::string client_hash =
-        network_password::get_password_hash_string();
-    if (client_hash != server_net_hash) {
-      const char *msg = "Network password mismatch.";
-      printf("Connect failed: %s\n", msg);
-      toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
-    }
-  } else if (network_password::is_password_set()) {
-    printf("Client has network password set but server does not. Allowing "
-           "connection.\n");
+    join_queried_server(target, info);
+    return;
   }
 
+  // The host checks the password itself and refuses to let us in without it, so
+  // prove we know it before joining
+  if (!network_password::is_password_set()) {
+    const char *msg = "Server requires a network password.";
+    printf("Connect failed: %s\n", msg);
+    toast::show("Connect failed", msg, "t7_icon_connect_overlays");
+    return;
+  }
+
+  network_password::prove_to_host(
+      target, [target, info](const network_password::result result) {
+        if (result == network_password::result::ACCEPTED) {
+          join_queried_server(target, info);
+          return;
+        }
+
+        const char *msg =
+            result == network_password::result::REFUSED
+                ? "Network password mismatch."
+                : "The host did not answer the password check. After several "
+                  "tries, wait a minute.";
+        printf("Connect failed: %s\n", msg);
+        toast::show("Connect failed", msg, "t7_icon_connect_overlays");
+      });
+}
+
+void join_queried_server(const game::net::netadr_t &target,
+                         const utils::info_string &info) {
   const std::string mapname = info.get("mapname");
   const std::string lobby =
       is_connecting_to_dedi && info.get("sv_running") == "1"
@@ -704,6 +721,15 @@ void connect_stub(const char *address) {
                      "closed\n");
               toast::show("Friend unavailable",
                           "Friend is offline or their party is closed",
+                          "t7_icon_connect_overlays");
+              return;
+            }
+
+            if (!network::is_lan_address(target)) {
+              printf("Connect failed: \"%s\" is not on the local network\n",
+                     address_copy.c_str());
+              toast::show("Connect failed",
+                          "Only games on the local network can be joined",
                           "t7_icon_connect_overlays");
               return;
             }

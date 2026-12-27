@@ -10,6 +10,7 @@
 #include "getinfo.hpp"
 #include "nat.hpp"
 #include "network.hpp"
+#include "network_password.hpp"
 #include "party.hpp"
 #include "profile_infos.hpp"
 #include "scheduler.hpp"
@@ -660,7 +661,7 @@ void receive_lobby_join(const game::net::netadr_t &sender,
       (parts[0] == "match"
            ? joinable_lobby().empty()
            : hosting_token.empty() || parts[0] != hosting_token) ||
-      !is_lobby_address(sender))
+      !is_lobby_address(sender) || !network_password::may_join(sender))
     return;
 
   if (hosting_match() && !lobby_host_info(game::lobby::LobbyType::GAME)) {

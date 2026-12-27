@@ -5,6 +5,7 @@
 #include "auth.hpp"
 #include "command.hpp"
 #include "network.hpp"
+#include "network_password.hpp"
 #include "party.hpp"
 #include "profile_infos.hpp"
 #include "scheduler.hpp"
@@ -552,6 +553,14 @@ void handle_connect_packet_fragment(const game::net::netadr_t &target,
                                     const network::data_view &data,
                                     game::LocalClientNum_t client_num) {
   if (game::server_running()) {
+    // Checked before reading anything the sender wrote. This is the only way
+    // another PC gets to SV_DirectConnect, so without the network password
+    // there is no joining, whatever the joining game says
+    if (!network_password::may_join(target)) {
+      network::send(target, "error", "Network password required");
+      return;
+    }
+
     utils::byte_buffer buffer(data);
 
     std::string final_packet{};

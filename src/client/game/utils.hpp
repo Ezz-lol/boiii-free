@@ -306,9 +306,6 @@ get_live_steam_server_password() {
 [[nodiscard]] inline std::optional<std::string_view> server_password() {
   return get_live_steam_server_password();
 }
-[[nodiscard]] inline std::optional<std::string_view> get_rcon_password() {
-  return *rcon_password ? rcon_password->get_string() : std::nullopt;
-}
 constexpr uint16_t DEFAULT_PORT = 3074;
 [[nodiscard]] inline uint32_t get_net_port() {
   return *net_port ? net_port->get_uint() : DEFAULT_PORT;
