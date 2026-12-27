@@ -21,9 +21,10 @@ PIMAGE_TLS_DIRECTORY allocate_tls_index() {
 
   already_allocated.store(true, std::memory_order_seq_cst);
 
-  const std::string dll_path = tls_dll_file.get_extracted_file();
-  const utils::nt::library tls_dll =
-      utils::nt::library::load(std::string_view(dll_path));
+  // Holds the lock on the file until it has been loaded
+  const utils::extracted_file dll_file = tls_dll_file.extract();
+  const utils::nt::library tls_dll(LoadLibraryExW(
+      dll_file.path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
   if (!tls_dll) {
     throw std::runtime_error("Failed to load TLS DLL");
   }
