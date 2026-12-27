@@ -6,13 +6,6 @@ opus.source = path.join(opus.root, "src")
 
 function opus.defines()
   defines({
-    "OPUS_BUILD_SHARED_LIBRARY=OFF",
-    "OPUS_BUILD_TESTING=OFF",
-    "OPUS_BUILD_PROGRAMS=OFF",
-    "OPUS_CUSTOM_MODES=OFF",
-    "OPUS_STATIC_RUNTIME=ON",
-    "OPUS_FORTIFY_SOURCE=ON",
-    "OPUS_STACK_PROTECTOR=ON",
     "OPUS_BUILD",
 
     "WIN32=1",
@@ -65,6 +58,17 @@ function opus.project()
   language("C")
 
   opus.includes()
+
+  -- Voice packets from other players are decoded by this library. Turn on the
+  -- run-time checks upstream enables by default: they validate decoder state
+  -- and sizes, and abort instead of continuing with corrupted memory.
+  defines({ "ENABLE_HARDENING" })
+
+  -- Detect stack buffer overwrites before a function returns. clang-cl already
+  -- does this by default (/GS), clang does not.
+  filter("toolset:not msc*")
+  buildoptions({ "-fstack-protector-strong" })
+  filter({})
 
   files({
     path.join(opus.source, "*.c"),
