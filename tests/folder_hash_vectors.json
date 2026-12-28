@@ -1,0 +1,73 @@
+[
+  {
+    "name": "empty folder",
+    "files": {},
+    "sha256": "b212dfa14375086c2ff1b60715c098de4320ac8338597d8ab5ada9aee134ffdc"
+  },
+  {
+    "name": "one empty file",
+    "files": {
+      "empty": ""
+    },
+    "sha256": "e380d66caebac352a0e49c0754c0f9b449307c7706cf839b2f56f4ce1076b1c1"
+  },
+  {
+    "name": "plain mod",
+    "files": {
+      "init.lua": "7072696e74282768656c6c6f27290a",
+      "zone/en_mod.ff": "000102030405060708090a0b0c0d0e0f",
+      "zone/readme.txt": ""
+    },
+    "sha256": "577668502b4c45c261d021bb76ece7c6eab6ccd8786b322a25e517ffc2391e96"
+  },
+  {
+    "name": "changed byte",
+    "files": {
+      "init.lua": "7072696e74282768656c6c7027290a",
+      "zone/en_mod.ff": "000102030405060708090a0b0c0d0e0f",
+      "zone/readme.txt": ""
+    },
+    "sha256": "ae8e01762bdd6bc7e9dc342a29f09f389be7aa5f2ba2d4c35f68c4ac731011f7"
+  },
+  {
+    "name": "renamed file",
+    "files": {
+      "main.lua": "7072696e74282768656c6c6f27290a",
+      "zone/en_mod.ff": "000102030405060708090a0b0c0d0e0f",
+      "zone/readme.txt": ""
+    },
+    "sha256": "e3ac21f15d822bb1499b41ba1b14244b988c91ac099fa2788a762ffd6e45001c"
+  },
+  {
+    "name": "added file",
+    "files": {
+      "init.lua": "7072696e74282768656c6c6f27290a",
+      "zone/en_mod.ff": "000102030405060708090a0b0c0d0e0f",
+      "zone/readme.txt": "",
+      "zone/x.dll": "4d5a"
+    },
+    "sha256": "40c645585cb72aea315ba368a6aafe9d724ead668e26c3f35d90be4f380eb0cb"
+  },
+  {
+    "name": "unicode names",
+    "files": {
+      "\u00e9.lua": "31",
+      "e\u0301.lua": "32",
+      "\u5730\u56fe/\ud83d\ude00.lua": "33",
+      "\uff21.lua": "34",
+      "Z.lua": "35",
+      "a.lua": "36"
+    },
+    "sha256": "d859687b209650108b5087d83289ebb79c754d24e2f00fb848f200b7b7e4ac06"
+  },
+  {
+    "name": "sorted by bytes, not by folder",
+    "files": {
+      "a/b": "31",
+      "a.b": "32",
+      "a-b": "33",
+      "a0": "34"
+    },
+    "sha256": "7065ad4899a338c6de8c73595da1d1f55ebf239368099a193ea9df98f147799b"
+  }
+]
