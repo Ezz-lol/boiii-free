@@ -8,6 +8,22 @@ any order. The only hard ordering limit is the one marked as blocking below.
 To start one, open a new session and say: "Do the task in
 `docs/hardening-tasks/<file>.md`".
 
+## Status
+
+Every task except the last is done in the code. The task files stay as they
+were, as a record of why each change was made, so the problems and line numbers
+in them describe the code before the changes.
+
+- **Not done:** [test-in-isolated-vm](test-in-isolated-vm.md). It needs your own
+  PC and copy of the game. Follow the
+  [checklist](../hardening-results/vm-test-checklist.md). Until it passes, treat
+  the build as untested.
+- **Not needed:** [verify-webview2-library](verify-webview2-library.md). The new
+  launcher doesn't use that library, so it was deleted.
+- **Results of the reviews:**
+  [upstream comparison](../hardening-results/upstream-comparison.md) and
+  [submodule review](../hardening-results/submodule-review.md).
+
 ## Goal
 
 A fully working **offline LAN** multiplayer game: the PCs need no internet, only
@@ -97,5 +113,4 @@ task is already done.
 ## Before pushing or tagging
 
 - This GitHub fork is public, so anything pushed here can be read by anyone.
-- Pushing a tag that starts with `v` triggers the publish workflow
-  (`.github/workflows/build-and-publish.yml:5-7`).
+- No workflow publishes anything, and pushing a tag starts nothing.

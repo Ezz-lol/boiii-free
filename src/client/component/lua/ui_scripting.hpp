@@ -14,10 +14,6 @@ using namespace game::lua::hks;
 
 extern std::atomic<bool> ui_initialized;
 
-extern std::atomic<bool> unsafe_function_called_message_shown;
-extern std::atomic<bool> unsafe_lua_approved_for_session;
-bool show_unsafe_lua_dialog();
-
 void start_hot_reload(const std::string &path);
 void check_hot_reload();
 

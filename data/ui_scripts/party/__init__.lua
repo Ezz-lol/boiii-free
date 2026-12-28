@@ -11,6 +11,8 @@ if maxClients >= 1 then
   Engine.SetDvar("party_maxplayers", maxClients)
 end
 
+require("social_party")
+
 if Engine.GetCurrentMap() == "core_frontend" then
   return
 end

@@ -22,17 +22,9 @@
 [submodule "deps/udis86"]
 	path = deps/udis86
 	url = https://github.com/vmt/udis86.git
-[submodule "deps/discord-rpc"]
-	path = deps/discord-rpc
-	url = https://github.com/ariloc/discord-rpc-buttons.git
-	branch = master
 [submodule "deps/stb"]
 	path = deps/stb
 	url = https://github.com/nothings/stb.git
-[submodule "deps/curl"]
-	path = deps/curl
-	url = https://github.com/curl/curl.git
-	branch = curl-8_4_0
 [submodule "deps/imgui"]
 	path = deps/imgui
 	url = https://github.com/ocornut/imgui.git
@@ -42,12 +34,6 @@
 [submodule "deps/argparse"]
 	path = deps/argparse
 	url = https://github.com/p-ranav/argparse.git
-[submodule "deps/zstd"]
-	path = deps/zstd
-	url = https://github.com/facebook/zstd
-[submodule "deps/brotli"]
-	path = deps/brotli
-	url = https://github.com/google/brotli
 [submodule "deps/frozen"]
 	path = deps/frozen
 	url = https://github.com/serge-sans-paille/frozen
@@ -72,9 +58,6 @@
 [submodule "deps/sqlite_orm"]
 	path = deps/sqlite_orm
 	url = https://github.com/fnc12/sqlite_orm
-[submodule "deps/xz"]
-	path = deps/xz
-	url = https://github.com/tukaani-project/xz.git
 [submodule "deps/stb_image_resize"]
 	path = deps/stb_image_resize
 	url = https://github.com/nothings/stb_image_resize

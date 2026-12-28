@@ -4,11 +4,8 @@
 #include <game/utils.hpp>
 
 #include <component/currency.hpp>
-#include <component/discord.hpp>
-#include <component/friends.hpp>
 #include <component/getinfo.hpp>
 #include <component/gpu.hpp>
-#include <component/imgui_overlay.hpp>
 #include <component/lua/lua_state.hpp>
 #include <component/name.hpp>
 #include <component/network.hpp>
@@ -22,7 +19,6 @@
 #include <steam/steam.hpp>
 #include <steam/voice.hpp>
 
-#include <utils/http.hpp>
 #include <utils/string.hpp>
 
 namespace game_lua {
@@ -62,30 +58,6 @@ bool is_mod_rawfile(const std::string &name) {
   return false;
 }
 
-table social_player(const game::XUID id, const std::string &name) {
-  const std::optional<friends::friend_entry> entry = friends::find_friend(id);
-  table player = table();
-  player.set("steam_id", utils::string::va("%llu", id));
-  player.set("name", name);
-  player.set("friend", entry.has_value());
-  player.set("status", entry ? static_cast<int>(entry->state) : 0);
-  player.set("server", entry ? entry->server_address : std::string());
-  player.set("invited", friends::has_invited_us(id));
-  return player;
-}
-
-std::string time_ago(const int64_t timestamp) {
-  const int64_t minutes =
-      std::max<int64_t>(std::time(nullptr) - timestamp, 0) / 60;
-  if (minutes < 1)
-    return "just now";
-  if (minutes < 60)
-    return std::format("{}m ago", minutes);
-  if (minutes < 1440)
-    return std::format("{}h ago", minutes / 60);
-  return std::format("{}d ago", minutes / 1440);
-}
-
 luaReturnCount_e getvoiceinputdevices(lua_State *luaVM) {
   return call(luaVM, []() -> table {
     table devices = table();
@@ -104,126 +76,13 @@ luaReturnCount_e getgpupreference(lua_State *luaVM) {
 
 luaReturnCount_e setgpupreference(lua_State *luaVM) {
   if (lua_gettop(luaVM) > 0 && lua_isnumber(luaVM, 1)) {
-    gpu::set_preference(lua_tonumber(luaVM, 1));
+    // Written to the registry, so only the three values Windows defines
+    const float preference = lua_tonumber(luaVM, 1);
+    if (preference >= 0.0f && preference <= 2.0f) {
+      gpu::set_preference(static_cast<int>(preference));
+    }
   }
   return luaReturnCount_e::NONE;
-}
-
-luaReturnCount_e getfriendcount(lua_State *luaVM) {
-  lua_pushinteger(luaVM, friends::get_friend_count());
-  return luaReturnCount_e::ONE;
-}
-
-luaReturnCount_e getfriend(lua_State *luaVM) {
-  return call(luaVM, [](int index) -> table {
-    const friends::friend_entry f = friends::get_friend_by_index(index);
-    table t = table();
-    t.set("steam_id", utils::string::va("%llu", f.steam_id));
-    t.set("name", std::string(f.name));
-    t.set("status", static_cast<int>(f.state));
-    t.set("server", std::string(f.server_address));
-    t.set("invited", friends::has_invited_us(f.steam_id));
-    return t;
-  });
-}
-
-luaReturnCount_e getrecentplayer(lua_State *luaVM) {
-  return call(luaVM, [](const int index) -> table {
-    const std::vector<friends::recent_player> players =
-        friends::get_recent_players();
-    if (index < 0 || index >= static_cast<int>(players.size()))
-      return table();
-    const friends::recent_player &recent = players[index];
-    table player = social_player(recent.steam_id, recent.name);
-    player.set("seen", time_ago(recent.last_seen));
-    return player;
-  });
-}
-
-luaReturnCount_e getrecentcount(lua_State *luaVM) {
-  return call(luaVM, []() -> int32_t {
-    return static_cast<int32_t>(friends::get_recent_count());
-  });
-}
-
-luaReturnCount_e refreshfriends(lua_State *luaVM) {
-  return call(luaVM, [] { friends::refresh_presence(); });
-}
-
-luaReturnCount_e addfriend(lua_State *luaVM) {
-  return call(luaVM,
-              [](const std::string &steam_id_str, const std::string &name) {
-                uint64_t steam_id = 0;
-                try {
-                  steam_id = std::stoull(steam_id_str);
-                } catch (...) {
-                  return;
-                }
-                friends::add_friend(steam_id, name);
-              });
-}
-
-luaReturnCount_e removefriend(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &steam_id_str) {
-    uint64_t steam_id = 0;
-    try {
-      steam_id = std::stoull(steam_id_str);
-    } catch (...) {
-      return;
-    }
-    friends::remove_friend(steam_id);
-  });
-}
-
-luaReturnCount_e invitefriend(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id_str) -> bool {
-    uint64_t id = 0;
-    try {
-      id = std::stoull(id_str);
-    } catch (...) {
-      return false;
-    }
-    return friends::invite_to_game(id);
-  });
-}
-
-luaReturnCount_e connecttofriend(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id_str) -> bool {
-    uint64_t id = 0;
-    try {
-      id = std::stoull(id_str);
-    } catch (...) {
-      return false;
-    }
-    return friends::connect_to_friend(id);
-  });
-}
-
-luaReturnCount_e getsocialplayer(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id_hex) -> table {
-    const game::XUID id = std::strtoull(id_hex.c_str(), nullptr, 16);
-    return social_player(id, friends::get_known_name(id));
-  });
-}
-
-luaReturnCount_e issocialfriend(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id_hex) -> bool {
-    try {
-      return friends::is_friend(std::stoull(id_hex, nullptr, 16));
-    } catch (...) {
-      return false;
-    }
-  });
-}
-
-luaReturnCount_e connectsocialfriend(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id_hex) -> bool {
-    try {
-      return friends::connect_to_friend(std::stoull(id_hex, nullptr, 16));
-    } catch (...) {
-      return false;
-    }
-  });
 }
 
 luaReturnCount_e ishost(lua_State *luaVM) {
@@ -372,96 +231,11 @@ luaReturnCount_e savestats(lua_State *luaVM) {
       });
 }
 
-luaReturnCount_e httpget(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &url) -> std::string {
-    const std::optional<std::string> result = utils::http::get_data(url);
-    return result.value_or("");
-  });
-}
-
-luaReturnCount_e httppost(lua_State *luaVM) {
-  return call(
-      luaVM,
-      [](const std::string &url, const std::string &body) -> std::string {
-        const std::optional<std::string> result =
-            utils::http::post_data(url, body);
-        return result.value_or("");
-      });
-}
-
-luaReturnCount_e getworkshopcatalog(lua_State *luaVM) {
-  return call(luaVM,
-              [](const std::string &query, const int page,
-                 const std::string &kind, const std::string &sort) -> table {
-                workshop::request_catalog_page(
-                    query, page, game::fromWorkshopKind(kind), sort);
-                table result{};
-                int index = 1;
-                for (const workshop::item_details &item :
-                     workshop::get_catalog_page()) {
-                  table row{};
-                  row.set("id", item.id);
-                  row.set("title", item.title);
-                  row.set("description", item.description);
-                  row.set("kind", game::toWorkshopKind(item.type));
-                  row.set("file_size", static_cast<double>(item.file_size));
-                  row.set("preview", item.preview_url);
-                  result.set(index++, row);
-                }
-                return result;
-              });
-}
-
-luaReturnCount_e requestworkshopcatalog(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &query, const int page,
-                        const std::string &kind, const std::string &sort) {
-    workshop::request_catalog_page(query, page, game::fromWorkshopKind(kind),
-                                   sort);
-  });
-}
-
-luaReturnCount_e getworkshopcatalogstatus(lua_State *luaVM) {
-  return call(luaVM, []() -> table {
-    const auto status = workshop::get_catalog_status();
-    table row{};
-    row.set("loading", status.loading);
-    row.set("page", status.page);
-    row.set("generation", static_cast<double>(status.generation));
-    row.set("error", status.error);
-    return row;
-  });
-}
-
-luaReturnCount_e requestworkshoppreview(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id, const std::string &url) {
-    workshop::request_preview(id, url);
-  });
-}
-
-luaReturnCount_e setworkshopcover(lua_State *luaVM) {
-  return call(luaVM,
-              [](const std::string &id) { workshop::set_preview_cover(id); });
-}
-
-luaReturnCount_e getworkshopdownload(lua_State *luaVM) {
-  return call(luaVM, []() -> table {
-    const auto state = imgui_overlay::get_state();
-    table row{};
-    row.set("active", state.active);
-    row.set("id", workshop::queue::current_id());
-    row.set("item_name", state.item_name);
-    row.set("downloaded_bytes", static_cast<double>(state.downloaded_bytes));
-    row.set("total_bytes", static_cast<double>(state.total_bytes));
-    row.set("speed_bps", static_cast<double>(state.speed_bps));
-    row.set("eta_seconds", static_cast<double>(state.eta_seconds));
-    row.set("status_line", state.status_line);
-    row.set("fraction",
-            state.total_bytes
-                ? std::min(1.0, static_cast<double>(state.downloaded_bytes) /
-                                    static_cast<double>(state.total_bytes))
-                : 0.0);
-    return row;
-  });
+// Mods call these, so they stay, but the game makes no web requests. An empty
+// answer is what they always gave when a request failed.
+luaReturnCount_e no_web_request(lua_State *luaVM) {
+  lua_pushstring(luaVM, "");
+  return luaReturnCount_e::ONE;
 }
 
 luaReturnCount_e offercustommap(lua_State *luaVM) {
@@ -469,79 +243,17 @@ luaReturnCount_e offercustommap(lua_State *luaVM) {
                              ? lua_tostring(luaVM, 1)
                              : "";
   const bool numeric = !id.empty() && utils::string::is_numeric(id);
-  static std::string offered;
-  if (numeric && std::exchange(offered, id) != id) {
-    scheduler::once([id] { workshop::check_valid_usermap_id(id, id, id, {}); },
-                    scheduler::pipeline::async);
+  // The lobby asks over and over while the map is missing, so tell the player
+  // once per lobby
+  static std::string reported;
+  static std::chrono::steady_clock::time_point last_asked{};
+  const auto now = std::chrono::steady_clock::now();
+  const bool asked_lately = now - std::exchange(last_asked, now) < 10s;
+  if (numeric && (std::exchange(reported, id) != id || !asked_lately)) {
+    workshop::report_missing(game::ZoneType::USERMAP, id, id);
   }
   lua_pushboolean(luaVM, numeric ? htrue : hfalse);
   return luaReturnCount_e::ONE;
-}
-
-luaReturnCount_e queueworkshopitem(lua_State *luaVM) {
-  return call(luaVM,
-              [](const std::string &id, const std::string &kind,
-                 const std::string &title, const std::string &size) -> bool {
-                const game::ZoneType type = game::fromWorkshopKind(kind);
-                if (!workshop::queue::add(
-                        id, type, title,
-                        std::strtoull(size.c_str(), nullptr, 10), false))
-                  return false;
-                const int position = workshop::queue::position(id);
-                const auto name = title.empty() ? id : title;
-                toast::info("Workshop",
-                            position <= 1 && !workshop::is_any_download_active()
-                                ? "Downloading " + name
-                                : "Added to queue (#" +
-                                      std::to_string(position) + "): " + name);
-                return true;
-              });
-}
-
-luaReturnCount_e getworkshopqueue(lua_State *luaVM) {
-  return call(luaVM, []() -> table {
-    table result{};
-    int index = 1;
-    for (const auto &entry : workshop::queue::list()) {
-      table row{};
-      row.set("id", entry.id);
-      row.set("kind", game::toWorkshopKind(entry.type));
-      row.set("title", entry.title);
-      row.set("file_size", static_cast<double>(entry.file_size));
-      row.set("state", std::string(workshop::queue::state_name(entry.state)));
-      row.set("position", entry.position);
-      result.set(index++, row);
-    }
-    return result;
-  });
-}
-
-luaReturnCount_e getworkshopqueuegeneration(lua_State *luaVM) {
-  return call(luaVM, []() -> int {
-    return static_cast<int>(workshop::queue::generation() & 0x7FFFFFFF);
-  });
-}
-
-luaReturnCount_e getworkshopqueueposition(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id) -> int {
-    return workshop::queue::position(id);
-  });
-}
-
-luaReturnCount_e removeworkshopqueue(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id) -> bool {
-    return workshop::queue::remove(id);
-  });
-}
-
-luaReturnCount_e moveworkshopqueue(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id, const int delta) -> bool {
-    return workshop::queue::move(id, delta);
-  });
-}
-
-luaReturnCount_e clearworkshopqueue(lua_State *luaVM) {
-  return call(luaVM, []() { workshop::queue::clear(); });
 }
 
 luaReturnCount_e getworkshopinstalled(lua_State *luaVM) {
@@ -569,42 +281,8 @@ luaReturnCount_e isworkshopinstalled(lua_State *luaVM) {
   });
 }
 
-luaReturnCount_e deleteworkshopitem(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id) -> bool {
-    std::string error;
-    const bool ok = workshop::delete_installed(id, error);
-    if (ok)
-      toast::success("Workshop", "Item deleted.");
-    else
-      toast::error("Workshop", error);
-    return ok;
-  });
-}
-
-luaReturnCount_e cancelworkshopdownload(lua_State *luaVM) {
-  return call(luaVM, []() -> bool { return workshop::cancel_download(); });
-}
-
-luaReturnCount_e setDiscordPlayerScore(lua_State *luaVM) {
-  return call(luaVM, [](int score) { discord::set_player_score(score); });
-}
-
-luaReturnCount_e setDiscordEnemyScore(lua_State *luaVM) {
-  return call(luaVM, [](int score) { discord::set_enemy_score(score); });
-}
-
-luaReturnCount_e setDiscordRoundsPlayed(lua_State *luaVM) {
-  return call(luaVM, [](int round) { discord::set_rounds_played(round); });
-}
-
 luaReturnCount_e hotreloadcheck(lua_State *luaVM) {
   return call(luaVM, [] { ui_scripting::check_hot_reload(); });
-}
-
-luaReturnCount_e hotreloadstart(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &path) {
-    ui_scripting::start_hot_reload(path);
-  });
 }
 
 luaReturnCount_e getappdatapath(lua_State *luaVM) {
@@ -707,19 +385,6 @@ class component final : public generic_component {
 public:
   void post_unpack() override {
     static constexpr const luaL_Reg GameLibrary[] = {
-        lua_state::luaL_LoggedReg<"game", "getfriendcount", getfriendcount>(),
-        lua_state::luaL_LoggedReg<"game", "getfriend", getfriend>(),
-        lua_state::luaL_LoggedReg<"game", "getrecentplayer", getrecentplayer>(),
-        lua_state::luaL_LoggedReg<"game", "getrecentcount", getrecentcount>(),
-        lua_state::luaL_LoggedReg<"game", "refreshfriends", refreshfriends>(),
-        lua_state::luaL_LoggedReg<"game", "addfriend", addfriend>(),
-        lua_state::luaL_LoggedReg<"game", "removefriend", removefriend>(),
-        lua_state::luaL_LoggedReg<"game", "invitefriend", invitefriend>(),
-        lua_state::luaL_LoggedReg<"game", "connecttofriend", connecttofriend>(),
-        lua_state::luaL_LoggedReg<"game", "getsocialplayer", getsocialplayer>(),
-        lua_state::luaL_LoggedReg<"game", "issocialfriend", issocialfriend>(),
-        lua_state::luaL_LoggedReg<"game", "connectsocialfriend",
-                                  connectsocialfriend>(),
         lua_state::luaL_LoggedReg<"game", "ishost", ishost>(),
         lua_state::luaL_LoggedReg<"game", "purchasecodpoints",
                                   purchasecodpoints>(),
@@ -744,56 +409,16 @@ public:
         lua_state::luaL_LoggedReg<"game", "setcurrencymaxed",
                                   setcurrencymaxed>(),
         lua_state::luaL_LoggedReg<"game", "savestats", savestats>(),
-        lua_state::luaL_LoggedReg<"game", "httpget",
-                                  lua_state::unsafe_function<httpget>>(),
-        lua_state::luaL_LoggedReg<"game", "httppost",
-                                  lua_state::unsafe_function<httppost>>(),
-        lua_state::luaL_LoggedReg<"game", "getworkshopcatalog",
-                                  getworkshopcatalog>(),
-        lua_state::luaL_LoggedReg<"game", "requestworkshopcatalog",
-                                  requestworkshopcatalog>(),
-        lua_state::luaL_LoggedReg<"game", "getworkshopcatalogstatus",
-                                  getworkshopcatalogstatus>(),
-        lua_state::luaL_LoggedReg<"game", "requestworkshoppreview",
-                                  requestworkshoppreview>(),
-        lua_state::luaL_LoggedReg<"game", "setworkshopcover",
-                                  setworkshopcover>(),
-        lua_state::luaL_LoggedReg<"game", "getworkshopdownload",
-                                  getworkshopdownload>(),
+        lua_state::luaL_LoggedReg<"game", "httpget", no_web_request>(),
+        lua_state::luaL_LoggedReg<"game", "httppost", no_web_request>(),
         lua_state::luaL_LoggedReg<"game", "offercustommap", offercustommap>(),
-        lua_state::luaL_LoggedReg<"game", "queueworkshopitem",
-                                  queueworkshopitem>(),
-        lua_state::luaL_LoggedReg<"game", "getworkshopqueue",
-                                  getworkshopqueue>(),
-        lua_state::luaL_LoggedReg<"game", "getworkshopqueuegeneration",
-                                  getworkshopqueuegeneration>(),
-        lua_state::luaL_LoggedReg<"game", "getworkshopqueueposition",
-                                  getworkshopqueueposition>(),
-        lua_state::luaL_LoggedReg<"game", "removeworkshopqueue",
-                                  removeworkshopqueue>(),
-        lua_state::luaL_LoggedReg<"game", "moveworkshopqueue",
-                                  moveworkshopqueue>(),
-        lua_state::luaL_LoggedReg<"game", "clearworkshopqueue",
-                                  clearworkshopqueue>(),
         lua_state::luaL_LoggedReg<"game", "getworkshopinstalled",
                                   getworkshopinstalled>(),
         lua_state::luaL_LoggedReg<"game", "isworkshopinstalled",
                                   isworkshopinstalled>(),
-        lua_state::luaL_LoggedReg<"game", "deleteworkshopitem",
-                                  deleteworkshopitem>(),
-        lua_state::luaL_LoggedReg<"game", "cancelworkshopdownload",
-                                  cancelworkshopdownload>(),
-        lua_state::luaL_LoggedReg<"game", "setDiscordPlayerScore",
-                                  setDiscordPlayerScore>(),
-        lua_state::luaL_LoggedReg<"game", "setDiscordEnemyScore",
-                                  setDiscordEnemyScore>(),
-        lua_state::luaL_LoggedReg<"game", "setDiscordRoundsPlayed",
-                                  setDiscordRoundsPlayed>(),
-        lua_state::luaL_LoggedReg<"game", "hotreloadcheck",
-                                  lua_state::unsafe_function<hotreloadcheck>>(),
-        lua_state::luaL_LoggedReg<"game", "hotreloadstart",
-                                  lua_state::unsafe_function<hotreloadstart>>(),
-        lua_state::luaL_LoggedReg<"game", "getappdatapath", getappdatapath>(),
+        lua_state::luaL_LoggedReg<"game", "hotreloadcheck", hotreloadcheck>(),
+        lua_state::luaL_LoggedReg<"game", "getappdatapath",
+                                  lua_state::unsafe_function<getappdatapath>>(),
         lua_state::luaL_LoggedReg<"game", "getclientoverridename",
                                   getclientoverridename>(),
         lua_state::luaL_LoggedReg<"game", "getclientoverridetag",

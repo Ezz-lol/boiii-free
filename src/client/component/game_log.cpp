@@ -38,12 +38,19 @@ void g_scr_log_print() {
   }
 }
 
-inline const char *get_g_log_val() {
-  if (*game::g_log) {
-    return game::g_log->get_cstring();
+// Scripts can set g_log and choose what is logged, so it may only name a .log
+// file inside the game folder. Empty means that no log is written.
+std::string get_log_path() {
+  const char *value = *game::g_log ? game::g_log->get_cstring() : nullptr;
+  const std::string_view name = value ? value : "games_mp.log";
+  if (name.empty()) {
+    return {};
   }
-
-  return nullptr;
+  if (name.ends_with(".log") && !name.contains(':') && !name.contains("..") &&
+      !name.starts_with('/') && !name.starts_with('\\')) {
+    return std::string(name);
+  }
+  return "games_mp.log";
 }
 
 void g_log_printf_stub(const char *fmt, ...) {
@@ -54,10 +61,12 @@ void g_log_printf_stub(const char *fmt, ...) {
   vsnprintf_s(va_buffer, _TRUNCATE, fmt, ap);
   va_end(ap);
 
-  const char *g_log_val = get_g_log_val();
-  const char *file = g_log_val ? g_log_val : "games_mp.log";
   const int32_t time = *game::level::level_time / 1000;
 
+  const std::string file = get_log_path();
+  if (file.empty()) {
+    return;
+  }
   utils::io::write_file(file,
                         utils::string::va("%3i:%i%i %s", time / 60,
                                           time % 60 / 10, time % 60 % 10,
@@ -66,8 +75,9 @@ void g_log_printf_stub(const char *fmt, ...) {
 }
 
 game::EngineDependentDvar register_g_log_stub() {
-  return game::register_dvar_string("g_log", "games_mp.log",
-                                    game::dvarFlags_e::NONE, "Log file path");
+  return game::register_dvar_string(
+      "g_log", "games_mp.log", game::dvarFlags_e::NONE,
+      "Log file path, a .log file in the game folder");
 }
 } // namespace
 

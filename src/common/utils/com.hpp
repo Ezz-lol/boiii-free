@@ -1,12 +1,10 @@
 #pragma once
 
-#include "nt.hpp"
-#include <atlbase.h>
-#include <shlobj.h>
+#include <filesystem>
+#include <optional>
+#include <string>
 
 namespace utils::com {
-bool select_folder(std::string &out_folder,
-                   const std::string &title = "Select a Folder",
-                   const std::string &selected_folder = {});
-CComPtr<IProgressDialog> create_progress_dialog();
+// Returns nothing if the user cancelled
+std::optional<std::filesystem::path> select_folder(const std::wstring &title);
 } // namespace utils::com

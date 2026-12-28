@@ -6,16 +6,12 @@
 #include <component/command.hpp>
 #include <game/utils.hpp>
 
-#include <utils/flags.hpp>
+#include <utils/content_id.hpp>
 #include <utils/hook.hpp>
-#include <utils/http.hpp>
 #include <utils/io.hpp>
 #include <utils/string.hpp>
 
-#include <component/fastdl.hpp>
-#include <component/imgui_overlay.hpp>
-#include <component/network.hpp>
-#include <component/party.hpp>
+#include <component/content_trust.hpp>
 #include <component/path.hpp>
 #include <component/scheduler.hpp>
 #include <component/toast.hpp>
@@ -25,162 +21,14 @@
 #include <game/impl/ugc/ugc.hpp>
 #include <game/ui_scripting/execution.hpp>
 
-#include <condition_variable>
-#include <mutex>
-#include <regex>
-#include <shellapi.h>
-
 #include <frozen/string.h>
-#include <frozen/unordered_map.h>
 #include <frozen/unordered_set.h>
 
 using namespace game::db;
 using XZoneName = xzone::XZoneName;
 
 namespace workshop {
-game::EngineDependentDvar workshop_timeout;
-game::EngineDependentDvar workshop_retry_attempts;
-
 utils::hook::detour CL_SetupForNewServerMap_hook;
-
-inline constexpr std::pair<frozen::string, frozen::string> DLC_LINK_ARRAY[] = {
-    {"zm_zod", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_castle", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_island", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_stalingrad", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_genesis", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_cosmodrome", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_theater", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_moon", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_prototype", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_tomb", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_temple", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_sumpf", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_factory", "https://forum.ezz.lol/topic/6/bo3-dlc"},
-    {"zm_asylum", "https://forum.ezz.lol/topic/6/bo3-dlc"}};
-inline constexpr frozen::unordered_map<frozen::string, frozen::string,
-                                       std::size(DLC_LINK_ARRAY)>
-    DLC_LINKS = frozen::make_unordered_map(DLC_LINK_ARRAY);
-std::mutex dlc_mutex;
-std::condition_variable dlc_cv;
-std::string pending_dlc_map;
-std::atomic<bool> dlc_thread_shutdown{false};
-std::thread dlc_popup_thread_obj;
-
-void dlc_popup_thread_func() {
-  while (true) {
-    std::unique_lock lock(dlc_mutex);
-    dlc_cv.wait_for(lock, std::chrono::milliseconds(200), [] {
-      return dlc_thread_shutdown.load() || !pending_dlc_map.empty();
-    });
-    if (dlc_thread_shutdown.load())
-      break;
-    if (pending_dlc_map.empty())
-      continue;
-    std::string map = std::move(pending_dlc_map);
-    pending_dlc_map.clear();
-    lock.unlock();
-
-    if (DLC_LINKS.contains(frozen::string(map.data()))) {
-      const char *link = DLC_LINKS.at(frozen::string(map.data())).data();
-      const std::string map_copy = map;
-      scheduler::once(
-          [map_copy, link] {
-            game::ui::UI_OpenErrorPopupWithMessage(
-                game::LOCAL_CLIENT_0, game::errorCode::UI,
-                utils::string::va(
-                    "Missing DLC map: %s\n\nOpening download page...\n%s",
-                    map_copy.c_str(), link));
-          },
-          scheduler::pipeline::main);
-      ShellExecuteA(nullptr, "open", link, nullptr, nullptr, SW_SHOWNORMAL);
-    }
-  }
-}
-
-void queue_dlc_popup(const std::string_view &mapname) {
-  std::scoped_lock lock(dlc_mutex);
-  pending_dlc_map = mapname;
-  dlc_cv.notify_one();
-}
-
-bool has_mod(const std::string_view &pub_id) {
-  for (uint32_t i = 0; i < game::ugc::modsPool.count; ++i) {
-    const game::ugc::UGCItem *mod_data = &game::ugc::modsPool.data[i];
-    if (mod_data->publisherId == pub_id || mod_data->internalName == pub_id) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-bool has_usermap(const std::string_view &internal_id) {
-  for (uint32_t i = 0; i < game::ugc::usermapsPool.count; ++i) {
-    const game::ugc::UGCItem *usermap = &game::ugc::usermapsPool.data[i];
-    if (usermap->publisherId == internal_id ||
-        usermap->internalName == internal_id) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-std::string resolve_mod_workshop_id(const std::string_view &mod_name) {
-  for (uint32_t i = 0; i < game::ugc::modsPool.count; ++i) {
-    const game::ugc::UGCItem *mod_data = &game::ugc::modsPool.data[i];
-    if (mod_data->internalName == mod_name &&
-        utils::string::is_numeric(mod_data->publisherId)) {
-      return mod_data->publisherId;
-    }
-  }
-
-  std::error_code ec;
-  std::filesystem::path mods_dir("mods");
-  if (std::filesystem::exists(mods_dir, ec)) {
-    for (const std::filesystem::directory_entry &entry :
-         std::filesystem::directory_iterator(mods_dir, ec)) {
-      if (!entry.is_directory(ec))
-        continue;
-
-      std::filesystem::path ws_json = entry.path() / "zone" / "workshop.json";
-      if (!std::filesystem::exists(ws_json, ec))
-        continue;
-
-      const std::string json_str = utils::io::read_file(ws_json.string());
-      if (json_str.empty())
-        continue;
-
-      rapidjson::Document doc;
-      if (doc.Parse(json_str.c_str()).HasParseError() || !doc.IsObject())
-        continue;
-
-      rapidjson::Document::MemberIterator folder_it =
-          doc.FindMember("FolderName");
-      if (folder_it != doc.MemberEnd() && folder_it->value.IsString()) {
-        if (std::string(folder_it->value.GetString()) == mod_name) {
-          rapidjson::Document::MemberIterator pub_it =
-              doc.FindMember("PublishedFileId");
-          if (pub_it != doc.MemberEnd() && pub_it->value.IsString()) {
-            std::string pfid = pub_it->value.GetString();
-            if (utils::string::is_numeric(pfid.data()))
-              return pfid;
-          }
-          rapidjson::Document::MemberIterator pubid_it =
-              doc.FindMember("PublisherID");
-          if (pubid_it != doc.MemberEnd() && pubid_it->value.IsString()) {
-            std::string pid = pubid_it->value.GetString();
-            if (utils::string::is_numeric(pid.data()))
-              return pid;
-          }
-        }
-      }
-    }
-  }
-
-  return {};
-}
 
 uint32_t get_xzone_index_by_name(const char *zone_name) {
   const xzone::ZonePool<XZoneName> &zone_names = *xzone::g_zoneNames;
@@ -230,6 +78,9 @@ bool unload_xzone_by_name(const char *zone_name, bool createDefault,
   return false; // Zone not found
 }
 
+// Name of the map being set up, safe to show
+std::string setup_map_name;
+
 void CL_SetupForNewServerMap_stub(game::LocalClientNum_t localClientNum,
                                   const char *map, const char *gametype) {
   const std::string loaded_mod_id = game::ugc::UGC_ActiveMod_PublisherId();
@@ -252,6 +103,7 @@ void CL_SetupForNewServerMap_stub(game::LocalClientNum_t localClientNum,
     unload_xzone_by_name("zm_levelcommon", false, false);
   }
 
+  setup_map_name = utils::content_id::display(map);
   CL_SetupForNewServerMap_hook.invoke(localClientNum, map, gametype);
 }
 
@@ -449,10 +301,13 @@ void load_workshop_data(game::ugc::UGCItem *item) {
     return;
   }
 
-  if (!doc.HasMember("Title") || !doc.HasMember("Description") ||
-      !doc.HasMember("FolderName") || !doc.HasMember("PublisherID")) {
-    printf("[ Workshop ] workshop.json is invalid:\n%s\n", path);
-    return;
+  // The file comes with the map or mod, so any field can have any type
+  for (const char *key :
+       {"Title", "Description", "FolderName", "PublisherID"}) {
+    if (!doc.HasMember(key) || !doc[key].IsString()) {
+      printf("[ Workshop ] workshop.json is invalid:\n%s\n", path);
+      return;
+    }
   }
 
   utils::string::copy(item->title, doc["Title"].GetString());
@@ -760,17 +615,6 @@ std::string get_mod_resized_name() {
   return mod_name;
 }
 
-int get_workshop_retry_attempts() {
-  if (!workshop_retry_attempts.cl)
-    return 30;
-  const int val = workshop_retry_attempts.get_int();
-  if (val < 1)
-    return 1;
-  if (val > 1000)
-    return 1000;
-  return val;
-}
-
 std::string get_mod_publisher_id() {
   return game::ugc::UGC_ActiveMod_PublisherId();
 }
@@ -845,46 +689,6 @@ inline constexpr bool is_official_map(const std::string_view mapname) {
          ZM_MAPS.contains(mapname);
 }
 
-std::atomic<bool> downloading_workshop_item{false};
-std::atomic<bool> launcher_downloading{false};
-
-bool is_any_download_active() {
-  return downloading_workshop_item.load() || launcher_downloading.load() ||
-         fastdl::is_downloading();
-}
-
-static std::mutex reconnect_mutex;
-static std::string pending_mod_reconnect_address;
-static std::string pending_download_reconnect_address;
-
-void set_pending_mod_reconnect(const std::string_view &address) {
-  std::scoped_lock lock(reconnect_mutex);
-  pending_mod_reconnect_address = address;
-}
-
-std::string get_pending_mod_reconnect() {
-  std::scoped_lock lock(reconnect_mutex);
-  std::string addr = std::move(pending_mod_reconnect_address);
-  pending_mod_reconnect_address.clear();
-  return addr;
-}
-
-void set_pending_download_reconnect(const std::string_view &address) {
-  std::scoped_lock lock(reconnect_mutex);
-  // Don't overwrite if a download is already active, preserve the original
-  // server
-  if (pending_download_reconnect_address.empty() || !is_any_download_active()) {
-    pending_download_reconnect_address = address;
-  }
-}
-
-std::string get_pending_download_reconnect() {
-  std::scoped_lock lock(reconnect_mutex);
-  const std::string addr = std::move(pending_download_reconnect_address);
-  pending_download_reconnect_address.clear();
-  return addr;
-}
-
 uint64_t compute_folder_size_bytes(const std::filesystem::path &folder) {
   std::error_code ec;
 
@@ -916,431 +720,15 @@ uint64_t compute_folder_size_bytes(const std::filesystem::path &folder) {
   return total;
 }
 
-std::string human_readable_size(uint64_t bytes) {
-  const std::string_view suffixes[] = {"B", "KB", "MB", "GB", "TB"};
-  double value = static_cast<double>(bytes);
-  int idx = 0;
-  while (value >= 1024.0 && idx < 4) {
-    value /= 1024.0;
-    ++idx;
-  }
-  return std::format("{:.2f} {}", value, suffixes[idx]);
+namespace {
+const char *kind_name(const game::ZoneType type) {
+  return type == game::ZoneType::MOD ? "mod" : "map";
 }
 
-uint64_t parse_human_size_to_bytes(const std::string_view &text) {
-  std::smatch m;
-  std::regex re(R"((\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB))", std::regex::icase);
-  const std::string text_copy = std::string(text);
-  if (std::regex_search(text_copy, m, re) && m.size() > 2) {
-    const double value = std::stod(m[1].str());
-    std::string unit = m[2].str();
-    for (char &c : unit) {
-      c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
-
-    double mul = 1.0;
-    if (unit == "KB")
-      mul = 1024.0;
-    else if (unit == "MB")
-      mul = 1024.0 * 1024.0;
-    else if (unit == "GB")
-      mul = 1024.0 * 1024.0 * 1024.0;
-    else if (unit == "TB")
-      mul = 1024.0 * 1024.0 * 1024.0 * 1024.0;
-
-    const double bytes = value * mul;
-    if (bytes > 0.0) {
-      return static_cast<uint64_t>(bytes);
-    }
-  }
-
-  return 0;
-}
-
-uint64_t scrape_workshop_file_size_bytes(const std::string_view &workshop_id) {
-  utils::http::headers h;
-  h["User-Agent"] =
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
-  h["Accept"] = "text/html";
-  h["Referer"] = "https://steamcommunity.com/app/311210/workshop/";
-  const std::optional<std::string> resp = utils::http::get_data(
-      std::format(
-          "https://steamcommunity.com/sharedfiles/filedetails/?id={}&l=english",
-          workshop_id),
-      h, {}, 10);
-  if (!resp)
-    return 0;
-
-  const auto column = [&](const std::string_view &cls) {
-    std::vector<std::string> out;
-    const std::string needle = std::format("class=\"{}\"", cls);
-    for (size_t pos = resp->find(needle); pos != std::string::npos;
-         pos = resp->find(needle, pos + 1)) {
-      const size_t gt = resp->find('>', pos);
-      const size_t lt = resp->find('<', gt);
-      if (gt == std::string::npos || lt == std::string::npos)
-        break;
-      std::string text = resp->substr(gt + 1, lt - gt - 1);
-      utils::string::trim(text);
-      out.push_back(utils::string::to_lower(text));
-    }
-    return out;
-  };
-
-  const std::vector<std::string> labels = column("detailsStatLeft");
-  const std::vector<std::string> values = column("detailsStatRight");
-  for (size_t i = 0; i < std::min(labels.size(), values.size()); ++i) {
-    if (labels[i].find("size") == std::string::npos &&
-        labels[i].find("tamanho") == std::string::npos &&
-        labels[i].find("taille") == std::string::npos &&
-        labels[i].find("tama") == std::string::npos &&
-        labels[i].find("gr") == std::string::npos)
-      continue;
-    std::basic_string<char> text = values[i];
-    if (text.find('.') == std::string::npos)
-      std::replace(text.begin(), text.end(), ',', '.');
-    else
-      std::erase(text, ',');
-    if (const uint64_t bytes = parse_human_size_to_bytes(text))
-      return bytes;
-  }
-  return 0;
-}
-
-std::vector<item_details> get_details(const std::vector<std::string> &ids) {
-  std::vector<item_details> result;
-  constexpr size_t BATCH = 100;
-  for (size_t start = 0; start < ids.size(); start += BATCH) {
-    const size_t count = std::min(BATCH, ids.size() - start);
-    std::string body = "itemcount=" + std::to_string(count);
-    for (size_t i = 0; i < count; ++i)
-      body += "&publishedfileids[" + std::to_string(i) + "]=" + ids[start + i];
-
-    const std::optional<std::string> resp = utils::http::post_data(
-        "https://api.steampowered.com/ISteamRemoteStorage/"
-        "GetPublishedFileDetails/v1/",
-        body, 15);
-    rapidjson::Document doc;
-    if (!resp || doc.Parse(resp->c_str()).HasParseError() || !doc.IsObject() ||
-        !doc.HasMember("response") ||
-        !doc["response"].HasMember("publishedfiledetails") ||
-        !doc["response"]["publishedfiledetails"].IsArray())
-      continue;
-
-    for (const rapidjson::Document::Array::ValueType &entry :
-         doc["response"]["publishedfiledetails"].GetArray()) {
-      const auto string_of = [&](const char *key) {
-        const rapidjson::Document::Array::ValueType::ConstMemberIterator it =
-            entry.FindMember(key);
-        return it != entry.MemberEnd() && it->value.IsString()
-                   ? std::string(it->value.GetString())
-                   : std::string();
-      };
-      const auto number_of = [&](const char *key) -> uint64_t {
-        const rapidjson::Document::Array::ValueType::ConstMemberIterator it =
-            entry.FindMember(key);
-        if (it == entry.MemberEnd())
-          return 0;
-        if (it->value.IsString())
-          return std::strtoull(it->value.GetString(), nullptr, 10);
-        return it->value.IsNumber()
-                   ? static_cast<uint64_t>(it->value.GetDouble())
-                   : 0;
-      };
-
-      if (entry.IsObject()) {
-        const uint64_t app_id = number_of("consumer_app_id");
-        if (!app_id || app_id == game::APP_ID) {
-          item_details item{};
-          item.id = string_of("publishedfileid");
-          if (!item.id.empty()) {
-            item.title = string_of("title");
-            item.description = clean_description(string_of("description"));
-            item.preview_url = string_of("preview_url");
-            item.file_size = number_of("file_size");
-            item.time_updated = number_of("time_updated");
-            item.subs = static_cast<std::int64_t>(
-                number_of("lifetime_subscriptions")
-                    ? number_of("lifetime_subscriptions")
-                    : number_of("subscriptions"));
-            item.favorites =
-                static_cast<std::int64_t>(number_of("lifetime_favorited")
-                                              ? number_of("lifetime_favorited")
-                                              : number_of("favorited"));
-
-            game::ZoneType type = game::ZoneType::USERMAP;
-            if (entry.HasMember("tags") && entry["tags"].IsArray()) {
-              for (const rapidjson::GenericValue<rapidjson::UTF8<>> &tag :
-                   entry["tags"].GetArray()) {
-                if (tag.IsObject() && tag.HasMember("tag") &&
-                    tag["tag"].IsString()) {
-                  item.tags.emplace_back(tag["tag"].GetString());
-                  type = normalize_kind(item.tags.back())
-                             .value_or(game::ZoneType::USERMAP);
-                }
-              }
-            }
-            item.type = type;
-            result.push_back(std::move(item));
-          }
-        }
-      }
-    }
-  }
-  return result;
-}
-
-std::uint64_t newest_write_time(const std::filesystem::path &folder) {
-  std::uint64_t newest = 0;
-  std::error_code ec;
-  for (std::filesystem::recursive_directory_iterator it(folder, ec), end;
-       !ec && it != end; it.increment(ec)) {
-    if (it->is_regular_file(ec)) {
-      const std::filesystem::file_time_type time = it->last_write_time(ec);
-      if (!ec) {
-        newest = std::max<std::uint64_t>(
-            newest,
-            std::chrono::system_clock::to_time_t(
-                std::chrono::clock_cast<std::chrono::system_clock>(time)));
-      }
-    }
-  }
-  return newest;
-}
-
-void warn_if_outdated(const std::string &id, const std::string &title,
-                      const std::filesystem::path &folder) {
-  if (!utils::string::is_numeric(id)) {
-    return;
-  }
-  std::thread([=] {
-    const std::vector<item_details> details = get_details({id});
-    const std::uint64_t local = newest_write_time(folder);
-    if (!details.empty() && local && local < details[0].time_updated) {
-      printf("[ Workshop ] WARNING: '%s' (%s) is older than the version on "
-             "the Steam Workshop. Players who download it can't join until "
-             "the server is updated. Use fastdl if you want players to use "
-             "this version.\n",
-             title.c_str(), id.c_str());
-    }
-  }).detach();
-}
-
-void watch_server_content() {
-  scheduler::loop(
-      [] {
-        static std::string usermap;
-        static std::string mod;
-        if (usermap != game::ugc::active_usermap->publisherId) {
-          usermap = game::ugc::active_usermap->publisherId;
-          warn_if_outdated(usermap, game::ugc::active_usermap->title,
-                           game::ugc::active_usermap->absolutePathZoneFiles);
-        }
-        if (mod != game::ugc::active_mod->publisherId) {
-          mod = game::ugc::active_mod->publisherId;
-          warn_if_outdated(mod, game::ugc::active_mod->title,
-                           game::ugc::active_mod->absolutePathZoneFiles);
-        }
-      },
-      scheduler::pipeline::main, 5s);
-}
-
-std::string command_line_mod() {
-  int32_t count = 0;
-  LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &count);
-  if (!argv) {
-    return {};
-  }
-  std::string mod;
-  for (int32_t i = 0; i + 2 < count; ++i) {
-    if ((_wcsicmp(argv[i], L"+set") == 0 || _wcsicmp(argv[i], L"+seta") == 0) &&
-        _wcsicmp(argv[i + 1], L"fs_game") == 0) {
-      mod = utils::string::convert(argv[i + 2]);
-    }
-  }
-  LocalFree(argv);
-  return mod;
-}
-
-void update_server_mod() {
-  const std::string mod = command_line_mod();
-  if (!utils::string::is_numeric(mod)) {
-    return;
-  }
-
-  const std::filesystem::path folder = find_installed(mod);
-  if (folder.empty() ||
-      folder.parent_path() != game::get_game_path() / "mods") {
-    return;
-  }
-
-  const std::vector<item_details> details = get_details({mod});
-  const std::uint64_t local = newest_write_time(folder);
-  if (details.empty() || !local || local >= details[0].time_updated) {
-    return;
-  }
-
-  printf("[ Workshop ] Updating mod '%s' (%s) from the Steam Workshop...\n",
-         details[0].title.c_str(), mod.c_str());
-  int32_t last_percent = -1;
-  download_job job{mod, game::ZoneType::MOD, nullptr, nullptr, {}};
-  job.report = [&](const download_status &status) {
-    if (!status.total) {
-      return;
-    }
-    const int32_t percent =
-        static_cast<int32_t>(status.downloaded * 100 / status.total);
-    if (percent / 10 != last_percent / 10) {
-      last_percent = percent;
-      printf("[ Workshop ] %d%%\n", percent);
-    }
-  };
-  printf("[ Workshop ] %s\n", describe(download_item(job)));
-}
-
-workshop_info get_steam_workshop_info(const std::string_view &workshop_id) {
-  workshop_info info{};
-  if (workshop_id.empty())
-    return info;
-  const std::vector<item_details> details =
-      get_details({std::string(workshop_id)});
-  if (!details.empty()) {
-    info.title = details[0].title;
-    info.file_size = details[0].file_size;
-  }
-  if (!info.file_size)
-    info.file_size = scrape_workshop_file_size_bytes(workshop_id);
-  return info;
-}
-
-void offer_download(game::ZoneType zoneType, const std::string_view &name,
-                    const std::string_view &workshop_id) {
-  const workshop_info info = get_steam_workshop_info(workshop_id);
-  std::string message =
-      std::format("{}  '{}' was not found.\n", game::toString(zoneType), name);
-  if (name != workshop_id)
-    message += std::format("Workshop ID: {}\n", workshop_id);
-  if (!info.title.empty())
-    message += "Title: " + info.title + "\n";
-  if (info.file_size > 0)
-    message += "Size: " + human_readable_size(info.file_size) + "\n";
-  message += "\nDo you want to download it from the Steam Workshop?";
-  imgui_overlay::show_confirmation(
-      std::format("Download {}?", game::toString(zoneType)), message,
-      [id = std::string(workshop_id), zoneType] {
-        start_download(id, zoneType);
-      });
-}
-
-bool valid_workshop_name(const std::string_view &name) {
-  return std::ranges::all_of(name, [](unsigned char c) {
-    return std::isalnum(c) || c == '_' || c == '-';
-  });
-}
-
-bool start_fastdl(game::ZoneType zoneType, const std::string_view &name,
-                  const std::string_view &workshop_id,
-                  const std::string_view &base_uri,
-                  std::function<void()> failure_callback = {}) {
-  if (valid_workshop_name(name)) {
-    std::string_view base = base_uri;
-    while (base.ends_with('/')) {
-      base.remove_suffix(1);
-    }
-    const std::string folder =
-        std::format("{}s/{}", game::toString(zoneType), name);
-
-    std::shared_ptr<fastdl::download_context> context =
-        std::make_shared<fastdl::download_context>();
-
-    context->item_name = name;
-    context->pub_id = workshop_id.empty() ? name : workshop_id;
-    context->item_path = std::filesystem::absolute(folder).lexically_normal();
-    context->content_tree_uri = std::format("{}/{}", base, folder);
-    context->type = zoneType;
-    context->failure_callback = std::move(failure_callback);
-    context->success_callback = [title = std::string(name)] {
-      scheduler::once(
-          [title] {
-            game::ugc::UGC_LoadPools_Impl();
-            const std::string reconnect = get_pending_download_reconnect();
-            if (reconnect.empty()) {
-              toast::success("Download finished", title + " is ready.");
-              return;
-            }
-            imgui_overlay::show_confirmation(
-                "Download Complete",
-                title +
-                    " downloaded successfully!\n\nDo you want to connect to "
-                    "the server?",
-                [reconnect] {
-                  game::cbuf::Cbuf_AddText(
-                      game::LOCAL_CLIENT_0,
-                      utils::string::va("connect %s\n", reconnect.c_str()));
-                });
-          },
-          scheduler::pipeline::main);
-    };
-    printf("[ Workshop ] Server has FastDL, attempting download for %s from "
-           "%s\n",
-           context->item_name.c_str(), context->content_tree_uri.c_str());
-    return fastdl::start_download(context);
-  }
-  failure_callback();
-  return true;
-}
-
-bool is_busy_downloading() {
-  if (downloading_workshop_item.load() || launcher_downloading.load() ||
-      fastdl::is_downloading()) {
-    scheduler::once(
-        [] {
-          game::ui::UI_OpenErrorPopupWithMessage(
-              game::LOCAL_CLIENT_0, game::errorCode::UI,
-              "You are already downloading an item in the background. You can "
-              "download only one item at a time.");
-        },
-        scheduler::pipeline::main);
-    return true;
-  }
-  return false;
-}
-
-void report_version_mismatch(game::ZoneType zoneType,
-                             const std::string_view &name,
-                             const std::string_view &workshop_id,
-                             const uint64_t local_built,
-                             const uint64_t server_built) {
-  const std::string what =
-      std::format("{} '{}'", game::toString(zoneType), name);
-  if (local_built && server_built > local_built &&
-      utils::string::is_numeric(workshop_id.data())) {
-    const std::string id(workshop_id);
-    imgui_overlay::show_confirmation(
-        std::format("{} update needed", game::toString(zoneType)),
-        std::format("This server runs a newer version of the {} than "
-                    "yours.\n\nDownload the latest version from the Workshop "
-                    "now?",
-                    what),
-        [id, zoneType] { start_download(id, zoneType); });
-    return;
-  }
-
-  std::string message;
-  if (local_built && server_built > local_built) {
-    message = std::format("This server runs a newer version of the {} than "
-                          "yours. Get the updated version to join.",
-                          what);
-  } else if (server_built && local_built > server_built) {
-    message = std::format("This server runs an older version of the {} than "
-                          "yours. The server owner needs to update it before "
-                          "you can join.",
-                          what);
-  } else {
-    message = std::format("Your files for the {} don't match this server's. "
-                          "Reinstall it to fix this.",
-                          what);
-  }
+// The message may hold names a host sent, so callers pass them through
+// utils::content_id::display first
+void refuse_join(const std::string &message) {
+  printf("Connect failed: %s\n", message.c_str());
   scheduler::once(
       [message] {
         game::ui::UI_OpenErrorPopupWithMessage(
@@ -1349,119 +737,113 @@ void report_version_mismatch(game::ZoneType zoneType,
       scheduler::pipeline::main);
 }
 
+void refuse_invalid_name(const game::ZoneType type,
+                         const std::string_view &name) {
+  refuse_join(std::format("The host is running a {} with a name this game "
+                          "doesn't accept: '{}'",
+                          kind_name(type), utils::content_id::display(name)));
+}
+
+// Whether our copy is the one the host runs. This catches different versions,
+// not tampering: a host can send whatever hash it likes
+bool check_same_version(const game::ZoneType type, const std::string_view &name,
+                        const content_info &local, const content_info &host) {
+  if (local.hash == host.hash) {
+    return true;
+  }
+
+  const std::string what =
+      std::format("{} '{}'", kind_name(type), utils::content_id::display(name));
+  std::string reason;
+  if (host.hash.empty()) {
+    reason = std::format("The host did not say which version of the {} it "
+                         "runs. Both of you need the same version of BOIII.",
+                         what);
+  } else if (local.built && host.built > local.built) {
+    reason = std::format("The host runs a newer version of the {}. Update "
+                         "yours, or copy the host's files, then join again.",
+                         what);
+  } else if (host.built && local.built > host.built) {
+    reason = std::format("The host runs an older version of the {}. The host "
+                         "needs to update it, or you need a copy of the "
+                         "host's files.",
+                         what);
+  } else {
+    reason = std::format("Your files for the {} are not the same as the "
+                         "host's. Copy the host's files, then join again.",
+                         what);
+  }
+  refuse_join(reason);
+  return false;
+}
+} // namespace
+
+void report_missing(const game::ZoneType type, const std::string_view &name,
+                    const std::string_view &workshop_id) {
+  const std::string id =
+      workshop_id != name && utils::string::is_numeric(workshop_id)
+          ? std::format(" (Workshop ID {})",
+                        utils::content_id::display(workshop_id))
+          : std::string{};
+  refuse_join(std::format(
+      "You don't have the {} '{}'{} that the host is running.\n\nSubscribe to "
+      "it in the Steam client, or copy the host's files into your '{}' folder, "
+      "then join again.",
+      kind_name(type), utils::content_id::display(name), id,
+      game::dirname(type)));
+}
+
 bool check_valid_usermap_id(const std::string_view &mapname,
-                            const std::string_view &pub_id,
                             const std::string_view &workshop_id,
-                            const std::string_view &base_uri) {
-  if (is_official_map(mapname.data())) {
-    if (!DB_ValidFastFile(mapname.data(), 0)) {
-      queue_dlc_popup(mapname);
-      return false;
-    }
-  } else {
-
-    if (downloading_workshop_item.load() || launcher_downloading.load() ||
-        fastdl::is_downloading()) {
-      scheduler::once(
-          [] {
-            game::ui::UI_OpenErrorPopupWithMessage(
-                game::LOCAL_CLIENT_0, game::errorCode::UI,
-                "You are already downloading a map in the background. You can "
-                "download only one item at a time.");
-          },
-          scheduler::pipeline::main);
-      return false;
-    }
-
-    if (!base_uri.empty()) {
-      std::function<void()> failure_callback = {};
-      if (utils::string::is_numeric(mapname.data())) {
-        failure_callback = [mapname] {
-          offer_download(game::ZoneType::USERMAP, mapname, mapname);
-        };
-      } else if (!workshop_id.empty() &&
-                 utils::string::is_numeric(workshop_id.data())) {
-        failure_callback = [mapname, workshop_id] {
-          offer_download(game::ZoneType::USERMAP, mapname, workshop_id);
-        };
-      }
-      return !start_fastdl(game::ZoneType::USERMAP, mapname, workshop_id,
-                           base_uri, failure_callback);
-    }
-
-    if (!has_usermap(mapname.data())) {
-      if (utils::string::is_numeric(mapname.data())) {
-        offer_download(game::ZoneType::USERMAP, mapname, mapname);
-      } else if (!workshop_id.empty() &&
-                 utils::string::is_numeric(workshop_id.data())) {
-        offer_download(game::ZoneType::USERMAP, mapname, workshop_id);
-      } else {
-        const std::string name_copy = std::string(mapname);
-        scheduler::once(
-            [name_copy] {
-              game::ui::UI_OpenErrorPopupWithMessage(
-                  game::LOCAL_CLIENT_0, game::errorCode::UI,
-                  utils::string::va(
-                      "Missing usermap: %s\n\nThis server did not provide "
-                      "FastDL\n\nSubscribe on Steam "
-                      "Workshop, or ask the server to set sv_wwwBaseURL.",
-                      name_copy.c_str()));
-            },
-            scheduler::pipeline::main);
-      }
-      return false;
-    }
+                            const content_info &host) {
+  if (!utils::content_id::is_valid(mapname)) {
+    refuse_invalid_name(game::ZoneType::USERMAP, mapname);
+    return false;
   }
 
-  return true;
+  if (is_official_map(mapname)) {
+    if (!DB_ValidFastFile(std::string(mapname).c_str(), 0)) {
+      refuse_join(std::format("You don't have the map '{}' that the host is "
+                              "running.\n\nIt belongs to a DLC. Install it, "
+                              "then join again.",
+                              mapname));
+      return false;
+    }
+    return true;
+  }
+
+  std::optional<content_info> local = usermap_content(mapname);
+  if (!local) {
+    // It may have been installed after the game last looked
+    game::ugc::UGC_LoadPools_Impl();
+    local = usermap_content(mapname);
+  }
+  if (!local) {
+    report_missing(game::ZoneType::USERMAP, mapname, workshop_id);
+    return false;
+  }
+  return check_same_version(game::ZoneType::USERMAP, mapname, *local, host);
 }
 
-void offer_mod_from_workshop(const std::string &mod,
-                             const std::string &workshop_id) {
-  const std::string resolved_id =
-      utils::string::is_numeric(mod.data())
-          ? mod
-          : (!workshop_id.empty() && utils::string::is_numeric(workshop_id)
-                 ? workshop_id
-                 : resolve_mod_workshop_id(mod));
-  if (resolved_id.empty()) {
-    scheduler::once(
-        [mod] {
-          game::ui::UI_OpenErrorPopupWithMessage(
-              game::LOCAL_CLIENT_0, game::errorCode::UI,
-              utils::string::va(
-                  "Could not download mod %s: workshop ID is not provided by "
-                  "server and does not have FastDL setup",
-                  mod.c_str()));
-        },
-        scheduler::pipeline::main);
-  } else {
-    offer_download(game::ZoneType::MOD, mod, resolved_id);
+bool check_valid_mod_id(const std::string_view &mod, const content_info &host) {
+  if (mod.empty() || mod == "usermaps") {
+    return true;
   }
-}
+  if (!utils::content_id::is_valid(mod)) {
+    refuse_invalid_name(game::ZoneType::MOD, mod);
+    return false;
+  }
 
-bool check_valid_mod_id(const std::string_view &mod,
-                        const std::string_view &workshop_id,
-                        const std::string_view &base_uri) {
-  if (!mod.empty() && mod != "usermaps") {
-    if (!is_busy_downloading()) {
-      const std::string mod_copy(mod);
-      const std::string id_copy(workshop_id);
-      if (base_uri.empty()) {
-        if (!has_mod(mod)) {
-          offer_mod_from_workshop(mod_copy, id_copy);
-          return false;
-        }
-      } else {
-        return !start_fastdl(game::ZoneType::MOD, mod, workshop_id, base_uri,
-                             [id_copy, mod_copy]() {
-                               offer_mod_from_workshop(mod_copy, id_copy);
-                             }) &&
-               has_mod(mod);
-      }
-    }
+  std::optional<content_info> local = mod_content(mod);
+  if (!local) {
+    game::ugc::UGC_LoadPools_Impl();
+    local = mod_content(mod);
   }
-  return true;
+  if (!local) {
+    report_missing(game::ZoneType::MOD, mod, mod);
+    return false;
+  }
+  return check_same_version(game::ZoneType::MOD, mod, *local, host);
 }
 
 bool mod_load_requires_fs_reinitialization(const std::string_view &mod_name) {
@@ -1504,61 +886,44 @@ void setup_same_mod_as_host(game::LocalClientNum_t localClientNum,
   }
 }
 
-static std::mutex reconnect_guard_mutex;
-static std::string last_auto_reconnect_target;
-
 void com_error_missing_map_stub(const char *file, int line,
                                 game::errorParm code, const char *fmt, ...) {
-  const game::net::netadr_t target = party::get_connected_server();
-  if (network::is_connectable_address(target)) {
-    const char *addr_str =
-        utils::string::va("%i.%i.%i.%i:%hu", target.ipv4.a, target.ipv4.b,
-                          target.ipv4.c, target.ipv4.d, target.port);
-
-    {
-      std::scoped_lock lock(reconnect_guard_mutex);
-      if (last_auto_reconnect_target == addr_str) {
-        last_auto_reconnect_target.clear();
-        game::com::Com_Error_(file, line, code, "%s", "Missing map!");
-        return;
-      }
-      last_auto_reconnect_target = addr_str;
-    }
-
-    const std::string addr_copy(addr_str);
-    printf("[ Workshop ] Missing map/mod detected, reconnecting to %s for "
-           "download\n",
-           addr_copy.c_str());
-
-    scheduler::once(
-        [addr_copy] {
-          game::cbuf::Cbuf_AddText(
-              game::LOCAL_CLIENT_0,
-              utils::string::va("connect %s\n", addr_copy.c_str()));
-        },
-        scheduler::pipeline::main, 3s);
-
+  if (content_trust::load_refused()) {
     game::com::Com_Error_(file, line, code, "%s",
-                          "You don't have this map. Reconnecting to download "
-                          "it...");
+                          "This map is not trusted, and trusted code has "
+                          "already run. Restart the game to play it.");
     return;
   }
 
-  game::com::Com_Error_(file, line, code, "%s", "Missing map!");
+  game::com::Com_Error_(file, line, code,
+                        "You don't have the map '%s' that this match runs on. "
+                        "Subscribe to it in the Steam client, or copy the "
+                        "host's files, then join again.",
+                        setup_map_name.c_str());
 }
 
-#ifndef NDEBUG
+// The engine also calls these two itself, so the trust check belongs here
 utils::hook::detour UGC_LoadMod_hook;
-void UGC_LoadMod_LogFirst(game::LocalClientNum_t localClientNum,
-                          game::ugc::UGCItem *mod, bool reloadFS) {
+void UGC_LoadMod_CheckTrust(game::LocalClientNum_t localClientNum,
+                            game::ugc::UGCItem *mod, bool reloadFS) {
+#ifndef NDEBUG
   const std::string mod_str = mod ? mod->serialize() : "NULL";
   game::trace(
       "UGC_LoadMod called with localClientNum: {}, mod: {}, reloadFS: {}",
       serialize(localClientNum), mod_str.data(), reloadFS ? "true" : "false");
-
-  return UGC_LoadMod_hook.invoke(localClientNum, mod, reloadFS);
-}
 #endif
+
+  if (content_trust::allow_load(game::ZoneType::MOD, mod)) {
+    UGC_LoadMod_hook.invoke(localClientNum, mod, reloadFS);
+  }
+}
+
+utils::hook::detour UGC_SetActiveUsermap_hook;
+void UGC_SetActiveUsermap_CheckTrust(game::ugc::UGCItem *usermap) {
+  const bool allowed =
+      content_trust::allow_load(game::ZoneType::USERMAP, usermap);
+  UGC_SetActiveUsermap_hook.invoke(allowed ? usermap : nullptr);
+}
 
 /*
   The hooks below re-implement and replace most UGC handling logic.
@@ -1605,9 +970,9 @@ void extend_ugc_pools() {
                       game::ugc::UGC_SetMapLoadingImage_Impl);
   }
 
-#ifndef NDEBUG
-  UGC_LoadMod_hook.create(game::ugc::UGC_LoadMod, UGC_LoadMod_LogFirst);
-#endif
+  UGC_LoadMod_hook.create(game::ugc::UGC_LoadMod, UGC_LoadMod_CheckTrust);
+  UGC_SetActiveUsermap_hook.create(game::ugc::UGC_SetActiveUsermap,
+                                   UGC_SetActiveUsermap_CheckTrust);
 }
 
 class component final : public generic_component {
@@ -1618,47 +983,10 @@ public:
     extend_ugc_pools();
 
     if (game::is_client()) {
-      workshop_retry_attempts = game::register_dvar_int(
-          "workshop_retry_attempts", 30, 1, 1000, game::dvarFlags_e::ARCHIVE,
-          "Number of connection retry attempts for workshop downloads "
-          "(default "
-          "15, increase for slow connections)");
-      workshop_timeout = game::register_dvar_int(
-          "workshop_timeout", 300, 60, 3600, game::dvarFlags_e::ARCHIVE,
-          "Download timeout in seconds for workshop items (reserved for "
-          "future "
-          "use)");
-
-      dlc_popup_thread_obj = std::thread(dlc_popup_thread_func);
-
       command::add("userContentReload", [](const command::params &params) {
         game::ugc::UGC_LoadPools_Impl();
         if (!game::is_server())
           toast::info("Workshop", "User content reloaded");
-      });
-      command::add("workshop_config", [](const command::params &params) {
-        printf("[ Workshop ] workshop_retry_attempts: %d (set in game or "
-               "config)\n",
-               get_workshop_retry_attempts());
-        printf("[ Workshop ] workshop_timeout: %d\n",
-               workshop_timeout.get_int());
-      });
-      command::add("workshop_download", [](const command::params &params) {
-        if (params.size() < 2) {
-          printf("[ Workshop ] Usage: workshop_download <id> [Map|Mod]\n");
-          return;
-        }
-        const std::string id = params.get(1);
-        if (!id.empty()) {
-
-          game::ZoneType zoneType =
-              params.size() >= 3 &&
-                      utils::string::to_lower(params.get(2)).find("mod") !=
-                          std::string::npos
-                  ? game::ZoneType::MOD
-                  : game::ZoneType::USERMAP;
-          start_download(id, zoneType);
-        }
       });
       command::add("loadmod", [](const command::params &params) {
         if (params.size() > 0) {
@@ -1719,21 +1047,6 @@ public:
 
       utils::hook::call(game::cl::CL_SetupForNewServerMap.offset(0x81),
                         com_error_missing_map_stub);
-    } else {
-      if (!utils::flags::has_flag("no-mod-update")) {
-        update_server_mod();
-      }
-      watch_server_content();
-    }
-  }
-
-  void pre_destroy() override {
-    if (game::is_client()) {
-      cancel_download();
-      dlc_thread_shutdown = true;
-      dlc_cv.notify_one();
-      if (dlc_popup_thread_obj.joinable())
-        dlc_popup_thread_obj.join();
     }
   }
 };

@@ -16,14 +16,13 @@
 - [Client Download](#client-download)
 - [Prerequisites](#prerequisites)
 - [Install Instructions](#install-instructions)
+- [Launcher](#launcher)
 - [Loading Mods & Custom Maps](#loading-mods--custom-maps)
-- [Workshop Downloader](#workshop-downloader)
 - [Command Line Arguments](#command-line-arguments)
 - [Hosting a Dedicated Server](#hosting-a-dedicated-server)
   - [Requirements](#requirements)
   - [Server Setup](#server-setup)
   - [Connecting](#connecting)
-  - [Port Forwarding Alternatives](#port-forwarding-alternatives)
 - [Zombies Server Setup](#zombies-server-setup)
 - [Compile from Source](#compile-from-source)
 - [GSC Scripting Additions](#gsc-scripting-additions)
@@ -40,24 +39,22 @@ that enhances the multiplayer and zombies experience.
 
 **Key Features:**
 
-- 🌐 Cross-platform server browser
+- 🌐 Local network play, with a server browser or by IP address
 - 🎮 Full multiplayer & zombies support
 - 🗺️ Custom maps and mods support
 - 🔧 Dedicated server hosting
-- 🎨 Steam Workshop integration
+- 🎨 Loads maps and mods from your Steam Workshop subscriptions
 
 ---
 
 ## Client Download
 
-**Latest Release:**
-[Download BOIII Client](https://github.com/Ezz-lol/boiii-free/releases/latest)
+Use a `boiii.exe` built from this repository, not one from upstream's releases.
+Upstream's build replaces itself and its data files with whatever its server
+sends.
 
-**Available Downloads:**
-
-- `boiii.exe` - Main BOIII client executable
-- `BOIII-Full.zip` - Complete package with all files
-- Source code available on GitHub
+This build has no updater and does not download its own files. To update, build
+the version you want and install its `data` folder with it.
 
 **Quick Links:**
 
@@ -78,11 +75,15 @@ that enhances the multiplayer and zombies experience.
 
 ## Install Instructions
 
-1. **Download** the latest `BOIII.exe` from
-   [Releases](https://github.com/Ezz-lol/boiii-free/releases/latest)
-2. **Place** the executable in your Call of Duty: Black Ops III game directory
-3. **Run** `BOIII.exe`
+1. **Install** the `data` folder to `%LOCALAPPDATA%\boiii\data` by hand. See
+   [docs/installing-data.md](docs/installing-data.md).
+2. **Place** `boiii.exe` in your Call of Duty: Black Ops III game directory
+3. **Run** `boiii.exe`
 4. **Play!** 🎮
+
+If the data files are missing, or `BlackOps3.exe` is a version this build does
+not support, BOIII says so and stops. For the second case, use **Verify
+integrity of game files** in Steam.
 
 > [!TIP]
 >
@@ -103,6 +104,26 @@ for help!
 
 ---
 
+## Launcher
+
+`boiii.exe` opens a small Windows dialog. It has no web page, opens no links and
+downloads nothing. You can:
+
+- Set your player name.
+- Choose launch options from a fixed list. For any other option, use a shortcut
+  with [command line arguments](#command-line-arguments); the launcher passes
+  them on.
+- Change the main game settings: display mode, resolution, refresh rate, frame
+  rate limit, field of view, V-Sync, frame rate display and smoothing. They are
+  in `boiii_players/config.ini`, which the game creates the first time it runs.
+  The launcher changes only the values you edit.
+- See which maps and mods are installed. Load them from the game's menu.
+
+Press **Launch** to start the game or **Exit** to close the window. `-launch`
+skips the window. All other settings, such as key binds, are in the game itself.
+
+---
+
 ## Loading Mods & Custom Maps
 
 > [!TIP]
@@ -110,15 +131,16 @@ for help!
 > **Default Workshop Location (Steam):**
 > `C:/Program Files (x86)/Steam/steamapps/workshop/content/311210/`
 >
-> **BOIII comes with a built-in Workshop Downloader** - see the
-> [Workshop Downloader](#workshop-downloader) section!
+> BOIII finds what the Steam client downloads there. It downloads nothing
+> itself, and a host can't send you maps or mods.
 
 **Installation Steps:**
 
-1. **Download Mods/Maps**
-   - Use the built-in BOIII Workshop Downloader
-   - Or copy from your Steam workshop folder (if you own the game)
-   - Or use external workshop downloaders
+1. **Get Mods/Maps**
+   - Subscribe to them on the Steam Workshop. BOIII loads them from Steam's
+     folder, so you can skip the steps below
+   - Or copy them from a friend and check the copy, see
+     [docs/sharing-maps.md](docs/sharing-maps.md)
 
 2. **Create Folders** (if they don't exist):
 
@@ -143,42 +165,21 @@ for help!
 > **For Workshop Downloads from Steam:**
 >
 > - Workshop items are in numbered folders (e.g., `311210/1234567890/`)
-> - Copy the entire numbered folder
-> - Rename it to match the mod/map name if needed
-> - Make sure the `zone/` folder is inside
+> - The files are directly inside that folder. Copy them into
+>   `usermaps/[MAP_NAME]/zone/` or `mods/[MOD_NAME]/zone/`
 
 **Troubleshooting:**
 
-- If a mod shows "unsafe Lua" warning, launch with `-unsafe-lua` argument
+- If parts of a mod don't work, it may need file access or DLLs. These are
+  blocked unless you trust the mod: see
+  [docs/trusting-mods.md](docs/trusting-mods.md)
 - If a map doesn't load, verify the folder structure matches
   `[type]/[name]/zone/`
+- If joining a game stops with a message about a missing or different map or
+  mod, get the same version as the host: see
+  [docs/sharing-maps.md](docs/sharing-maps.md)
 - Check [forum.ezz.lol](https://forum.ezz.lol/topic/5/bo3-guide) for detailed
   guides
-
----
-
-## Workshop Downloader
-
-**BOIII has a built-in Steam Workshop Downloader!** 🎉
-
-You can download Steam Workshop content directly through the BOIII client
-without needing Steam ownership.
-
-**How to use:**
-
-1. Launch `boiii.exe`
-2. Navigate to the Workshop Downloader section
-3. Enter the Workshop ID or URL
-4. Download directly to your game folder
-
-**External Tool (Alternative):** If you prefer a standalone tool, check out
-[BOIIIWD by faroukbmiled](https://github.com/faroukbmiled/BOIIIWD)
-
-**Finding Workshop IDs:**
-
-- Go to any Steam Workshop item page
-- Look at the URL: `steamcommunity.com/sharedfiles/filedetails/?id=XXXXXXXXX`
-- The numbers after `id=` are the Workshop ID
 
 ---
 
@@ -188,7 +189,6 @@ Launch BOIII with these arguments for extra features:
 
 | Argument              | Description                                                                                                                                                                                                                                  |
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-unsafe-lua`         | Allow mods to use unsafe Lua functions (required for some mods like All-Around Enhancement).                                                                                                                                                 |
 | `-dedicated`          | Launch as a dedicated server.                                                                                                                                                                                                                |
 | `-nosteam`            | Bypass Steam entirely.                                                                                                                                                                                                                       |
 | `-nointro`            | Skip intro videos.                                                                                                                                                                                                                           |
@@ -200,17 +200,11 @@ Launch BOIII with these arguments for extra features:
 | `-nologs`             | Disable all patches to developer console.                                                                                                                                                                                                    |
 | `-fulllogs`           | Disable console buffer size limit.                                                                                                                                                                                                           |
 | `-port XXXX`          | Set server port (default: 27017).                                                                                                                                                                                                            |
-| `-launch`             | Start the game immediately, skipping some launcher UI and pre-checks.                                                                                                                                                                        |
-| `-noupdate`           | Disable automatic updates (not recommended).                                                                                                                                                                                                 |
-| `-no-mod-update`      | Dedicated server: don't update the `fs_game` Workshop mod on startup.                                                                                                                                                                        |
-| `-update`             | Force enable updates (including host binary in debug builds).                                                                                                                                                                                |
-| `-norelaunch`         | Skip automatic relaunch after updates.                                                                                                                                                                                                       |
+| `-launch`             | Start the game immediately, without showing the launcher.                                                                                                                                                                                    |
 | `-headless`           | Run in headless mode (no GUI).                                                                                                                                                                                                               |
-| `-noplugins`          | Disable plugin load.                                                                                                                                                                                                                         |
 | `-nouiscripts`        | Disable EZZ custom UI scripts, so the game uses its own menus (or a mod's).                                                                                                                                                                  |
-| `-plugins`            | Load additional plugins from the `plugins/` directory.                                                                                                                                                                                       |
 | `-trimlogs`           | Trim or rotate old log files on startup.                                                                                                                                                                                                     |
-| `-keep-launcher`      | Keep the launcher process running after starting the game.                                                                                                                                                                                   |
+| `-keep-launcher`      | Keep the launcher window open after starting the game.                                                                                                                                                                                       |
 | `-ultrawide`          | Enable ultrawide UI scaling. Note: this is unstable and commonly breaks UI alignment where implemented assuming <= 1920x1080 aspect ratio.                                                                                                   |
 | `-cheats`             | Enable cheat dvar modification and cheat command execution. Note: usage when hosting a private match in client or when running dedicated server allows non-host players to execute cheat commands (e.g. `god`, `noclip`) - use with caution. |
 | `-noconsole`          | Hide the external console window without disabling logs.                                                                                                                                                                                     |
@@ -222,19 +216,15 @@ Launch BOIII with these arguments for extra features:
 | `-mitigatepacketspam` | In dedicated server, attempt to reduce unnecessary reliable command packets sent by some custom maps' scripts. Fixes Kowloon and Daybreak client load-in failures.                                                                           |
 | `-nosnd`              | Disable attempt to load and use sound assets in dedicated server.                                                                                                                                                                            |
 | `-dump`               | Dump game or server executable to file in containing directory after Arxan unpack.                                                                                                                                                           |
-| `-disable-loadlib`    | Disable loading DLLs via `package.loadlib` in Lua. Can fix compatibility with mods that load DLLs that apply conflicting engine modifications.                                                                                               |
+| `-disable-loadlib`    | Disable loading DLLs via `package.loadlib` in Lua, even for trusted mods. Can fix compatibility with mods that load DLLs that apply conflicting engine modifications.                                                                        |
 
 **Example:**
 
 ```bash
-boiii.exe -nointro -console -unsafe-lua
+boiii.exe -nointro -console
 ```
 
 > [!WARNING]
->
-> The `-unsafe-lua` argument is **required** for certain mods that need to
-> modify the UI, menus, or game scripts (like All-Around Enhancement Mod). Only
-> use this with trusted mods!
 >
 > The `-headless` option may not behave correctly on non-server systems.
 
@@ -249,11 +239,8 @@ boiii.exe -nointro -console -unsafe-lua
 - ✅ Text editor ([VS Code](https://code.visualstudio.com/),
   [Notepad++](https://notepad-plus-plus.org/), or
   [Sublime Text](https://www.sublimetext.com/))
-- ✅ Computer or VPS with 24/7 uptime
-- ✅ Decent internet connection (10+ Mbps upload recommended)
+- ✅ A PC on the same local network as the players
 - ✅ Basic technical knowledge
-- ⚠️ Port forwarding access (or see
-  [alternatives](#port-forwarding-alternatives))
 
 ### Initial Configuration
 
@@ -273,7 +260,9 @@ and overall preferred approach.
 
 1. **Download** BO3 Unranked Dedicated Server from Steam (Tools section)
 
-2. **Add BOIII files** to your server directory
+2. **Add BOIII files** to your server directory, and
+   [install the data folder](docs/installing-data.md) for the Windows account
+   that runs the server
 
 3. **Configure server settings:**
    - Edit `zone/dedicated.cfg`
@@ -281,8 +270,8 @@ and overall preferred approach.
    - Configure player count and rules
 
 4. **Setup firewall rules:**
-   - Allow UDP port 27017 (or your custom port)
-   - Allow TCP port 27017 (optional but recommended)
+   - Follow [docs/firewall.md](docs/firewall.md), which allows the game on your
+     own network only
 
 5. **Launch server:**
 
@@ -292,52 +281,49 @@ and overall preferred approach.
 
 6. **Monitor** the console for any errors
 
-   When `fs_game` is set to a Workshop mod ID (for example
-   `+set fs_game 2631943123`), the server checks the Steam Workshop on startup
-   and updates the mod in `mods/` if a newer version is out. Add
-   `-no-mod-update` to turn this off.
+   The server doesn't update maps or mods. Everyone needs the same version as
+   the server, so update both together: see
+   [docs/sharing-maps.md](docs/sharing-maps.md).
 
 ### Connection
 
-**Option 1: Server Browser**
+Open the **server browser** from the lobby menu. It works without internet, and
+lists the games it finds on your network together with the servers you added
+with `lan_add IP:PORT`. Favorites and recent servers have their own tabs. A PC
+shows up while it hosts a match or has its party open, and uses a port from
+27017 to 27026. If a game is missing, for example because your PC has several
+network adapters, join it by IP address or add it with `lan_add`.
 
-- Open Ezz BOIII client
-- Navigate to "Server Browser"
-- Find your server and join!
+> [!WARNING]
+>
+> Any device on your network can pretend to be a server, under any name. The
+> list is a convenience, not proof of who is hosting. See
+> [Finding games](docs/firewall.md#finding-games).
 
-**Option 2: Direct Connect**
+Or join by IP address:
 
 - Open console (press `~`)
 - Type: `/connect IP:PORT`
 
-**Examples:**
+For example: `/connect 192.168.1.100:27017`
 
-- Local: `/connect 192.168.1.100:27017`
-- WAN: `/connect 45.123.67.89:27017`
+Nothing announces a game to the internet. To keep your games out of the server
+browsers on your own network too, set **Visible on Local Network** to disabled
+under **BOIII SETTINGS > GAME**, or `sv_lanDiscoverable` to `0`. For a dedicated
+server, put `set sv_lanDiscoverable 0` in its config file. Players can still
+join by IP address.
+
+To let others join you before a match starts, open your party with the **PARTY
+IS CLOSED** button in the lobby, or type `/party_open` in the console. Your
+party is closed until you do. A match you host can always be joined by IP
+address.
+
+Only games on the local network can be joined. Internet and VPN addresses are
+refused, see [docs/firewall.md](docs/firewall.md).
 
 > [!TIP]
 >
 > Find your local IP: Press `Win + R`, type `cmd`, then type `ipconfig`
->
-> Find your WAN IP: Visit [WhatIsMyIP.com](https://www.whatismyip.com/)
-
-### Port Forwarding Alternatives
-
-Don't want to mess with port forwarding? Use these VPN tools to play with
-friends! 😎
-
-**Recommended Options:**
-
-- **ZeroTier** (Best for gaming)
-- **Radmin VPN** (Easy setup)
-- **Hamachi** (Classic choice)
-
-**Setup:**
-
-1. Download and install your chosen VPN tool
-2. Create/join a network
-3. Start your BOIII server
-4. Friends connect using your VPN IP: `/connect VPN_IP:27017`
 
 ---
 
@@ -395,53 +381,22 @@ zone/zm_zod_patch.ff
 
 ## Compile from Source
 
-Want to build Ezz BOIII yourself? Here's how! 🔨
+GitHub Actions is the only supported way to build this fork. You don't need to
+install any build tools.
 
-### Prerequisites
+1. Open the **Actions** tab of your copy of this repository on GitHub. In a new
+   fork, enable workflows first.
+2. Select **Build**, then **Run workflow**.
+3. When the run finishes, download **boiii-Release** from the **Artifacts**
+   section.
+4. Check the download against the SHA-256 hashes on the run page.
 
-- [Visual Studio 2022 or newer](https://visualstudio.microsoft.com/downloads/)
-  (Community Edition is free), with the **Desktop development with C++**
-  workload
-- [Ninja](https://github.com/ninja-build/ninja) for optimized and efficient
-  build execution
-- [Git](https://git-scm.com/downloads)
-- Windows 10/11 SDK
-- [clang-format](https://releases.llvm.org/) (for C/C++ formatting — install via
-  VS "C++ Clang tools" component or standalone LLVM)
-- [StyLua](https://github.com/JohnnyMorganz/StyLua/releases) (for Lua
-  formatting)
-- VS Build Tools
-  ([vs config you can import to quickly get the right ones](https://app.filen.io/#/d/52faaefc-2331-4904-897f-97bc2b36e4f1%23373366412d6a5456715853426253475063347531343161793171796d726d7445))<img width="1128" height="399" alt="image" src="https://github.com/user-attachments/assets/8f3a7a4d-b933-4d47-a193-c67260b96f16" />
+[docs/building.md](docs/building.md) explains each step and lists every build
+tool with its version, hash and source.
 
-### Build Steps
-
-1. **Clone the repository:**
-
-   ```bash
-   git clone https://github.com/Ezz-lol/boiii-free.git
-   cd boiii-free
-   ```
-
-2. **Generate project files:**
-
-   ```bash
-   generate.bat
-   ```
-
-   This initializes all Git submodules and downloads the pinned Premake version
-   automatically.
-
-   To generate the project and build `Release|x64` entirely from the command
-   line, run `build.bat` instead. The script pauses at the end so you can review
-   the build result.
-
-3. **Open in Visual Studio:**
-   - Open `build/boiii.sln`
-   - Set configuration to `Release` and platform to `x64`
-   - Build the solution (Ctrl+Shift+B)
-
-4. **Find your build:**
-   - Output will be in `build/bin/x64/Release/`
+To check formatting before you commit, install clang-format 22, StyLua 2.6.0 and
+Yarn, then run `scripts/unix/install-hooks.sh` or
+`scripts/win/install-hooks.ps1`.
 
 ---
 
@@ -471,8 +426,8 @@ Optional security tasks, with a recommended implementation order, are in
 
 **Special Thanks:**
 
-- [Likeicareaboutit](https://github.com/Likeicareaboutit) - Steam Workshop
-  Downloader
+- [Likeicareaboutit](https://github.com/Likeicareaboutit) - Original Steam
+  Workshop Downloader (no longer included)
 - [framilano](https://github.com/framilano) - BO3 Server Installer
 - Everyone in the [BOIII Discord](https://dc.ezz.lol) community! 😎
 

@@ -5,8 +5,8 @@
 
 #include "auth.hpp"
 #include "command.hpp"
-#include "friends.hpp"
 #include "game/impl/ugc/ugc.hpp"
+#include "lan_discovery.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "network_password.hpp"
@@ -503,6 +503,9 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
       scheduler::pipeline::main, 250ms);
 }
 
+void join_queried_server(const game::net::netadr_t &target,
+                         const utils::info_string &info);
+
 void handle_connect_query_response(const bool success,
                                    const game::net::netadr_t &target,
                                    const utils::info_string &info,
@@ -556,29 +559,43 @@ void handle_connect_query_response(const bool success,
     return;
   }
 
-  // Verify network password
-  const std::string server_net_hash = info.get("net_password_hash");
-  if (!server_net_hash.empty() && server_net_hash != "0") {
-    if (!network_password::is_password_set()) {
-      const char *msg = "Server requires a network password.";
-      printf("Connect failed: %s\n", msg);
-      toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
+  if (info.get("net_password") != "1") {
+    if (network_password::is_password_set()) {
+      printf("Client has network password set but server does not. Allowing "
+             "connection.\n");
     }
-
-    const std::string client_hash =
-        network_password::get_password_hash_string();
-    if (client_hash != server_net_hash) {
-      const char *msg = "Network password mismatch.";
-      printf("Connect failed: %s\n", msg);
-      toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
-    }
-  } else if (network_password::is_password_set()) {
-    printf("Client has network password set but server does not. Allowing "
-           "connection.\n");
+    join_queried_server(target, info);
+    return;
   }
 
+  // The host checks the password itself and refuses to let us in without it, so
+  // prove we know it before joining
+  if (!network_password::is_password_set()) {
+    const char *msg = "Server requires a network password.";
+    printf("Connect failed: %s\n", msg);
+    toast::show("Connect failed", msg, "t7_icon_connect_overlays");
+    return;
+  }
+
+  network_password::prove_to_host(
+      target, [target, info](const network_password::result result) {
+        if (result == network_password::result::ACCEPTED) {
+          join_queried_server(target, info);
+          return;
+        }
+
+        const char *msg =
+            result == network_password::result::REFUSED
+                ? "Network password mismatch."
+                : "The host did not answer the password check. After several "
+                  "tries, wait a minute.";
+        printf("Connect failed: %s\n", msg);
+        toast::show("Connect failed", msg, "t7_icon_connect_overlays");
+      });
+}
+
+void join_queried_server(const game::net::netadr_t &target,
+                         const utils::info_string &info) {
   const std::string mapname = info.get("mapname");
   const std::string lobby =
       is_connecting_to_dedi && info.get("sv_running") == "1"
@@ -586,9 +603,9 @@ void handle_connect_query_response(const bool success,
           : info.get("lobby");
   if (mapname == "core_frontend" && lobby.empty()) {
     printf("Connect failed: The host is in the menus, not in a match.\n");
-    toast::show("Friend in menus",
+    toast::show("Host in menus",
                 "They are not in a match. Ask them to open their party, then "
-                "join from your friends list.",
+                "connect again.",
                 "t7_icon_connect_overlays");
     return;
   }
@@ -612,9 +629,12 @@ void handle_connect_query_response(const bool success,
   const std::string workshop_id = info.get("workshop_id").empty()
                                       ? info.get("usermapId")
                                       : info.get("workshop_id");
-  const std::string base_uri = info.get("sv_wwwBaseURL").empty()
-                                   ? info.get("sv_wwwBaseUrl")
-                                   : info.get("sv_wwwBaseURL");
+  const workshop::content_info host_mod{
+      info.get("modHash"),
+      std::strtoull(info.get("modBuilt").c_str(), nullptr, 10)};
+  const workshop::content_info host_usermap{
+      info.get("usermapHash"),
+      std::strtoull(info.get("usermapBuilt").c_str(), nullptr, 10)};
 
   // const std::string hostname = info.get("sv_hostname");
   const std::string playmode = info.get("playmode");
@@ -622,32 +642,20 @@ void handle_connect_query_response(const bool success,
       static_cast<game::eModes>(std::atoi(playmode.data()));
   // const game::XUID xuid = strtoull(info.get("xuid").data(), nullptr, 16);
 
-  // Stock maps have no usermap entry, so the id stays empty
-  const game::ugc::OptionalUGCItemRef usermap_item =
-      game::ugc::UGC_GetUsermapByInternalName(mapname);
-  const std::string usermap_id =
-      usermap_item.has_value() ? usermap_item->get().publisherId : "";
-  const std::string addr_str = target.toString();
   scheduler::once(
       [=] {
-        // Always save latest address for mod reconnect (mod unload/reload)
-        workshop::set_pending_mod_reconnect(addr_str);
-
-        if (mapname == "core_frontend" ||
-            (workshop::check_valid_usermap_id(mapname, usermap_id, workshop_id,
-                                              base_uri) &&
-             workshop::check_valid_mod_id(mod_id, {}, base_uri))) {
+        // A party in the menus names its map when its match starts
+        if (workshop::check_valid_mod_id(mod_id, host_mod) &&
+            (mapname == "core_frontend" ||
+             workshop::check_valid_usermap_id(mapname, workshop_id,
+                                              host_usermap))) {
+          // Stock maps have no usermap entry, so the id stays empty
+          const game::ugc::OptionalUGCItemRef usermap_item =
+              game::ugc::UGC_GetUsermapByInternalName(mapname);
+          const std::string usermap_id =
+              usermap_item.has_value() ? usermap_item->get().publisherId : "";
           connect_in_mode(target, mode, mapname, gametype, usermap_id, mod_id,
                           lobby);
-        } else {
-          const char *msg = utils::string::va(
-              "Missing or invalid workshop/map dependencies for server %s.",
-              addr_str.c_str());
-          printf("Connect failed: %s\n", msg);
-          toast::show("Connect failed", "Missing workshop/map dependencies",
-                      "t7_icon_connect_overlays");
-          // Save download reconnect
-          workshop::set_pending_download_reconnect(addr_str);
         }
       },
       scheduler::pipeline::main);
@@ -665,32 +673,15 @@ void connect_stub(const char *address) {
   if (address != nullptr) {
     const std::string address_copy = normalize_connect_address(address);
 
-    const auto friend_unavailable = [](const char *reason) {
-      printf("Connect failed: %s\n", reason);
-      toast::show("Friend unavailable", reason, "t7_icon_connect_overlays");
-    };
-
-    const bool is_loopback = address_copy.starts_with("127.");
-    if (const auto friend_id =
-            is_loopback ? 0 : friends::find_browser_route(address_copy)) {
-      if (!friends::connect_to_friend(friend_id)) {
-        friend_unavailable("No joinable match was found");
-      }
-      return;
-    }
-
-    if (address_copy == "0.0.0.0" || address_copy.starts_with("0.0.0.0:")) {
-      friend_unavailable("Friend is offline or their party is closed");
-      return;
-    }
-
     toast::show("Connecting", address_copy, "t7_icon_connect_overlays");
 
     const network::resolvedAddrCallback_t resolve_cb =
         [address_copy](game::net::netadr_t target) -> void {
       scheduler::once(
           [address_copy, target] {
-            if (target.type == game::net::netadrtype_t::BAD) {
+            if (target.type == game::net::netadrtype_t::BAD ||
+                (network::is_ip_address(target) &&
+                 (target.addr == 0 || target.port == 0))) {
               printf("Connect failed: invalid address \"%s\"\n",
                      address_copy.c_str());
               toast::show("Connect failed", "Invalid address",
@@ -698,12 +689,11 @@ void connect_stub(const char *address) {
               return;
             }
 
-            if (network::is_ip_address(target) &&
-                (target.addr == 0 || target.port == 0)) {
-              printf("Connect failed: Friend is offline or their party is "
-                     "closed\n");
-              toast::show("Friend unavailable",
-                          "Friend is offline or their party is closed",
+            if (!network::is_lan_address(target)) {
+              printf("Connect failed: \"%s\" is not on the local network\n",
+                     address_copy.c_str());
+              toast::show("Connect failed",
+                          "Only games on the local network can be joined",
                           "t7_icon_connect_overlays");
               return;
             }
@@ -730,17 +720,24 @@ void send_server_query(server_query &query) {
 void handle_info_response(const game::net::netadr_t &target,
                           const network::data_view &data,
                           game::LocalClientNum_t clientNum) {
+  const std::string_view reply{reinterpret_cast<const char *>(data.data()),
+                               data.size()};
+  if (lan_discovery::handle_reply(target, reply)) {
+    return;
+  }
 
   bool found_query = false;
   server_query query{};
 
-  const utils::info_string info{data};
+  // Nothing else is read from an answer nobody asked for
+  const std::string_view challenge =
+      utils::lan_discovery::field(reply, "challenge");
 
   get_server_queries().access([&](std::vector<server_query> &server_queries) {
     for (std::vector<server_query>::iterator i = server_queries.begin();
          i != server_queries.end(); ++i) {
-      if (network::are_addresses_equal(i->host, target) &&
-          i->challenge == info.get("challenge")) {
+      if (i->sent && network::are_addresses_equal(i->host, target) &&
+          i->challenge == challenge) {
         found_query = true;
         query = std::move(*i);
         i = server_queries.erase(i);
@@ -755,7 +752,8 @@ void handle_info_response(const game::net::netadr_t &target,
     const std::chrono::milliseconds::rep ping_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(ping).count();
 
-    query.callback(true, query.host, info, static_cast<uint32_t>(ping_ms));
+    query.callback(true, query.host, utils::info_string{data},
+                   static_cast<uint32_t>(ping_ms));
   }
 }
 
@@ -826,11 +824,6 @@ bool is_dedi_server(const game::net::netadr_t &addr) {
 bool is_host(const game::net::netadr_t &addr) {
   return network::are_addresses_equal(get_connected_server(), addr) ||
          network::are_addresses_equal(connect_host, addr);
-}
-
-uint16_t get_local_port() {
-  const uint16_t port = network::get_bound_port();
-  return port == 0 ? game::port() : port;
 }
 
 std::string get_server_hostname() {

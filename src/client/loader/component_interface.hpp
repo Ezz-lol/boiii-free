@@ -7,9 +7,7 @@ enum class component_priority {
   min = 0,
   // must run after the steam_proxy
   name,
-  // must run after the updater
   steam_proxy,
-  updater,
 #ifndef NDEBUG
   // Logger thread startup
   log,

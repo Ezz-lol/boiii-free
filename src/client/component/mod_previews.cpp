@@ -1,14 +1,14 @@
 #include <std_include.hpp>
 
-#include "launcher/launcher.hpp"
 #include "mod_previews.hpp"
 #include "scheduler.hpp"
 
 #include <component/lua/lua_state.hpp>
+#include <component/workshop/workshop.hpp>
 
 #include <loader/component_loader.hpp>
 
-#include <utils/http.hpp>
+#include <utils/content_id.hpp>
 #include <utils/image.hpp>
 #include <utils/io.hpp>
 
@@ -32,17 +32,18 @@ using game::db::xasset::XAssetType;
 
 constexpr std::string_view IMAGE_PREFIX = "mod_preview_";
 constexpr int32_t PREVIEW_WIDTH = 640;
+constexpr std::uintmax_t MAX_PREVIEW_SIZE = 16 * 1024 * 1024;
 
-enum class preview_state { downloading, downloaded, ready, missing };
+enum class preview_state { loading, cached, ready, missing };
 
 struct preview {
-  preview_state state = preview_state::downloading;
+  preview_state state = preview_state::loading;
   std::string image_name;
   game::gfx::GfxImage *image = nullptr;
 };
 
 std::mutex previews_mutex;
-std::counting_semaphore<> download_slots{2};
+std::counting_semaphore<> load_slots{2};
 typedef std::unordered_map<std::string, std::unique_ptr<preview>> previewMap_t;
 previewMap_t previews;
 
@@ -61,7 +62,8 @@ read_local_preview(const std::filesystem::path &folder) {
          {"previewimage.png", "previewimage.jpg", "previewimage.jpeg"}) {
       std::string data;
       if (std::filesystem::is_regular_file(dir / name, ec) &&
-          utils::io::read_file(dir / name, &data)) {
+          std::filesystem::file_size(dir / name, ec) <= MAX_PREVIEW_SIZE &&
+          !ec && utils::io::read_file(dir / name, &data)) {
         return data;
       }
     }
@@ -70,8 +72,8 @@ read_local_preview(const std::filesystem::path &folder) {
 }
 
 std::optional<std::string>
-fetch_preview_data(const std::string &ugc_name,
-                   const std::filesystem::path &folder) {
+read_preview_data(const std::string &ugc_name,
+                  const std::filesystem::path &folder) {
   for (const std::filesystem::path &dir :
        {folder, game::get_game_path() / "mods" / ugc_name,
         game::get_game_path() / "usermaps" / ugc_name}) {
@@ -82,19 +84,13 @@ fetch_preview_data(const std::string &ugc_name,
       return data;
     }
   }
-  if (!ugc_name.empty() && std::ranges::all_of(ugc_name, ::isdigit)) {
-    const std::string url = launcher::get_steam_workshop_preview_url(ugc_name);
-    if (!url.empty()) {
-      return utils::http::get_data(url);
-    }
-  }
   return std::nullopt;
 }
 
 bool cache_preview(const std::string &ugc_name,
                    const std::filesystem::path &folder,
                    const std::filesystem::path &path) {
-  const std::optional<std::string> data = fetch_preview_data(ugc_name, folder);
+  const std::optional<std::string> data = read_preview_data(ugc_name, folder);
   if (data) {
     try {
       const utils::image::image decoded = utils::image::load_image(*data);
@@ -120,23 +116,28 @@ bool cache_preview(const std::string &ugc_name,
   return false;
 }
 
-void request_download(const std::string &ugc_name,
-                      const std::filesystem::path &folder = {}) {
+// The name comes from Lua or a map's or mod's own workshop.json, and becomes
+// part of the paths that are read and written
+void request_preview(const std::string &ugc_name,
+                     const std::filesystem::path &folder = {}) {
+  if (!utils::content_id::is_valid(ugc_name)) {
+    return;
+  }
   std::unique_ptr<preview> &entry = previews[ugc_name];
   if (!entry) {
     entry = std::make_unique<preview>();
     entry->image_name = std::string(IMAGE_PREFIX) + ugc_name;
-    // Not on the async pipeline: these downloads would block the server list
+    // Not on the async pipeline: scaling images would block the server list
     std::thread([ugc_name, folder] {
-      download_slots.acquire();
+      load_slots.acquire();
       const std::filesystem::path path = cached_preview_path(ugc_name);
       std::error_code error;
       const bool cached = std::filesystem::exists(path, error) ||
                           cache_preview(ugc_name, folder, path);
-      download_slots.release();
+      load_slots.release();
       std::scoped_lock lock(previews_mutex);
       previews[ugc_name]->state =
-          cached ? preview_state::downloaded : preview_state::missing;
+          cached ? preview_state::cached : preview_state::missing;
     }).detach();
   }
 }
@@ -176,20 +177,20 @@ std::filesystem::path item_folder(const game::ugc::UGCItem &item) {
 void request_installed_items() {
   std::scoped_lock lock(previews_mutex);
   for (const game::ugc::UGCItem &item : game::ugc::modsPool.iter()) {
-    request_download(item.publisherId, item_folder(item));
+    request_preview(item.publisherId, item_folder(item));
   }
   for (const game::ugc::UGCItem &item : game::ugc::usermapsPool.iter()) {
-    request_download(item.publisherId, item_folder(item));
+    request_preview(item.publisherId, item_folder(item));
   }
 }
 
 luaReturnCount_e get_preview_image(lua_State *luaVM) {
   const char *ugc_name = lua_tostring(luaVM, 1);
-  if (ugc_name && ugc_name[0]) {
+  if (ugc_name && utils::content_id::is_valid(ugc_name)) {
     std::scoped_lock lock(previews_mutex);
-    request_download(ugc_name);
+    request_preview(ugc_name);
     preview &entry = *previews[ugc_name];
-    if (entry.state == preview_state::downloaded) {
+    if (entry.state == preview_state::cached) {
       load_texture(ugc_name, entry);
     }
     if (entry.state == preview_state::ready) {
@@ -199,34 +200,6 @@ luaReturnCount_e get_preview_image(lua_State *luaVM) {
   }
 
   lua_pushnil(luaVM);
-  return luaReturnCount_e::ONE;
-}
-
-luaReturnCount_e delete_mod(lua_State *luaVM) {
-  const char *ugc_name = lua_tostring(luaVM, 1);
-  std::string error = "This mod could not be found.";
-  if (game::ugc::UGC_ActiveMod_Loaded() || game::com::Com_IsInGame()) {
-    error = "Unload mods before deleting one.";
-  } else if (ugc_name) {
-    const game::ugc::OptionalUGCItemRef mod =
-        game::ugc::UGC_GetModByPublisherId(ugc_name);
-    if (mod.has_value()) {
-      if (std::string_view(mod->get().publisherId) == ugc_name) {
-        std::filesystem::path folder =
-            std::string_view(mod->get().absolutePathZoneFiles);
-        if (folder.filename() == "zone") {
-          folder = folder.parent_path();
-        }
-        if (launcher::workshop_remove_by_path(folder.string(), error)) {
-          lua_pushnil(luaVM);
-          return luaReturnCount_e::ONE;
-        }
-      }
-    } else {
-      error = "Mod could not be found.";
-    }
-  }
-  lua_pushstring(luaVM, error);
   return luaReturnCount_e::ONE;
 }
 
@@ -253,7 +226,6 @@ public:
     static constexpr const luaL_Reg ModsMenuLibrary[] = {
         lua_state::luaL_LoggedReg<"ModsMenu", "GetPreview",
                                   get_preview_image>(),
-        lua_state::luaL_LoggedReg<"ModsMenu", "Delete", delete_mod>(),
         {nullptr, nullptr},
     };
     lua_state::register_library("ModsMenu", ModsMenuLibrary);

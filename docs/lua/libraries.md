@@ -2,6 +2,13 @@
 
 The following Lua libraries are added to the Lua VM.
 
+`FileIO`, `JSON`, `NET`, `game.getappdatapath`, `package.loadlib` and the `io`
+library return nothing unless the player
+[trusts every loaded mod and map](../trusting-mods.md). On a dedicated server,
+so do the `os` functions that reach outside the game. The `debug` library is
+never available. `game.httpget` and `game.httppost` always return an empty
+string, because the game makes no web requests.
+
 ## T7Recharged Compatibility
 
 The following Lua libraries are added to the Lua VM to allow compatibility with
@@ -44,16 +51,17 @@ The `Console` library is added with the following functions.
 
 ### Axios
 
-The `Axios` library is added with the following functions.
+The `Axios` library is added with the following functions. All are stubbed and
+return an empty string, because the game makes no web requests.
 
 - `Get(uri)`
-- `GetEncrypted(uri)` - alias for `Get`
-- `GetRetrieve(uri)` - alias for `Get`
-- `GetUpdate(uri)` - alias for `Get`
-- `GetUpdateEncrypted(uri)` - alias for `Get`
-- `Ping(uri)` - stubbed
+- `GetEncrypted(uri)`
+- `GetRetrieve(uri)`
+- `GetUpdate(uri)`
+- `GetUpdateEncrypted(uri)`
+- `Ping(uri)`
 - `Post(uri, body)`
-- `PostEncrypted(uri, body)` - alias for `Post`
+- `PostEncrypted(uri, body)`
 
 ### MainLUA
 

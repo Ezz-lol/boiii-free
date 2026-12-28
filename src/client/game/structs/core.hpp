@@ -638,6 +638,12 @@ enum ClientNum8_t : int8_t {
   CLIENT_INDEX_8_COUNT = 0x12,
 };
 IMPL_ENUM_OPERATORS(ClientNum8_t);
+
+constexpr bool validate(const ClientNum8_t clientNum) {
+  return clientNum >= ClientNum8_t::CLIENT_INDEX_8_0 &&
+         clientNum < ClientNum8_t::CLIENT_INDEX_8_COUNT;
+}
+
 constexpr const char *serialize(const ClientNum8_t clientNum) {
   return serialize(clientNum == INVALID_CLIENT_INDEX_8
                        ? INVALID_CLIENT_INDEX
@@ -1030,10 +1036,6 @@ constexpr const char *toWorkshopKind(game::ZoneType type) {
   default:
     return "";
   }
-}
-
-constexpr game::ZoneType fromWorkshopKind(const std::string_view &kind) {
-  return kind == "Mod" ? game::ZoneType::MOD : game::ZoneType::USERMAP;
 }
 IMPL_ENUM_OPERATORS(ZoneType);
 

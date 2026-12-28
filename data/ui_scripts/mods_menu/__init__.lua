@@ -12,45 +12,6 @@ end
 
 require("ui.uieditor.widgets.Scrollbars.verticalScrollbar")
 
-CoD.OverlayUtility.AddSystemOverlay("DeleteModConfirmation", {
-  menuName = "SystemOverlay_Compact",
-  title = "DELETE MOD?",
-  description = function(name)
-    return "This permanently deletes ^3" .. name .. "^7 from your PC. You will need to download it again to play it."
-  end,
-  categoryType = CoD.OverlayUtility.OverlayTypes.GenericMessage,
-  [CoD.OverlayUtility.GoBackPropertyName] = CoD.OverlayUtility.DefaultGoBack,
-  listDatasource = function(name, ugcName)
-    DataSources.DeleteModConfirmationList = DataSourceHelpers.ListSetup("DeleteModConfirmationList", function()
-      return {
-        {
-          models = { displayText = "DELETE" },
-          properties = {
-            action = function(_, _, controller, _, menu)
-              GoBack(menu, controller)
-              local failure = ModsMenu.Delete(ugcName)
-              if failure then
-                LuaUtils.UI_ShowErrorMessageDialog(controller, failure)
-              else
-                Mods_RefreshListMods(controller)
-              end
-            end,
-          },
-        },
-        {
-          models = { displayText = "MENU_CANCEL_CAPS" },
-          properties = {
-            action = function(_, _, controller, _, menu)
-              GoBack(menu, controller)
-            end,
-          },
-        },
-      }
-    end, true)
-    return "DeleteModConfirmationList"
-  end,
-})
-
 local ORANGE = { 1, 0.55, 0.1 }
 local TILE_WIDTH = 222
 local TILE_HEIGHT = 160
@@ -339,7 +300,7 @@ LUI.createMenu.MenuModsLoad = function(controller)
 
   local emptyText =
     newText(64, -64, 300, 330, "fonts/RefrigeratorDeluxe-Regular.ttf", Enum.LUIAlignment.LUI_ALIGNMENT_CENTER)
-  emptyText:setText("No mods installed. Subscribe to mods on the Steam Workshop or use the launcher's Workshop tab.")
+  emptyText:setText("No mods installed. Subscribe to mods in the Steam client, or copy them into the mods folder.")
   emptyText:setAlpha(Engine.Mods_Lists_GetInfoEntriesCount(LuaEnums.MODS_BASE_PATH) == 0 and 1 or 0)
   self:addElement(emptyText)
 
@@ -413,31 +374,6 @@ LUI.createMenu.MenuModsLoad = function(controller)
     CoD.Menu.SetButtonLabel(menu, Enum.LUIButton.LUI_KEY_XBX_PSSQUARE, "MENU_REFRESH")
     return true
   end, false)
-
-  self:AddButtonCallbackFunction(
-    list,
-    controller,
-    Enum.LUIButton.LUI_KEY_START,
-    "D",
-    function(element, menu, controller)
-      local model = element:getModel()
-      if model then
-        CoD.OverlayUtility.CreateOverlay(
-          controller,
-          menu,
-          "DeleteModConfirmation",
-          CoD.SafeGetModelValue(model, "name") or "",
-          CoD.SafeGetModelValue(model, "ugcName")
-        )
-      end
-      return true
-    end,
-    function(element, menu)
-      CoD.Menu.SetButtonLabel(menu, Enum.LUIButton.LUI_KEY_START, "Delete")
-      return true
-    end,
-    false
-  )
 
   self:AddButtonCallbackFunction(self, controller, Enum.LUIButton.LUI_KEY_XBY_PSTRIANGLE, "U", function(element)
     if Mods_IsUsingMods() then

@@ -15,6 +15,7 @@
 #include <steam/steam.hpp>
 
 #include <component/asset_limits.hpp>
+#include <component/content_trust.hpp>
 #include <component/workshop/workshop.hpp>
 
 #include <str.hpp>
@@ -296,10 +297,6 @@ void UGC_LoadModByPublisherId_Impl(LocalClientNum_t localClientNum,
   UGCItem *mod =
       UGC_UnwrapOptionalUGCItem(UGC_GetModByPublisherId(publisherId));
   if (mod == nullptr) {
-    if (UGC_DownloadModByPublisherId(publisherId)) {
-      return;
-    }
-
     strscpy(genMod.title, publisherId);
     strscpy(genMod.internalName, publisherId);
     strscpy(genMod.publisherId, publisherId);
@@ -320,6 +317,10 @@ void UGC_LoadModByPublisherId_Impl(LocalClientNum_t localClientNum,
     genMod.type = ZoneType::MOD;
     mod = &genMod;
   }
+  if (!content_trust::allow_load(ZoneType::MOD, mod)) {
+    return;
+  }
+
   // PATCH: load asset pool configuration from zone tree
   UGC_LoadItem_PrepareAssetPool(mod->absolutePathZoneFiles);
 
@@ -552,7 +553,8 @@ UGCItem *UGC_LoadUsermapByPublisherId_Impl(const char *publisherId) {
     UGC_LoadItem_PrepareAssetPool(usermap->absolutePathZoneFiles);
   }
   UGC_SetActiveUsermap(usermap);
-  return usermap;
+  // It is not set if content_trust refused to load it
+  return active_usermap->publisherId[0] ? usermap : nullptr;
 }
 
 int32_t UGC_ZoneSourcePath_Impl(const char *name, const char *extension,

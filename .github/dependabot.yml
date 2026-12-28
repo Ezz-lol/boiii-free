@@ -1,11 +1,15 @@
 version: 2
 updates:
-  - package-ecosystem: gitsubmodule
+  # Proposes newer versions of the actions used in .github/workflows. Nothing is
+  # merged automatically: read what changed in an action before accepting it.
+  #
+  # Submodules are left out on purpose. Their code goes into boiii.exe, so they
+  # are only updated by hand, after a review.
+  - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: "monthly"
-    open-pull-requests-limit: 10
-    exclude-paths:
-      # Purposely set to commit matching Steam API version
-      # used in the engine. Should not be updated.
-      - "deps/SteamworkSDK"
+    # Skip brand-new releases, so a bad one can be noticed first.
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5

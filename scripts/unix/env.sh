@@ -184,38 +184,6 @@ readlink_recursive() {
 	fi
 }
 
-first_in_dir() {
-	local search_dir
-	search_dir="$(normalize_path "$1")"
-	shift
-	local search_files
-	search_files=()
-	while [ "$#" -gt 0 ]; do
-		search_files+=("$1")
-		shift
-	done
-
-	if [ -z "$search_dir" ]; then
-		echo "Error: No search directory provided to first_in_dir." >&2
-		return 1
-	fi
-
-	if [ "${#search_files[@]}" -eq 0 ]; then
-		echo "Error: No search files provided to first_in_dir." >&2
-		return 1
-	fi
-
-	for search_filename in "${search_files[@]}"; do
-		search_dir_file="${search_dir}/${search_filename}"
-		if [ -e "$search_dir_file" ]; then
-			normalize_path "$search_dir_file"
-			return 0
-		fi
-	done
-
-	return 1
-}
-
 have_application() {
 	command -v "$1" >/dev/null 2>&1
 }
@@ -229,22 +197,6 @@ is_gnu() {
 		version_output="$(to_lowercase "$version_output")"
 		if [[ "$version_output" == *"gnu"* ]] || [[ "$version_output" == *"free software foundation"* ]]; then
 			return 0
-		fi
-	fi
-
-	return 1
-}
-
-is_llvm() {
-	local application="$1"
-
-	if [ -n "$application" ] && have_application "$application"; then
-		local version_output
-		version_output="$("$application" --version 2>&1 || true)"
-		if [ -n "$version_output" ]; then
-			if [[ "$version_output" == *"LLVM version"* ]] || [[ "$version_output" == *"clang version"* ]]; then
-				return 0
-			fi
 		fi
 	fi
 
@@ -285,32 +237,6 @@ normalize_path() {
 	fi
 }
 
-resolve_path() {
-	local path_to_resolve
-	path_to_resolve=""
-
-	if [ "$#" -gt 0 ]; then
-		path_to_resolve="$1"
-	else
-		path_to_resolve="$(cat -)"
-	fi
-
-	if [ -z "$path_to_resolve" ]; then
-		echo "Error: No path provided to resolve_path." >&2
-		return 1
-	fi
-
-	local resolved
-	resolved="$(command -v "$path_to_resolve" 2>/dev/null || true)"
-	if [ -z "$resolved" ]; then
-		echo "Error: Could not resolve path for '$path_to_resolve'." >&2
-		return 1
-	fi
-
-	normalize_path "$resolved"
-	return 0
-}
-
 ext() {
 	local file_path
 	file_path=""
@@ -334,52 +260,6 @@ ext() {
 	fi
 }
 
-stem() {
-	local file_path
-
-	if [ "$#" -gt 0 ]; then
-		file_path="$1"
-	else
-		file_path="$(cat -)"
-	fi
-
-	local filename
-	filename="${file_path##*/}"
-
-	echo "${filename%%.*}"
-}
-
-starts_with() {
-	local str
-	local prefix
-
-	case "$#" in
-	2)
-		str="$1"
-		prefix="$2"
-		;;
-	1)
-		prefix="$1"
-		str="$(cat -)"
-		;;
-	*)
-		echo "Usage: starts_with <prefix>  (or: printf '%s' <str> | starts_with <prefix>)" >&2
-		return 1
-		;;
-	esac
-
-	if [ -z "$str" ]; then
-		echo "Error: No string provided to starts_with." >&2
-		return 1
-	fi
-	if [ -z "$prefix" ]; then
-		echo "Error: No prefix provided to starts_with." >&2
-		return 1
-	fi
-
-	[[ "$str" == "$prefix"* ]]
-}
-
 # shellcheck disable=SC2120
 to_lowercase() {
 	local input_str
@@ -392,19 +272,6 @@ to_lowercase() {
 	fi
 
 	echo "${input_str,,}"
-}
-
-to_uppercase() {
-	local input_str
-	input_str=""
-
-	if [ "$#" -gt 0 ]; then
-		input_str="$1"
-	else
-		input_str="$(cat -)"
-	fi
-
-	echo "${input_str^^}"
 }
 
 # Returns the absolute path of the directory containing this script
@@ -532,123 +399,4 @@ chdir() {
 	cd "$init_pwd" >/dev/null 2>&1 || true
 
 	return "$return_code"
-}
-
-# MacOS `realpath` does not support the `--relative-to` argument.
-# We use this instead to ensure we are not reliant on this GNU extension.
-relative_path() {
-	local relative_to="$1"
-	local path="$2"
-
-	# Guard against empty paths preventing pipeline hangs
-	if [ -z "$relative_to" ] || [ -z "$path" ]; then
-		echo "."
-		return 1
-	fi
-
-	# Safely resolve absolute paths (avoids realpath errors on missing files)
-	if [ -e "$relative_to" ] || [ -L "$relative_to" ]; then
-		relative_to="$(normalize_path "$relative_to")"
-	elif [[ "$relative_to" != /* ]]; then
-		relative_to="$(normalize_path "$PWD")/${relative_to#./}"
-	fi
-
-	if [ -e "$path" ] || [ -L "$path" ]; then
-		path="$(normalize_path "$path")"
-	elif [[ "$path" != /* ]]; then
-		path="$(normalize_path "$PWD")/${path#./}"
-	fi
-
-	local common_prefix="$path"
-
-	# Find the longest common leading subdirectory prefix safely
-	while [[ "${relative_to}/" != "${common_prefix%/}/"* ]]; do
-		common_prefix="${common_prefix%/*}"
-		[ -z "$common_prefix" ] && common_prefix="/"
-	done
-
-	# Get the non-common remaining segments of both paths, stripping leading slashes
-	local path_remainder="${path#"$common_prefix"}"
-	path_remainder="${path_remainder#/}"
-	local relative_to_remainder="${relative_to#"$common_prefix"}"
-	relative_to_remainder="${relative_to_remainder#/}"
-
-	local result=""
-
-	# For directory directory remaining in relative_to, climb up one directory ('../')
-	if [ -n "$relative_to_remainder" ]; then
-		local p="$relative_to_remainder"
-		while [[ "$p" == */* ]]; do
-			result="../$result"
-			p="${p#*/}"
-		done
-		result="../$result"
-	fi
-
-	result="${result}${path_remainder}"
-
-	# Strip trailing slash(es) if result non-empty
-	result="${result%/}"
-	echo "${result:-.}"
-}
-
-# MacOS `ln` does not support the `--relative` argument.
-# We use this instead to ensure we are not reliant on this GNU extension.
-lnrs() {
-	if [ "$#" -ne 2 ]; then
-		echo "Usage: lnrs <target> <link_path>" >&2
-		return 1
-	fi
-
-	local target="$1"
-	local link_path="$2"
-	local link_dir
-	local link_name
-
-	# If link_path is a directory, link becomes file with basename of target
-	# within the directory. Matches behaviour of `ln`.
-	if [ -d "$link_path" ]; then
-		link_dir="$link_path"
-		link_name="$(basename "$target")"
-	else
-		link_dir="$(dirname "$link_path")"
-		link_name="$(basename "$link_path")"
-	fi
-
-	local rel_path
-	rel_path="$(relative_path "$link_dir" "$target")"
-
-	chdir "$link_dir" \
-		ln -s "$rel_path" "$link_name"
-}
-
-host_triple() {
-	if have_application "clang"; then
-		clang -dumpmachine
-	elif have_application "gcc"; then
-		gcc -dumpmachine
-	elif have_application "rustc"; then
-		rustc -vV | sed -n 's/^host: //p'
-	elif have_application uname; then
-		echo "$(uname -m)-unknown-$(uname -s | to_lowercase)"
-	fi
-}
-
-tree_depth() {
-	local target_dir
-	local depth
-
-	target_dir="$(normalize_path "${1:-.}")" || return 1
-
-	if [ ! -d "$target_dir" ]; then
-		echo "Error: Directory '$target_dir' not found." >&2
-		return 1
-	fi
-
-	depth="$(
-		chdir "$target_dir" find . -type d -print |
-			awk -F/ '{ d=NF-1; if (d>max) max=d } END { print max+0 }'
-	)" || return 1
-
-	echo "$((depth + 1))"
 }

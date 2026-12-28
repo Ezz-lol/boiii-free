@@ -422,13 +422,6 @@ DataSources.ServerBrowserCategories = ListHelper_SetupDataSource("ServerBrowserC
 
   table.insert(tabs, {
     models = {
-      tabName = "MENU_FRIENDS_CAPS",
-      serverType = Enum.SteamServerRequestType.STEAM_SERVER_REQUEST_TYPE_FRIENDS,
-    },
-  })
-
-  table.insert(tabs, {
-    models = {
       tabName = "MENU_FAVORITES_CAPS",
       serverType = Enum.SteamServerRequestType.STEAM_SERVER_REQUEST_TYPE_FAVORITES,
     },
@@ -687,7 +680,8 @@ CoD.ServerBrowserRowInternal.new = function(menu, controller)
   name:linkToElementModel(self, "name", true, function(model)
     local _name = Engine.GetModelValue(model)
     if _name then
-      name.textBox:setText(Engine.Localize(_name))
+      -- Chosen by the host, so it must not be looked up as a text of the game
+      name.textBox:setText(_name)
     end
   end)
   self:addElement(name)
@@ -1072,7 +1066,7 @@ if SB.CreateLobbyBrowser then
     end
     pcall(function()
       if self.Tabs and self.Tabs.Tabs and self.Tabs.Tabs.grid then
-        self.Tabs.Tabs.grid:setHorizontalCount(10)
+        self.Tabs.Tabs.grid:setHorizontalCount(9)
       end
     end)
     addSearch(self, ...)

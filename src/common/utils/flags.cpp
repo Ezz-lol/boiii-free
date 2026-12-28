@@ -82,17 +82,8 @@ std::vector<std::string> remove_engine_args(int32_t argc, char *argv[]) {
 
 int32_t parse_flags(int argc, char *argv[]) {
   const std::vector<std::string> filtered_args = remove_engine_args(argc, argv);
-  program.add_argument("-unsafe-lua", "--unsafe-lua")
-      .help("Allow mods to use unsafe Lua functions (required for some mods "
-            "like All-Around Enhancement)")
-      .default_value(false)
-      .implicit_value(true);
   program.add_argument("-dedicated", "--dedicated")
       .help("Launch as a dedicated server")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-beta", "--beta")
-      .help("Launch a dedicated server on the beta update channel")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-nosteam", "--nosteam")
@@ -129,32 +120,11 @@ int32_t parse_flags(int argc, char *argv[]) {
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-launch", "--launch")
-      .help("Start the game immediately, skipping some launcher UI and "
-            "pre-checks")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-no-mod-update", "--no-mod-update")
-      .help("Don't update the dedicated server's Workshop mod on startup")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-noupdate", "--noupdate")
-      .help("Disable automatic updates (not recommended)")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-update", "--update")
-      .help("Force enable updates (including host binary in debug builds)")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-norelaunch", "--norelaunch")
-      .help("Skip automatic relaunch after updates")
+      .help("Start the game immediately, without showing the launcher")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-headless", "--headless")
       .help("Run in headless mode (no GUI)")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-plugins", "--plugins")
-      .help("Load additional plugins from the `plugins/` directory")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-trimlogs", "--trimlogs")
@@ -162,7 +132,7 @@ int32_t parse_flags(int argc, char *argv[]) {
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-keep-launcher", "--keep-launcher")
-      .help("Keep the launcher process running after starting the game")
+      .help("Keep the launcher window open after starting the game")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-noconsole", "--noconsole")
@@ -195,10 +165,6 @@ int32_t parse_flags(int argc, char *argv[]) {
   program.add_argument("-dump", "--dump")
       .help("Dump game or server executable to file in containing directory "
             "after Arxan unpack")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-noplugins", "--noplugins")
-      .help("Disable plugin load.")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-nouiscripts", "--nouiscripts")
@@ -267,12 +233,6 @@ int32_t parse_flags(int argc, char *argv[]) {
             "engine modifications.")
       .default_value(false)
       .implicit_value(true);
-  program.add_argument("-master-servers", "--master-servers")
-      .help("Specifies master servers used by the game, comma-separated. "
-            "Overrides the list provided in "
-            "boiii_players/user/master_servers.txt if present.")
-      .default_value(std::string(""));
-
   program.add_argument("-scriptdata-path", "--scriptdata-path")
       .help("Path of root directory used for filesystem access in GSC and CSC "
             "scripts.")

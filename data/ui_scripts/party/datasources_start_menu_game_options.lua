@@ -11,8 +11,8 @@ local function isLocalGameHost()
   return Engine.IsLobbyHost(Enum.LobbyType.LOBBY_TYPE_GAME) and not connectedToDedicated
 end
 
-local function friendsPartyLabel()
-  if Engine.DvarBool(nil, "friends_open") then
+local function partyLabel()
+  if Engine.DvarBool(nil, "party_open") then
     return "^2PARTY IS OPEN"
   end
   return "^1PARTY IS CLOSED"
@@ -27,10 +27,10 @@ end
 local function addHostOptions(options)
   table.insert(options, {
     models = {
-      displayText = friendsPartyLabel(),
+      displayText = partyLabel(),
       action = function(self, element, controller)
-        Engine.ExecNow(controller, "friends_open")
-        Engine.SetModelValue(Engine.GetModel(element:getModel(), "displayText"), friendsPartyLabel())
+        Engine.ExecNow(controller, "party_open")
+        Engine.SetModelValue(Engine.GetModel(element:getModel(), "displayText"), partyLabel())
       end,
     },
   })

@@ -51,7 +51,7 @@ std::string explain_zone(const std::string &zone) {
   return std::format(
       "^1A required game file is missing or damaged (zone '{}' "
       "was not found).\n^3Fix: ^7If it belongs to a Workshop map or "
-      "mod, re-download it. Otherwise: {}",
+      "mod, reinstall it. Otherwise: {}",
       zone, VERIFY_FILES);
 }
 
@@ -90,7 +90,7 @@ void Sys_Error_Explained(const std::string &help, const char *fmt,
 std::string explain_default_asset(const char *asset, const char *type) {
   return std::format(
       "^1The game is missing a file it needs: '{}' ({}).\n^3Fix: ^7If you are "
-      "playing a Workshop map or mod, re-download or update it. Otherwise: {}",
+      "playing a Workshop map or mod, reinstall or update it. Otherwise: {}",
       asset, std::string_view(asset).ends_with(".lua") ? "a UI script" : type,
       VERIFY_FILES);
 }
@@ -198,7 +198,7 @@ constexpr char HELP_SCRIPT_STRINGS[] =
 constexpr char HELP_MISSING_SCRIPT_FUNCTION[] =
     "^1A script calls a function that does not exist. The map or mod scripts "
     "are incomplete, or a mod does not match the map.\n^3Fix: ^7Update or "
-    "re-download the map and mods, and only combine mods made to work "
+    "reinstall the map and mods, and only combine mods made to work "
     "together.";
 constexpr char HELP_GAME_MISMATCH[] =
     "^1Your game and the server are not running the same mod or "
@@ -215,22 +215,22 @@ constexpr char HELP_RELIABLE_CYCLED_OUT[] =
     "a server script/mod sending too many updates at once. Join again. If it "
     "keeps happening on this server, the server or its mods are the cause.";
 constexpr char HELP_MISSING_MAP[] =
-    "^1You do not have the map this server is running.\n^3Fix: ^7Download it "
-    "from the Steam Workshop or the launcher's Workshop tab, then join again.";
+    "^1You do not have the map this server is running.\n^3Fix: ^7Subscribe to "
+    "it in the Steam client or copy the host's files, then join again.";
 constexpr char HELP_MISSING_MOD[] =
-    "^1This server uses a mod you do not have installed.\n^3Fix: ^7Download it "
-    "from the Steam Workshop or the launcher's Workshop tab, then join again.";
+    "^1This server uses a mod you do not have installed.\n^3Fix: ^7Subscribe "
+    "to it in the Steam client or copy the host's files, then join again.";
 constexpr char HELP_ZONE_LIMIT[] =
     "^1Too many map and mod files are loaded at once.\n^3Fix: ^7Unload the "
     "current mod or use fewer mods together.";
 constexpr char HELP_INVALID_FILE[] =
     "^1A game file is missing or damaged.\n^3Fix: ^7If it belongs to a "
-    "Workshop map or mod, re-download it. Otherwise: Verify the game files in "
+    "Workshop map or mod, reinstall it. Otherwise: Verify the game files in "
     "Steam (Black Ops III > Properties > Installed Files > Verify integrity of "
     "game files).";
 constexpr char HELP_DAMAGED_FASTFILE[] =
     "^1A game data file (fast file) is damaged or incomplete.\n^3Fix: ^7If it "
-    "belongs to a Workshop map or mod, re-download it. Otherwise: Verify the "
+    "belongs to a Workshop map or mod, reinstall it. Otherwise: Verify the "
     "game files in Steam (Black Ops III > Properties > Installed Files > "
     "Verify integrity of game files).";
 constexpr char HELP_OUT_OF_MEMORY[] =

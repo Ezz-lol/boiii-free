@@ -1,5 +1,6 @@
 #pragma once
 
+#include <component/content_trust.hpp>
 #include <component/lua/ui_scripting.hpp>
 #include <game/game.hpp>
 #include <utils/concurrency.hpp>
@@ -35,16 +36,10 @@ inline void register_library(const char *name, const luaL_Reg *lib) {
   custom_libs.access([name, &lib](libmap_t &libs) { libs[name] = lib; });
 }
 
+// Does nothing unless the owner trusts every loaded mod and custom map
 template <lua_CFunction &func>
 luaReturnCount_e unsafe_function(lua_State *luaVM) {
-  if (game::is_server() ||
-      ui_scripting::unsafe_lua_approved_for_session.load(
-          std::memory_order_acquire) ||
-      ui_scripting::show_unsafe_lua_dialog()) {
-    return func(luaVM);
-  }
-
-  return luaReturnCount_e::NONE;
+  return content_trust::lua_unlocked() ? func(luaVM) : luaReturnCount_e::NONE;
 }
 
 template <const char *Library, const char *Name, lua_CFunction *func>

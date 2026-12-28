@@ -368,6 +368,23 @@ DataSources.BoiiiQuickSettingsGame = DataSourceHelpers.ListSetup("BoiiiQuickSett
 
   table.insert(
     optionsTable,
+    CoD.OptionsUtility.CreateDvarSettings(
+      controller,
+      "Visible on Local Network",
+      "Show games you host in the server browser of other PCs on your network. When disabled, players can still join by IP address.",
+      "QuickSettings_sv_lanDiscoverable",
+      "sv_lanDiscoverable",
+      {
+        { option = "MENU_DISABLED", value = 0 },
+        { option = "MENU_ENABLED", value = 1, default = true },
+      },
+      nil,
+      updateDvar
+    )
+  )
+
+  table.insert(
+    optionsTable,
     toggle(
       controller,
       "boiii_allowCheats",

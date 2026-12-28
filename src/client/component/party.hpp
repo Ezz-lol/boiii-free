@@ -11,7 +11,7 @@ using query_callback =
     std::function<void(bool success, const game::net::netadr_t &host,
                        const utils::info_string &info, uint32_t ping)>;
 
-// Connect directly without passing through the console/browser route hook.
+// Connect without passing through the connect command
 void connect(const game::net::netadr_t &target);
 
 void query_server(const game::net::netadr_t &host, query_callback callback);
@@ -23,8 +23,6 @@ bool is_host(const game::net::netadr_t &addr);
 
 void join_session(const game::net::netadr_t &addr, const std::string &hostname,
                   uint64_t xuid, game::eModes mode);
-
-uint16_t get_local_port();
 
 std::string get_server_hostname();
 int get_server_max_clients();

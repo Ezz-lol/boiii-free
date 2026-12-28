@@ -10,6 +10,8 @@
 
 #include "game/utils.hpp"
 
+#include <component/network_password.hpp>
+
 #include "handler.hpp"
 
 namespace game {
@@ -21,6 +23,13 @@ namespace {
 LobbyNetworkMode get_join_network_mode() {
   return game::is_client() ? LobbyNetworkMode::LIVE
                            : base::LobbyBase_GetNetworkMode();
+}
+
+// The two messages that get another PC into our lobby both ask this, so having
+// the lobby's keys isn't enough to skip the network password
+bool may_join(const net::netadr_t *fromAdr) {
+  return fromAdr == nullptr ? !network_password::is_password_set()
+                            : network_password::may_join(*fromAdr);
 }
 } // namespace
 
@@ -149,6 +158,10 @@ void HandleDemoState(ControllerIndex_t controllerIndex, net::netadr_t *fromAdr,
 // Host <- Client
 void HandleMemberInfo(ControllerIndex_t controllerIndex, net::netadr_t *fromAdr,
                       XUID fromXUID, LobbyMsg *lobbyMsg) {
+  if (!may_join(fromAdr)) {
+    return;
+  }
+
   Msg_JoinMemberInfo msgData{};
 
   if (msgData.package(*lobbyMsg)) {
@@ -239,6 +252,9 @@ void HandleServerInfo(ControllerIndex_t controllerIndex, net::netadr_t *fromAdr,
 void HandleJoinRequest(ControllerIndex_t controllerIndex,
                        net::netadr_t *fromAdr, XUID fromXUID,
                        LobbyMsg *lobbyMsg) {
+  if (!may_join(fromAdr)) {
+    return;
+  }
 
   ControllerIndex_t activeControllerIndex = controllerIndex;
   net::netadr_t targetAdr = {};
@@ -639,7 +655,9 @@ void Host_HandleClientContent(ControllerIndex_t controllerIndex,
       session::SessionClient *const clientByXuid =
           session::LobbySession_GetClientByXuid(session, fromXUID);
 
-      if (clientByXuid != nullptr && clientByXuid->activeClient != nullptr) {
+      // PATCH: validate content type
+      if (validate(contentType) && clientByXuid != nullptr &&
+          clientByXuid->activeClient != nullptr) {
         clientcontent::ClientContent *clientContent =
             active::LobbyActiveList_GetClientContent(
                 clientByXuid->activeClient);
@@ -872,7 +890,11 @@ void HandleClientReliableData(ControllerIndex_t controllerIndex,
         session::LobbySession_SetPlatformSessionID(session,
                                                    msgData.platformSessionID);
       }
-      if ((msgData.dataMask & (1ul << 2)) != 0) {
+      // PATCH: the host did this for anyone, so any player could throw out any
+      // other. Only the leader may; the rest can only disconnect themselves.
+      if ((msgData.dataMask & (1ul << 2)) != 0 &&
+          (session->leader.xuid == fromXUID ||
+           msgData.disconnectClientXuid == fromXUID)) {
         lobby::host::LobbyHostMsg_SendDisconnectClient(
             controllerIndex, msgData.lobbyType, msgData.disconnectClientXuid,
             msgData.disconnectClient);
@@ -949,7 +971,12 @@ void HandleClientReliableData(ControllerIndex_t controllerIndex,
                   if (validate(itemVoteType)) {
                     clientData.pregameState =
                         LobbyClientPregameState::SELECTING;
-                  } else if (msgData.itemVote.voteType != VoteType::INVALID) {
+                  } else if (msgData.itemVote.voteType != VoteType::INVALID &&
+                             lobbyGame.pregameVoteCount <
+                                 std::size(lobbyGame.pregameVotes)) {
+                    // PATCH: the per-client limit alone doesn't bound the
+                    // shared list, as votes can outlive the client who cast
+                    // them
                     ++clientData.itemVoteCount;
                     lobbyGame.pregameVotes[lobbyGame.pregameVoteCount] =
                         msgData.itemVote;
@@ -1715,7 +1742,9 @@ void Client_HandleClientContent(ControllerIndex_t controllerIndex,
 
     session::SessionClient *const client =
         session::LobbySession_GetClientByXuid(session, msgData.clientXUID);
-    if (client != nullptr && client->activeClient != nullptr) {
+    // PATCH: validate content type
+    if (validate(contentType) && client != nullptr &&
+        client->activeClient != nullptr) {
       clientcontent::ClientContent *const content =
           active::LobbyActiveList_GetClientContent(client->activeClient);
 

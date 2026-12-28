@@ -1,10 +1,11 @@
 #include <std_include.hpp>
 
+#pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "user32.lib")
 #pragma comment(lib, "shlwapi.lib")
 #pragma comment(lib, "ntdll.lib")
 #pragma comment(lib, "ws2_32.lib")
-#pragma comment(lib, "urlmon.lib")
 #pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "d3d11.lib")

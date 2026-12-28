@@ -33,20 +33,29 @@ local quickSettingsButton = {
   customId = "btnQuickSettings",
 }
 
-local function friendsPartyLabel()
-  if Engine.DvarBool(nil, "friends_open") then
+local function partyLabel()
+  if Engine.DvarBool(nil, "party_open") then
     return "^2PARTY IS OPEN"
   end
   return "^1PARTY IS CLOSED"
 end
 
-local friendsPartyButton = {
-  stringRef = friendsPartyLabel(),
+local partyButton = {
+  stringRef = partyLabel(),
   action = function(self, element, controller, param, menu)
-    Engine.ExecNow(controller, "friends_open")
-    Engine.SetModelValue(Engine.GetModel(element:getModel(), "displayText"), friendsPartyLabel())
+    Engine.ExecNow(controller, "party_open")
+    Engine.SetModelValue(Engine.GetModel(element:getModel(), "displayText"), partyLabel())
   end,
-  customId = "btnFriendsParty",
+  customId = "btnOpenParty",
+}
+
+local serverBrowserButton = {
+  stringRef = "MENU_SERVER_BROWSER_CAPS",
+  action = function(self, element, controller, param, menu)
+    SetPerControllerTableProperty(controller, "disableGameSettingsOptions", true)
+    OpenPopup(menu, "LobbyServerBrowserOnline", controller)
+  end,
+  customId = "btnDedicated",
 }
 
 local function isLobbyLeader(controller)
@@ -87,10 +96,24 @@ local function appendButton(controller, buttonTable, button)
   end
 end
 
+-- The server browser finds games on the local network, so the Play Local menus
+-- need it too, not only the ones under Play Online
+local function addLanServerBrowserButton(controller, menuId, buttonTable)
+  local targets = LobbyData.UITargets
+  if
+    menuId == targets.UI_MPLOBBYLANGAME.id
+    or menuId == targets.UI_ZMLOBBYLANGAME.id
+    or (targets.UI_CPLOBBYLANGAME and menuId == targets.UI_CPLOBBYLANGAME.id)
+  then
+    appendButton(controller, buttonTable, serverBrowserButton)
+  end
+end
+
 local function addModButtons(controller, menuId, buttonTable)
   if isMainLobby(menuId) then
     appendButton(controller, buttonTable, quickSettingsButton)
   end
+  addLanServerBrowserButton(controller, menuId, buttonTable)
 
   local isLeader = isLobbyLeader(controller)
   if
@@ -103,8 +126,8 @@ local function addModButtons(controller, menuId, buttonTable)
       CoD.LobbyButtons.CP_SELECT_MISSION,
     }) do
       if utils.GetButtonIndex(buttonTable, anchor) then
-        friendsPartyButton.stringRef = friendsPartyLabel()
-        appendButton(controller, buttonTable, friendsPartyButton)
+        partyButton.stringRef = partyLabel()
+        appendButton(controller, buttonTable, partyButton)
         break
       end
     end
@@ -135,7 +158,7 @@ require("datasources_start_menu_tabs")
 require("datasources_change_map_categories")
 
 CoD.LobbyButtons.QUICK_SETTINGS = quickSettingsButton
-CoD.LobbyButtons.FRIENDS_PARTY = friendsPartyButton
+CoD.LobbyButtons.OPEN_PARTY = partyButton
 require("datasources_gamesettingsflyout_buttons")
 
 CoD.LobbyButtons.PLAY_LOCAL.stringRef = "^1" .. Engine.Localize("MENU_PLAY_LOCAL_CAPS")
@@ -148,56 +171,12 @@ CoD.LobbyButtons.MP_PUBLIC_MATCH = {
   customId = "btnPublicMatch",
 }
 
--- Combat Training is the stock Find Match button, so both use the same playlist picker. Remember which one opened it
-local function openPlaylists(findMatch)
-  return function(self, element, controller, param, menu)
-    CoD.perController[controller].findMatch = findMatch
-    OpenFindMatch(self, element, controller, param, menu)
-  end
-end
-
+-- The stock Find Match button starts a match against bots
 CoD.LobbyButtons.MP_FIND_MATCH = {
   stringRef = "MPUI_BASICTRAINING_CAPS",
-  action = openPlaylists(false),
+  action = OpenFindMatch,
   customId = "btnFindMatch",
 }
-
-CoD.LobbyButtons.MP_QUICK_MATCH = {
-  stringRef = "MPUI_FIND_MATCH_CAPS",
-  action = openPlaylists(true),
-  customId = "btnQuickMatch",
-}
-
--- Playlist entries name their gametype with an hs_ or hc_ (hardcore) prefix, and Free-for-All by another name than its
--- gametype's
-local PLAYLIST_GAMETYPES = {
-  ffa = "dm",
-}
-
-local function playlistGametype(controller, index)
-  local value = Engine.GetPlaylistGameType(controller, index)
-  if not value then
-    return nil
-  end
-  local prefix, entry = value:match("^(%w+)_(.+)$")
-  local name = PLAYLIST_GAMETYPES[entry] or entry
-  if not name or Engine.StructTableLookupString(CoDShared.gametypesStructTable, "name", name, "name") ~= name then
-    return nil
-  end
-  return name, prefix == "hc"
-end
-
-local playlistSelected = PlaylistSelected
-PlaylistSelected = function(self, element, controller)
-  if not CoD.perController[controller].findMatch or not element.playlist then
-    return playlistSelected(self, element, controller)
-  end
-  CoD.perController[controller].findMatch = false
-
-  local gametype, hardcore = playlistGametype(controller, element.playlist.index)
-  Engine.Exec(controller, string.format("quickmatch %s %d", gametype or "any", hardcore and 1 or 0))
-  return playlistSelected(self, element, controller)
-end
 
 CoD.LobbyButtons.STEAM_STORE = {
   stringRef = "MENU_STORE_CAPS",
@@ -246,14 +225,7 @@ CoD.LobbyButtons.GameSettingsFlyoutMP = {
   customId = "btnGameSettingsFlyoutMPCustom",
 }
 
-CoD.LobbyButtons.SERVER_BROWSER = {
-  stringRef = "MENU_SERVER_BROWSER_CAPS",
-  action = function(self, element, controller, param, menu)
-    SetPerControllerTableProperty(controller, "disableGameSettingsOptions", true)
-    OpenPopup(menu, "LobbyServerBrowserOnline", controller)
-  end,
-  customId = "btnDedicated",
-}
+CoD.LobbyButtons.SERVER_BROWSER = serverBrowserButton
 
 local shouldShowMapVote = enableLobbyMapVote
 local lobbyMapVote = function(lobbyMapVoteIsEnabled)
@@ -262,7 +234,7 @@ local lobbyMapVote = function(lobbyMapVoteIsEnabled)
   end
 end
 
-local function addFriendsPartyButton(controller, menuId, buttonTable, isLeader)
+local function addPartyButton(controller, menuId, buttonTable, isLeader)
   if
     (isLeader ~= 1 and isLeader ~= true)
     or Engine.GetLobbyNetworkMode() == Enum.LobbyNetworkMode.LOBBY_NETWORKMODE_LAN
@@ -276,40 +248,12 @@ local function addFriendsPartyButton(controller, menuId, buttonTable, isLeader)
   }) do
     local index = utils.GetButtonIndex(buttonTable, anchor)
     if index then
-      CoD.LobbyButtons.FRIENDS_PARTY.stringRef = friendsPartyLabel()
-      utils.AddSmallButton(controller, buttonTable, CoD.LobbyButtons.FRIENDS_PARTY, index + 1)
+      CoD.LobbyButtons.OPEN_PARTY.stringRef = partyLabel()
+      utils.AddSmallButton(controller, buttonTable, CoD.LobbyButtons.OPEN_PARTY, index + 1)
       buttonTable[index + 1].isLastButtonInGroup = buttonTable[index].isLastButtonInGroup
       buttonTable[index].isLastButtonInGroup = false
       return
     end
-  end
-end
-
-local function isQuickMatchLobby()
-  return LobbyData.GetLobbyNav() == LobbyData.UITargets.UI_MPLOBBYONLINEPUBLICGAME.id
-    and Engine.DvarBool(nil, "quickmatch_active")
-end
-
-local isReadyUpVisible = IsReadyUpVisible
-IsReadyUpVisible = function(element, controller)
-  return isReadyUpVisible(element, controller) or isQuickMatchLobby()
-end
-
-if CoD.LobbyMember then
-  local lobbyMemberNew = CoD.LobbyMember.new
-  CoD.LobbyMember.new = function(menu, controller)
-    local self = lobbyMemberNew(menu, controller)
-    for _, state in ipairs({ "DefaultState", "IsSelf" }) do
-      for name, clip in pairs(self.clipsPerState[state] or {}) do
-        self.clipsPerState[state][name] = function(...)
-          clip(...)
-          if isQuickMatchLobby() then
-            self.LobbyMemberReady:setAlpha(1)
-          end
-        end
-      end
-    end
-    return self
   end
 end
 
@@ -333,7 +277,8 @@ local addCustomButtons = function(controller, menuId, buttonTable, isLeader)
     utils.AddSmallButton(controller, buttonTable, CoD.LobbyButtons.QUICK_SETTINGS)
   end
 
-  addFriendsPartyButton(controller, menuId, buttonTable, isLeader)
+  addPartyButton(controller, menuId, buttonTable, isLeader)
+  addLanServerBrowserButton(controller, menuId, buttonTable)
 
   if menuId == LobbyData.UITargets.UI_MPLOBBYONLINECUSTOMGAME.id then
     utils.AddSpacer(buttonTable)
@@ -362,31 +307,10 @@ local addCustomButtons = function(controller, menuId, buttonTable, isLeader)
   end
 
   if menuId == LobbyData.UITargets.UI_MPLOBBYONLINE.id then
-    utils.AddSmallButton(
-      controller,
-      buttonTable,
-      CoD.LobbyButtons.MP_QUICK_MATCH,
-      utils.GetButtonIndex(buttonTable, CoD.LobbyButtons.MP_FIND_MATCH)
-    )
     shouldShowMapVote = enableLobbyMapVote
     if enableLargeServerBrowserButton then
       utils.AddLargeButton(controller, buttonTable, CoD.LobbyButtons.SERVER_BROWSER, 1)
     end
-  elseif menuId == LobbyData.UITargets.UI_MPLOBBYONLINEPUBLICGAME.id and Engine.DvarBool(nil, "quickmatch_active") then
-    for i = #buttonTable, 1, -1 do
-      table.remove(buttonTable, i)
-    end
-    for _, button in ipairs({
-      CoD.LobbyButtons.ZM_READY_UP,
-      CoD.LobbyButtons.MP_CAC,
-      CoD.LobbyButtons.MP_SPECIALISTS,
-      CoD.LobbyButtons.MP_SCORESTREAKS,
-    }) do
-      utils.AddSmallButton(controller, buttonTable, button)
-    end
-
-    lobbyMapVote(shouldShowMapVote)
-    shouldShowMapVote = false
   elseif menuId == LobbyData.UITargets.UI_MPLOBBYONLINEPUBLICGAME.id then
     utils.RemoveButton(buttonTable, CoD.LobbyButtons.MP_PUBLIC_LOBBY_LEADERBOARD)
 

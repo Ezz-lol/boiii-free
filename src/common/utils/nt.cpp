@@ -1,7 +1,6 @@
 #include "nt.hpp"
 
 #include <lmcons.h>
-#include <shellapi.h>
 
 #include "string.hpp"
 
@@ -278,68 +277,6 @@ std::string load_resource(const int id) {
   }
 
   return {static_cast<LPSTR>(LockResource(handle)), SizeofResource(lib, res)};
-}
-
-void relaunch_self() {
-  const library self = library::get_by_address(relaunch_self);
-
-  STARTUPINFOA startup_info;
-  PROCESS_INFORMATION process_info;
-
-  ZeroMemory(&startup_info, sizeof(startup_info));
-  ZeroMemory(&process_info, sizeof(process_info));
-  startup_info.cb = sizeof(startup_info);
-
-  char current_dir[MAX_PATH];
-  GetCurrentDirectoryA(sizeof(current_dir), current_dir);
-
-  const std::string exe_path = self.get_path().generic_string();
-  std::string command_line = "\"" + exe_path + "\"";
-
-  int32_t num_args = 0;
-  LPWSTR *const argv = CommandLineToArgvW(GetCommandLineW(), &num_args);
-
-  for (int32_t i = 1; i < num_args; ++i) {
-    std::wstring wide_arg(argv[i]);
-    std::string arg = string::convert(wide_arg);
-
-    if (arg != "norelaunch" && arg != "update") {
-      // The engine doesn't run +set or +exec when they're quoted, so only
-      // quote what needs it
-      const bool needs_quotes =
-          arg.empty() || arg.find_first_of(" \t\"") != std::string::npos;
-      command_line += needs_quotes ? " \"" + arg + "\"" : " " + arg;
-    }
-  }
-
-  LocalFree(reinterpret_cast<void *>(argv));
-
-  OutputDebugStringA(("Relaunching: " + command_line + "\n").c_str());
-
-  if (CreateProcessA(exe_path.data(), command_line.data(), nullptr, nullptr,
-                     static_cast<BOOL>(false), CREATE_NEW_CONSOLE, nullptr,
-                     current_dir, &startup_info, &process_info) == 0) {
-    const DWORD error = GetLastError();
-    OutputDebugStringA(
-        ("Failed to relaunch process, error: " + std::to_string(error) + "\n")
-            .c_str());
-    MessageBoxA(
-        nullptr,
-        ("Failed to relaunch process. Error code: " + std::to_string(error))
-            .c_str(),
-        "Update Error", MB_OK | MB_ICONERROR);
-  } else {
-    OutputDebugStringA("Successfully launched new process\n");
-  }
-
-  if (process_info.hThread != nullptr &&
-      process_info.hThread != INVALID_HANDLE_VALUE) {
-    CloseHandle(process_info.hThread);
-  }
-  if (process_info.hProcess != nullptr &&
-      process_info.hProcess != INVALID_HANDLE_VALUE) {
-    CloseHandle(process_info.hProcess);
-  }
 }
 
 void terminate(const uint32_t code) {
