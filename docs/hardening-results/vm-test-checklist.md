@@ -37,8 +37,8 @@ means a crash at startup.
 - [ ] The list of installed mods and maps shows what is on the disk, including
       an item subscribed to in Steam.
 - [ ] Using only the keyboard, Tab and the arrow keys reach every control and it
-      is always clear which one is selected. Space ticks an option, Enter
-      launches and Esc exits.
+      is always clear which one is selected. Space switches an option on or off,
+      and the line at the bottom explains it. Enter launches and Esc exits.
 - [ ] A map whose title in `workshop.json` is `%s%n ## ###x` shows exactly that
       text.
 - [ ] An item without a file in `%LOCALAPPDATA%\boiii\cache\mod_previews` shows

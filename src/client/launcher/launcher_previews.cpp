@@ -14,7 +14,7 @@ namespace launcher {
 namespace {
 using Microsoft::WRL::ComPtr;
 
-// About 8 cards are visible at once
+// About 10 cards are visible at once
 constexpr size_t MAX_LOADED_PREVIEWS = 24;
 
 constexpr size_t BYTES_PER_PIXEL = 4;

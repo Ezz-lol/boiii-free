@@ -130,6 +130,7 @@ void store_appearance(const appearance &look) {
 
 bool run() {
   view_state state{};
+  state.version = SHORTVERSION;
   // At most MAX_PLAYER_NAME_LENGTH bytes, and the rest stays zero
   std::ranges::copy(load_player_name(), state.player_name.begin());
 

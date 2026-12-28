@@ -678,7 +678,7 @@ struct rectangle {
 constexpr int32_t WINDOW_WIDTH = 1100;
 constexpr int32_t WINDOW_HEIGHT = 760;
 constexpr rectangle HEADER{0, 0, WINDOW_WIDTH, 148};
-constexpr rectangle NAME_BOX{776, 62, 1066, 117};
+constexpr rectangle NAME_BOX{839, 73, 1066, 129};
 constexpr rectangle MINIMIZE_BUTTON{1027, 21, 1048, 43};
 constexpr rectangle CLOSE_BUTTON{1048, 21, 1069, 43};
 

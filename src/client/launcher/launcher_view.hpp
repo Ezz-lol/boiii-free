@@ -32,6 +32,9 @@ struct view_state {
 
   std::vector<installed_item> items;
 
+  // The launcher's own version, shown at the top
+  std::string version;
+
   // Moves the keyboard focus to the name, after it was refused
   bool focus_name = false;
 
@@ -56,7 +59,7 @@ struct view_result {
 constexpr ImGuiKey LAUNCH_KEY = ImGuiKey_F24;
 
 // Size of a card's preview, in pixels at 100% display scaling
-constexpr ImVec2 PREVIEW_AREA{172, 133};
+constexpr ImVec2 PREVIEW_AREA{172, 107};
 
 // Draws one frame, between ImGui::NewFrame and ImGui::Render. `get_preview` is
 // only called for cards that are visible.
