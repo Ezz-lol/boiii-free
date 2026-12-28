@@ -57,8 +57,8 @@ ColorText parse_color_text(std::string_view input, size_t max_visible) {
   for (size_t i = 0; i < input.size() && result.plain.size() < max_visible;
        ++i) {
     const char c = input[i];
-    if ((c == '^' || c == '`') && i + 1 < input.size() &&
-        input[i + 1] >= '0' && input[i + 1] <= '9') {
+    if ((c == '^' || c == '`') && i + 1 < input.size() && input[i + 1] >= '0' &&
+        input[i + 1] <= '9') {
       pending_color = input[++i];
       continue;
     }
@@ -159,8 +159,8 @@ void set_scoreboard_identity(game::ClientNum_t client_num,
 void receive_identity(const game::net::netadr_t &server,
                       const network::data_view &data, game::LocalClientNum_t) {
   if (game::server_running() || !party::is_host(server) ||
-      data.size() > sizeof(int32_t) + 2 * sizeof(uint32_t) +
-                        MAX_DISPLAY_NAME + MAX_DISPLAY_TAG)
+      data.size() > sizeof(int32_t) + 2 * sizeof(uint32_t) + MAX_DISPLAY_NAME +
+                        MAX_DISPLAY_TAG)
     return;
 
   try {
@@ -172,7 +172,8 @@ void receive_identity(const game::net::netadr_t &server,
         identity.name.size() > MAX_DISPLAY_NAME ||
         identity.tag.size() > MAX_DISPLAY_TAG ||
         (identity.name.empty() && !identity.tag.empty()) ||
-        !valid_identity_text(identity.name) || !valid_identity_text(identity.tag))
+        !valid_identity_text(identity.name) ||
+        !valid_identity_text(identity.tag))
       return;
     if (store_identity(remote_identities, client_num, identity))
       notify_scoreboard();
@@ -303,7 +304,8 @@ std::vector<BotName> load_bots_names() {
           continue;
 
         const auto parsed_name = parse_color_text(entry, MAX_VISIBLE_BOT_NAME);
-        const auto parsed_tag = parse_color_text(clan_abbrev, MAX_VISIBLE_BOT_TAG);
+        const auto parsed_tag =
+            parse_color_text(clan_abbrev, MAX_VISIBLE_BOT_TAG);
         if (parsed_name.plain.empty())
           continue;
 
@@ -354,12 +356,11 @@ const char *get_bot_name() {
         (current.load(std::memory_order_relaxed) + 1) % names.size();
     const auto &next = names.at(index);
 
-
     return next.name;
   }
 
-  const size_t index = (current.fetch_add(1, std::memory_order_relaxed) + 1) %
-                       names.size();
+  const size_t index =
+      (current.fetch_add(1, std::memory_order_relaxed) + 1) % names.size();
   selected_bot = &names.at(index);
   const char *result = selected_bot->name;
 
@@ -397,10 +398,10 @@ int format_bot_string(char *buffer, [[maybe_unused]] const char *format,
   pending_bot = nullptr;
   const auto *identity = find_bot(name, name);
 
-  const int result = sprintf_s(
-      buffer, 0x400, BOT_CONNECT_PACKET_INFOSTRING_FMT, name,
-      identity ? identity->clan_abbrev : DEFAULT_BOT_CLAN_ABBREV, xuid,
-      xnaddr, protocol, net_field_chk, session_mode, qport);
+  const int result =
+      sprintf_s(buffer, 0x400, BOT_CONNECT_PACKET_INFOSTRING_FMT, name,
+                identity ? identity->clan_abbrev : DEFAULT_BOT_CLAN_ABBREV,
+                xuid, xnaddr, protocol, net_field_chk, session_mode, qport);
   if (result > 0)
     pending_bot = identity;
   return result;
