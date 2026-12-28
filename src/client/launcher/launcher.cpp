@@ -177,7 +177,7 @@ bool start_process(const option_set &options) {
                                .wstring();
   std::wstring command_line =
       build_command_line(exe, get_process_arguments(), options);
-  std::wstring title = to_wide("EZZ BOIII V" SHORTVERSION);
+  std::wstring title = to_wide("BOIII Free Audited V" SHORTVERSION);
 
   STARTUPINFOW startup_info{};
   startup_info.cb = sizeof(startup_info);
