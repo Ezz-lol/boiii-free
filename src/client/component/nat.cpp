@@ -19,6 +19,7 @@
 
 #include <utils/follow_gate.hpp>
 #include <utils/hook.hpp>
+#include <utils/peer_table.hpp>
 #include <utils/printable.hpp>
 #include <utils/string.hpp>
 
@@ -50,8 +51,8 @@ std::optional<joinedHost_t> game_lobby_host;
 utils::follow_gate follow_requests;
 
 std::mutex peers_mutex;
-typedef std::unordered_map<std::string, game::net::netadr_t> lobbyPeerMap_t;
-lobbyPeerMap_t lobby_peers;
+utils::peer_table<game::net::netadr_t, network::are_addresses_equal, 256, 4>
+    lobby_peers;
 utils::hook::detour dw_common_addr_to_netadr_hook;
 utils::hook::detour dw_get_connection_status_hook;
 
@@ -96,7 +97,11 @@ void add_peer(const game::net::XNADDR &address,
               const game::net::netadr_t &endpoint) {
   {
     std::scoped_lock lock(peers_mutex);
-    lobby_peers.insert_or_assign(peer_key(address), endpoint);
+    if (!lobby_peers.add(peer_key(address), endpoint)) {
+      printf("Too many lobby peers, ignoring %s\n",
+             network::address_to_string(endpoint).c_str());
+      return;
+    }
   }
   profile_infos::distribute_profile_infos_to_user(endpoint);
 }
@@ -104,12 +109,14 @@ void add_peer(const game::net::XNADDR &address,
 std::optional<game::net::netadr_t> find_peer(const game::net::XNADDR &address) {
   constexpr size_t ENDPOINT_SIZE = 6;
   std::scoped_lock lock(peers_mutex);
-  if (const lobbyPeerMap_t::iterator peer = lobby_peers.find(peer_key(address));
-      peer != lobby_peers.end())
-    return peer->second;
+  const std::string wanted = peer_key(address);
+  for (const auto &[key, endpoint] : lobby_peers.peers()) {
+    if (key == wanted)
+      return endpoint;
+  }
 
   std::optional<game::net::netadr_t> match;
-  for (const auto &[key, endpoint] : lobby_peers) {
+  for (const auto &[key, endpoint] : lobby_peers.peers()) {
     if (std::memcmp(key.data(), address, ENDPOINT_SIZE) == 0) {
       if (match)
         return std::nullopt;
@@ -533,9 +540,7 @@ void follow_party_host(const game::net::netadr_t &host,
   }
   {
     std::scoped_lock lock(peers_mutex);
-    std::erase_if(lobby_peers, [&](const lobbyPeerMap_t::value_type &peer) {
-      return network::are_addresses_equal(peer.second, host);
-    });
+    lobby_peers.remove_endpoint(host);
   }
   party::connect(server);
 }
@@ -656,7 +661,7 @@ void send_party_to_server(const game::net::netadr_t &server) {
   std::vector<game::net::netadr_t> members;
   {
     std::scoped_lock lock(peers_mutex);
-    for (const auto &[key, endpoint] : lobby_peers) {
+    for (const auto &[key, endpoint] : lobby_peers.peers()) {
       if (!network::are_addresses_equal(endpoint, server) &&
           std::ranges::none_of(members, [&](const game::net::netadr_t &m) {
             return network::are_addresses_equal(m, endpoint);
@@ -682,24 +687,21 @@ void leave_server_lobby() {
     return;
   }
   std::scoped_lock lock(peers_mutex);
-  std::erase_if(lobby_peers, [](const lobbyPeerMap_t::value_type &peer) {
-    return network::are_addresses_equal(peer.second, *server_lobby);
-  });
+  lobby_peers.remove_endpoint(*server_lobby);
   server_lobby.reset();
 }
 
 bool is_lobby_peer(const game::net::netadr_t &address) {
   std::scoped_lock lock(peers_mutex);
-  return std::ranges::any_of(
-      lobby_peers, [&address](lobbyPeerMap_t::value_type &peer) {
-        return network::are_addresses_equal(peer.second, address);
-      });
+  return std::ranges::any_of(lobby_peers.peers(), [&address](const auto &peer) {
+    return network::are_addresses_equal(peer.second, address);
+  });
 }
 
 std::vector<game::net::netadr_t> get_lobby_peers() {
   std::scoped_lock lock(peers_mutex);
   std::vector<game::net::netadr_t> peers;
-  for (const auto &[key, endpoint] : lobby_peers) {
+  for (const auto &[key, endpoint] : lobby_peers.peers()) {
     peers.push_back(endpoint);
   }
   return peers;
