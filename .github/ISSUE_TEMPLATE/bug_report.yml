@@ -7,7 +7,9 @@ body:
       value: |
         Thank you for taking the time to fill out and document any bugs. We appreciate it!
 
-        Please fill out this form accurately and provide as much detail as possible. Providing full errors, console output, crashdumps/minidumps, screenshots and videos are all helpful for identifying problems.
+        Please fill out this form accurately and provide as much detail as possible. Providing full errors, console output, screenshots and videos helps identify problems.
+
+        **Security:** this tracker is public. Do not attach crash dumps or minidumps: they can hold private data, such as your identity key, player name and file paths. Remove private details from logs and screenshots too.
   - type: dropdown
     id: type
     attributes:
@@ -99,7 +101,7 @@ body:
     attributes:
       label: (Optional) Proof and Additional Information
       description: |
-        Please provide full errors, console output, crashdumps/minidumps, screenshots, errors, or additional information.
+        Please provide full errors, console output, screenshots, or additional information. Do not attach crash dumps or minidumps.
 
         Files may be uploaded directly to this GitHub by dragging and dropping the attachment (or pasting them into this box). Please note that GitHub may reject certain file extensions, in which case it may be necessary to upload the files as a ZIP archive.
 

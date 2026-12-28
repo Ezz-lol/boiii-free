@@ -405,7 +405,7 @@ bool ask_restart(const std::string &text,
   TASKDIALOGCONFIG config{};
   config.cbSize = sizeof(config);
   config.dwFlags = TDF_USE_COMMAND_LINKS | TDF_SIZE_TO_CONTENT;
-  config.pszWindowTitle = L"Ezz ERROR";
+  config.pszWindowTitle = L"BOIII ERROR";
   config.pszMainIcon = TD_ERROR_ICON;
   config.pszMainInstruction = headline;
   config.pszContent = content.c_str();
@@ -423,7 +423,9 @@ void display_error_dialog() {
       (game::get_appdata_path() / "minidumps").string();
   const std::string error_str = std::format(
       "{}\n\nDetails: {} (0x{:08X}) at {:p} on the {} thread.\n\n"
-      "Crash dump saved in:\n{}\nPlease report it on https://dc.ezz.lol",
+      "Crash dump saved in:\n{}\nPlease report it on "
+      "https://github.com/GP-Development/boiii-free-audited/issues\n"
+      "The dump can hold private data. Do not attach it to a public issue.",
       crash_reason(), get_exception_string(exception_data.code),
       exception_data.code, game::derelocate(exception_data.address),
       thread_role(), minidumps_out);
@@ -432,7 +434,7 @@ void display_error_dialog() {
   show_mouse_cursor();
 
   if (game::quiet_crash() || game::is_headless()) {
-    game::show_error(error_str, "Ezz ERROR");
+    game::show_error(error_str, "BOIII ERROR");
     utils::thread::terminate_other_threads(exception_data.code);
   } else if (ask_restart(error_str)) {
     restart_game();
@@ -591,7 +593,7 @@ std::string generate_crash_info(const LPEXCEPTION_POINTERS exceptioninfo) {
   const resolved_frame crash_frame =
       resolve_address(exceptioninfo->ExceptionRecord->ExceptionAddress);
 
-  line("Ezz Crash Dump");
+  line("BOIII Free Audited Crash Dump");
   line(std::string{});
   line("Version: "s + VERSION);
   line("Timestamp: "s + get_timestamp());
@@ -675,13 +677,13 @@ std::string generate_crash_info(const LPEXCEPTION_POINTERS exceptioninfo) {
 void write_minidump(const LPEXCEPTION_POINTERS exceptioninfo) {
   const std::string crash_name =
       (game::get_appdata_path() / "minidumps" /
-       utils::string::va("ezz-crash-%s.zip", get_timestamp().data()))
+       utils::string::va("boiii-crash-%s.zip", get_timestamp().data()))
           .string();
 
   utils::compression::zip::archive zip_file{};
   zip_file.add("crash.dmp", create_minidump(exceptioninfo));
   zip_file.add("info.txt", generate_crash_info(exceptioninfo));
-  if (!zip_file.write(crash_name, "Ezz Crash Dump")) {
+  if (!zip_file.write(crash_name, "BOIII Free Audited Crash Dump")) {
     utils::io::remove_file(crash_name);
   }
 }
@@ -701,9 +703,11 @@ std::string find_culprit(const std::vector<resolved_frame> &frames) {
   if (crashed.get_ptr() == utils::nt::library::get_by_address(
                                reinterpret_cast<const void *>(&find_culprit))
                                .get_ptr()) {
-    return "This is a bug in the Ezz client, not a problem with your PC or "
-           "game files.\nFix: Please report it on https://dc.ezz.lol with the "
-           "crash dump.";
+    return "This is a bug in the BOIII client, not a problem with your PC or "
+           "game files.\nFix: Please report it on "
+           "https://github.com/GP-Development/boiii-free-audited/issues. Do "
+           "not "
+           "attach the crash dump there: it can hold private data.";
   }
 
   std::vector<const void *> addresses{exception_data.address};
@@ -903,10 +907,11 @@ void show_fatal_error(const std::string &message) {
   if (!game::quiet_crash() && !game::is_headless()) {
     utils::thread::suspend_other_threads();
     show_mouse_cursor();
-    if (ask_restart(error_help::strip_colors(message) +
-                        "\n\nIf this keeps happening, please report it on "
-                        "https://dc.ezz.lol",
-                    L"The game hit an error and has to close.")) {
+    if (ask_restart(
+            error_help::strip_colors(message) +
+                "\n\nIf this keeps happening, please report it on "
+                "https://github.com/GP-Development/boiii-free-audited/issues",
+            L"The game hit an error and has to close.")) {
       restart_game();
     }
   }

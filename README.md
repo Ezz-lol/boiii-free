@@ -1,6 +1,11 @@
-# Ezz BOIII ☄️: Call of Duty® Black Ops III Client
+# BOIII Free Audited: Call of Duty® Black Ops III Client
 
-[![github](https://img.shields.io/badge/GitHub-Repository-blue)](https://github.com/Ezz-lol/boiii-free)
+[![github](https://img.shields.io/badge/GitHub-Repository-blue)](https://github.com/GP-Development/boiii-free-audited)
+
+BOIII Free Audited is an independent project for offline and LAN play. It is
+forked from [Ezz BOIII](https://github.com/Ezz-lol/boiii-free) and is not
+affiliated with or supported by its team. See
+[Origin and Attribution](#origin-and-attribution).
 
 ---
 
@@ -27,6 +32,7 @@
 - [Compile from Source](#compile-from-source)
 - [GSC Scripting Additions](#gsc-scripting-additions)
 - [Hardening Tasks](#hardening-tasks)
+- [Origin and Attribution](#origin-and-attribution)
 - [Credits](#credits)
 - [Disclaimer](#disclaimer)
 
@@ -34,8 +40,9 @@
 
 ## About BOIII
 
-BOIII is a free, community-driven modification for Call of Duty: Black Ops III
-that enhances the multiplayer and zombies experience.
+BOIII Free Audited, or BOIII for short, is a free, community-driven modification
+for Call of Duty: Black Ops III that enhances the multiplayer and zombies
+experience.
 
 **Key Features:**
 
@@ -58,9 +65,13 @@ the version you want and install its `data` folder with it.
 
 **Quick Links:**
 
-- 📖 [Full Installation Guide](https://forum.ezz.lol/topic/5/bo3-guide)
-- 💬 [Discord Community](https://dc.ezz.lol)
-- 🐛 [Report Issues](https://github.com/Ezz-lol/boiii-free/issues)
+- 🐛
+  [Report Issues](https://github.com/GP-Development/boiii-free-audited/issues)
+
+> [!WARNING]
+>
+> The issue tracker is public. Don't attach crash dumps: they can hold private
+> data, such as your identity key, player name and file paths.
 
 ---
 
@@ -98,9 +109,7 @@ integrity of game files** in Steam.
 
 Purchase and download from
 [Steam Store](https://store.steampowered.com/app/311210/Call_of_Duty_Black_Ops_III/)
-💰 \
-If you struggle with this step, join our [Discord](https://dc.ezz.lol) and ask
-for help!
+💰
 
 ---
 
@@ -155,7 +164,7 @@ game itself. The launcher does not read or change them.
      - Example: `usermaps/zm_castle/zone/`
      - The folder structure should be: `usermaps/[MAP_NAME]/zone/`
 
-4. **Launch Ezz BOIII** and select your mod/map from the menu! 🎮
+4. **Launch BOIII** and select your mod/map from the menu! 🎮
 
 > [!IMPORTANT]
 >
@@ -175,8 +184,6 @@ game itself. The launcher does not read or change them.
 - If joining a game stops with a message about a missing or different map or
   mod, get the same version as the host: see
   [docs/sharing-maps.md](docs/sharing-maps.md)
-- Check [forum.ezz.lol](https://forum.ezz.lol/topic/5/bo3-guide) for detailed
-  guides
 
 ---
 
@@ -199,13 +206,13 @@ Launch BOIII with these arguments for extra features:
 | `-port XXXX`          | Set server port (default: 27017).                                                                                                                                                                                                            |
 | `-launch`             | Start the game immediately, without showing the launcher.                                                                                                                                                                                    |
 | `-headless`           | Run in headless mode (no GUI).                                                                                                                                                                                                               |
-| `-nouiscripts`        | Disable EZZ custom UI scripts, so the game uses its own menus (or a mod's).                                                                                                                                                                  |
+| `-nouiscripts`        | Disable BOIII custom UI scripts, so the game uses its own menus (or a mod's).                                                                                                                                                                |
 | `-trimlogs`           | Trim or rotate old log files on startup.                                                                                                                                                                                                     |
 | `-keep-launcher`      | Keep the launcher window open after starting the game.                                                                                                                                                                                       |
 | `-ultrawide`          | Enable ultrawide UI scaling. Note: this is unstable and commonly breaks UI alignment where implemented assuming <= 1920x1080 aspect ratio.                                                                                                   |
 | `-cheats`             | Enable cheat dvar modification and cheat command execution. Note: usage when hosting a private match in client or when running dedicated server allows non-host players to execute cheat commands (e.g. `god`, `noclip`) - use with caution. |
 | `-noconsole`          | Hide the external console window without disabling logs.                                                                                                                                                                                     |
-| `-nobranding`         | Disable EZZ watermark and console prefix.                                                                                                                                                                                                    |
+| `-nobranding`         | Disable BOIII watermark and console prefix.                                                                                                                                                                                                  |
 | `-nocinematics`       | Disable playing all cinematics.                                                                                                                                                                                                              |
 | `-log-script-errors`  | Log all script errors, regardless of severity or `developer` dvar value.                                                                                                                                                                     |
 | `-noratelimit`        | Disable rate limiting in dedicated server.                                                                                                                                                                                                   |
@@ -415,18 +422,32 @@ Optional security tasks, with a recommended implementation order, are in
 
 ---
 
+## Origin and Attribution
+
+This project is a fork of [Ezz BOIII](https://github.com/Ezz-lol/boiii-free),
+taken from its `v3.1.0` release (commit `4e60eb52`). Ezz BOIII in turn builds on
+BOIII, started by [momo5502](https://github.com/momo5502). Most of the client's
+code is their work and their contributors'. The Git history keeps the original
+authors.
+
+Since the fork, this project has removed internet features, hardened the build
+and replaced the launcher and branding. It is developed and supported on its
+own. Problems with it belong in this repository, not with the upstream team.
+
+It is distributed under the [GNU General Public License v3.0](LICENSE), like the
+project it comes from. Some internal names still say `ezz`, on purpose: see
+[docs/branding.md](docs/branding.md).
+
+---
+
 ## Credits
 
-**BOIII Development Team** 💪
-
-- Developers, contributors, and the entire BOIII community
-
-**Special Thanks:**
-
+- The Ezz BOIII developers and contributors, including XFrozedyX, Level and Adam
+  Killam
+- momo5502 and the contributors to the original BOIII
 - [Likeicareaboutit](https://github.com/Likeicareaboutit) - Original Steam
   Workshop Downloader (no longer included)
 - [framilano](https://github.com/framilano) - BO3 Server Installer
-- Everyone in the [BOIII Discord](https://dc.ezz.lol) community! 😎
 
 ---
 
@@ -442,17 +463,3 @@ Use responsibly.**
 This is a non-profit, community-driven project. We do not condone piracy. If you
 enjoy the game, please consider supporting the developers by purchasing it
 legally.
-
----
-
-<p align="center">
-  <strong>Join our community!</strong><br>
-  <a href="https://dc.ezz.lol">Discord</a> • 
-  <a href="https://github.com/Ezz-lol/boiii-free">GitHub</a> • 
-  <a href="https://github.com/Ezz-lol/boiii-free/issues">Report Issues</a> •
-  <a href="https://forum.ezz.lol/topic/5/bo3-guide">Installation Guide</a>
-</p>
-
-<p align="center">
-  Made with ❤️ by the BOIII community ☄️
-</p>

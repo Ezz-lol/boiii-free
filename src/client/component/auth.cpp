@@ -75,6 +75,9 @@ std::string get_machine_guid() {
   return std::string{guid, size - 1};
 }
 
+// The "ezz" strings in this file predate the project's own name. Keep them:
+// they name the key files, the lock and the key derivation input, so renaming
+// them can give an existing player a new identity. See docs/branding.md.
 std::string get_key_entropy(game::ControllerIndex_t controllerIndex) {
   std::string entropy = utils::smbios::get_uuid();
 
