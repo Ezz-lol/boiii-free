@@ -4,11 +4,12 @@ This document describes the packets BOIII clients, hosts and dedicated servers
 exchange to join party and game lobbies on the local network, and to
 authenticate players. It describes the protocol, not a particular
 implementation. The code in `src/client/component` (`party.cpp`, `nat.cpp`,
-`auth.cpp`, `profile_infos.cpp`, `getinfo.cpp`) is the reference implementation
-if you need more detail.
+`auth.cpp`, `profile_infos.cpp`, `getinfo.cpp`, `lan_discovery.cpp`) is the
+reference implementation if you need more detail.
 
 No other computer takes part. Nothing announces a host to a server on the
-internet, so a joiner needs the host's IP address.
+internet, so a joiner finds the host by asking the local network
+([Finding games](#finding-games)) or needs its IP address.
 
 The engine's own lobby protocol (the packets the game sends once two lobbies can
 reach each other) is not covered here. This protocol only gets the two sides
@@ -238,6 +239,34 @@ The standard server query. These keys matter for joining:
   which version is newer.
 - `net_password`: `1` if the host has a network password, `0` otherwise. Nothing
   derived from the password is sent.
+
+`getInfo` carries a challenge, which the reply repeats as `challenge`. It is 1
+to 64 letters, digits or `-`. The host does not answer anything else, or anyone
+outside the local network.
+
+#### Finding games
+
+The server browser (`lan_discovery.cpp`) broadcasts `getInfo` to
+`255.255.255.255` on ports 27017 to 27026, the ports a host tries in turn. The
+challenge is `lan-` and 16 random bytes in lowercase hex, new for each scan. A
+join uses 8 random bytes in hex without the prefix.
+
+- **Host**: the prefix marks the request as a scan. It is only answered if
+  `sv_lanDiscoverable` is on and there is a running match or an open party.
+  Scans and other requests have separate rate limits, in total and per IP
+  address (`request_gate` in `utils/lan_discovery.hpp`). A reply is many times
+  longer than its request and the sender's address can be forged, so one host
+  sends a victim at most 6 replies a second, after a burst of 13.
+- **Client**: starts at most one scan every 3 seconds. A reply counts if it
+  arrives within 2 seconds from a local address that isn't this PC's loopback,
+  from port 1024 or higher, is at most 2048 bytes long and has exactly the
+  scan's challenge. Only then is the rest read, checked and cleaned. A scan
+  accepts 64 servers, and 4 per IP address.
+- Servers added with `lan_add` are asked one by one with an ordinary challenge,
+  so they show up even if they don't answer scans. An address found both ways is
+  listed once.
+- Nothing in a reply proves who sent it. Any device on the network sees the
+  broadcast and can answer it, also with a forged address.
 
 ### Network password
 

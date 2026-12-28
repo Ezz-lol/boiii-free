@@ -680,7 +680,8 @@ CoD.ServerBrowserRowInternal.new = function(menu, controller)
   name:linkToElementModel(self, "name", true, function(model)
     local _name = Engine.GetModelValue(model)
     if _name then
-      name.textBox:setText(Engine.Localize(_name))
+      -- Chosen by the host, so it must not be looked up as a text of the game
+      name.textBox:setText(_name)
     end
   end)
   self:addElement(name)

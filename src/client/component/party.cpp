@@ -6,6 +6,7 @@
 #include "auth.hpp"
 #include "command.hpp"
 #include "game/impl/ugc/ugc.hpp"
+#include "lan_discovery.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "network_password.hpp"
@@ -719,17 +720,24 @@ void send_server_query(server_query &query) {
 void handle_info_response(const game::net::netadr_t &target,
                           const network::data_view &data,
                           game::LocalClientNum_t clientNum) {
+  const std::string_view reply{reinterpret_cast<const char *>(data.data()),
+                               data.size()};
+  if (lan_discovery::handle_reply(target, reply)) {
+    return;
+  }
 
   bool found_query = false;
   server_query query{};
 
-  const utils::info_string info{data};
+  // Nothing else is read from an answer nobody asked for
+  const std::string_view challenge =
+      utils::lan_discovery::field(reply, "challenge");
 
   get_server_queries().access([&](std::vector<server_query> &server_queries) {
     for (std::vector<server_query>::iterator i = server_queries.begin();
          i != server_queries.end(); ++i) {
-      if (network::are_addresses_equal(i->host, target) &&
-          i->challenge == info.get("challenge")) {
+      if (i->sent && network::are_addresses_equal(i->host, target) &&
+          i->challenge == challenge) {
         found_query = true;
         query = std::move(*i);
         i = server_queries.erase(i);
@@ -744,7 +752,8 @@ void handle_info_response(const game::net::netadr_t &target,
     const std::chrono::milliseconds::rep ping_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(ping).count();
 
-    query.callback(true, query.host, info, static_cast<uint32_t>(ping_ms));
+    query.callback(true, query.host, utils::info_string{data},
+                   static_cast<uint32_t>(ping_ms));
   }
 }
 

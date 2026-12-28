@@ -39,7 +39,7 @@ that enhances the multiplayer and zombies experience.
 
 **Key Features:**
 
-- 🌐 Local network play by IP address
+- 🌐 Local network play, with a server browser or by IP address
 - 🎮 Full multiplayer & zombies support
 - 🗺️ Custom maps and mods support
 - 🔧 Dedicated server hosting
@@ -287,16 +287,31 @@ and overall preferred approach.
 
 ### Connection
 
-Join by IP address:
+Open the **server browser** from the lobby menu. It works without internet, and
+lists the games it finds on your network together with the servers you added
+with `lan_add IP:PORT`. Favorites and recent servers have their own tabs. A PC
+shows up while it hosts a match or has its party open, and uses a port from
+27017 to 27026. If a game is missing, for example because your PC has several
+network adapters, join it by IP address or add it with `lan_add`.
+
+> [!WARNING]
+>
+> Any device on your network can pretend to be a server, under any name. The
+> list is a convenience, not proof of who is hosting. See
+> [Finding games](docs/firewall.md#finding-games).
+
+Or join by IP address:
 
 - Open console (press `~`)
 - Type: `/connect IP:PORT`
 
 For example: `/connect 192.168.1.100:27017`
 
-Nothing announces a game to the internet, so the server browser only shows
-servers you have added with `lan_add IP:PORT`, your favorites and the servers
-you joined recently.
+Nothing announces a game to the internet. To keep your games out of the server
+browsers on your own network too, set **Visible on Local Network** to disabled
+under **BOIII SETTINGS > GAME**, or `sv_lanDiscoverable` to `0`. For a dedicated
+server, put `set sv_lanDiscoverable 0` in its config file. Players can still
+join by IP address.
 
 To let others join you before a match starts, open your party with the **PARTY
 IS CLOSED** button in the lobby, or type `/party_open` in the console. Your

@@ -1,8 +1,8 @@
 # Playing on the local network only
 
 The game only talks to PCs on the local network. This page explains what it
-refuses by itself, how to add Windows Firewall as a second layer, and what the
-network password does and does not protect.
+refuses by itself, how it finds games, how to add Windows Firewall as a second
+layer, and what the network password does and does not protect.
 
 ## What the game refuses
 
@@ -22,6 +22,53 @@ never accepts a packet that claims to come from the broadcast address.
 The check goes by the sender's address. It cannot tell a real local address from
 a forged one, or your own network from a stranger's. On public Wi-Fi everyone
 else there counts as local. That is what the firewall rules below are for.
+
+## Finding games
+
+The server browser broadcasts a question to the local network, at most once
+every 3 seconds, and lists who answers within 2 seconds.
+
+**Any device on the network can answer, or pretend to be your server.** It can
+use any name, map and even another PC's address. The list is a convenience, not
+proof of who is hosting. If a familiar name asks for a password you did not
+expect, check its IP address first: the game's own password is sent to whoever
+you join. The [network password](#network-password) is not, though a fake host
+can still use the attempt to test guesses.
+
+What the game does about it:
+
+- An answer only counts if it comes from a local address, repeats the random
+  number of the current question and arrives in time. Everything else is dropped
+  before the rest of it is read. The number stops anyone who can't see the
+  question. Every device on the same network can see it.
+- The list takes at most 64 answers, and at most 4 from one address. Names and
+  descriptions are cut to 63 characters and lose colour codes, control
+  characters and symbols that mean something to the game. Non-Latin letters are
+  lost too.
+- A listed server does nothing by itself. Nothing is joined or loaded until you
+  choose to join.
+
+When you host, your PC only answers while there is something to join: a running
+match or an open party. The answer includes the server's name, map, game type,
+mod, player count and the host's game ID. Answers are limited to 20 a second,
+and one a second per address after a burst of 3. Joining by IP address has its
+own limit of 100 a second, and 5 a second per address after a burst of 10, so
+searching can't get in the way of joining. Someone who forges many local
+addresses, or the address of the player who wants to join, still can.
+
+### Not showing up
+
+Set **Visible on Local Network** to disabled under **BOIII SETTINGS > GAME**, or
+`sv_lanDiscoverable` to `0`. The setting is saved. It is on by default because
+it hides little: it is what lets friends find your game, and the same details
+are given to anyone who asks your IP address directly.
+
+Turning it off only stops answers to the server browser. Joining by IP address
+starts with the same kind of question without the browser's mark, and that is
+still answered. **So it does not hide the PC from someone who tries every
+address, or who leaves out the mark.** To decide who can join, set a
+[network password](#network-password). To stop other devices from reaching the
+game at all, use the firewall.
 
 ## Windows Firewall rules
 

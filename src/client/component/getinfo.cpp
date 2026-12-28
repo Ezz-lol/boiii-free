@@ -5,6 +5,7 @@
 #include <steam/steam.hpp>
 
 #include "auth.hpp"
+#include "lan_discovery.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "network_password.hpp"
@@ -53,8 +54,13 @@ struct component final : generic_component {
     network::on("getInfo", [](const game::net::netadr_t &target,
                               const network::data_view &data,
                               game::LocalClientNum_t clientNum) {
+      const std::string challenge{data.begin(), data.end()};
+      if (!lan_discovery::should_answer(target, challenge)) {
+        return;
+      }
+
       utils::info_string info{};
-      info.set("challenge", std::string{data.begin(), data.end()});
+      info.set("challenge", challenge);
       info.set("gamename", "T7");
       info.set("hostname", game::hostname().value_or(""));
       info.set("gametype", game::gametype().value_or(""));

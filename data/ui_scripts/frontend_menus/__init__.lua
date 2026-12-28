@@ -49,6 +49,15 @@ local partyButton = {
   customId = "btnOpenParty",
 }
 
+local serverBrowserButton = {
+  stringRef = "MENU_SERVER_BROWSER_CAPS",
+  action = function(self, element, controller, param, menu)
+    SetPerControllerTableProperty(controller, "disableGameSettingsOptions", true)
+    OpenPopup(menu, "LobbyServerBrowserOnline", controller)
+  end,
+  customId = "btnDedicated",
+}
+
 local function isLobbyLeader(controller)
   local model = nil
   if Engine.IsLobbyActive(Enum.LobbyType.LOBBY_TYPE_GAME) then
@@ -87,10 +96,24 @@ local function appendButton(controller, buttonTable, button)
   end
 end
 
+-- The server browser finds games on the local network, so the Play Local menus
+-- need it too, not only the ones under Play Online
+local function addLanServerBrowserButton(controller, menuId, buttonTable)
+  local targets = LobbyData.UITargets
+  if
+    menuId == targets.UI_MPLOBBYLANGAME.id
+    or menuId == targets.UI_ZMLOBBYLANGAME.id
+    or (targets.UI_CPLOBBYLANGAME and menuId == targets.UI_CPLOBBYLANGAME.id)
+  then
+    appendButton(controller, buttonTable, serverBrowserButton)
+  end
+end
+
 local function addModButtons(controller, menuId, buttonTable)
   if isMainLobby(menuId) then
     appendButton(controller, buttonTable, quickSettingsButton)
   end
+  addLanServerBrowserButton(controller, menuId, buttonTable)
 
   local isLeader = isLobbyLeader(controller)
   if
@@ -202,14 +225,7 @@ CoD.LobbyButtons.GameSettingsFlyoutMP = {
   customId = "btnGameSettingsFlyoutMPCustom",
 }
 
-CoD.LobbyButtons.SERVER_BROWSER = {
-  stringRef = "MENU_SERVER_BROWSER_CAPS",
-  action = function(self, element, controller, param, menu)
-    SetPerControllerTableProperty(controller, "disableGameSettingsOptions", true)
-    OpenPopup(menu, "LobbyServerBrowserOnline", controller)
-  end,
-  customId = "btnDedicated",
-}
+CoD.LobbyButtons.SERVER_BROWSER = serverBrowserButton
 
 local shouldShowMapVote = enableLobbyMapVote
 local lobbyMapVote = function(lobbyMapVoteIsEnabled)
@@ -262,6 +278,7 @@ local addCustomButtons = function(controller, menuId, buttonTable, isLeader)
   end
 
   addPartyButton(controller, menuId, buttonTable, isLeader)
+  addLanServerBrowserButton(controller, menuId, buttonTable)
 
   if menuId == LobbyData.UITargets.UI_MPLOBBYONLINECUSTOMGAME.id then
     utils.AddSpacer(buttonTable)
