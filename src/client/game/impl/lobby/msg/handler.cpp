@@ -1,5 +1,7 @@
 #include <std_include.hpp>
 
+#include "component/nat.hpp"
+#include "component/network.hpp"
 #include "game/impl/lobby/data.hpp"
 #include "game/impl/lobby/msg/host.hpp"
 #include "game/impl/lobby/msg/msg.hpp"
@@ -1479,11 +1481,33 @@ static join::JoinClient &join_client(const ControllerIndex_t controllerIndex) {
   return clients[controllerIndex];
 }
 
+static void connect_agreement(join::JoinClient &joinClient,
+                              const Msg_JoinAgreementRequest &msgData) {
+  joinClient.potentialHost.info.xuid = msgData.hostXuid;
+  strscpy(joinClient.potentialHost.info.name, msgData.hostName);
+  joinClient.potentialHost.info.serializedAdr.addrBuff =
+      msgData.serializedAdr.addrBuff;
+  joinClient.potentialHost.info.secKey = msgData.secKey;
+  joinClient.potentialHost.info.secId = msgData.secId;
+  joinClient.potentialHost.reservationKey = msgData.reservationKey;
+  joinClient.sourceLobbyType = msgData.sourceLobbyType;
+  joinClient.potentialHost.lobbyType = msgData.destinationLobbyType;
+  joinClient.potentialHost.lobbyParams = msgData.destinationLobbyParams;
+  joinClient.potentialHost.info.serverLocation = msgData.serverLoc;
+  if (join::LobbyJoin_ConnectToHost(&joinClient.potentialHost.info)) {
+    joinClient.state = join::JoinClientState::CONNECT_TO_NEXT_HOST;
+    join::Client_ChangeState(joinClient.sourceLobbyType);
+  } else {
+    join::LobbyJoin_DisconnectFromHost(&joinClient.potentialHost.info);
+    join::SendDisagree(&joinClient);
+  }
+}
+
 // Client <- Host
 void HandleAgreementRequest(ControllerIndex_t controllerIndex,
                             net::netadr_t *fromAdr, XUID fromXUID,
                             LobbyMsg *lobbyMsg) {
-  Msg_JoinAgreementRequest msgData{};
+  host::JoinAgreement msgData{};
 
   join::JoinClient &joinClient = join_client(controllerIndex);
   if (joinClient.state == join::JoinClientState::IDLE) {
@@ -1496,24 +1520,23 @@ void HandleAgreementRequest(ControllerIndex_t controllerIndex,
                   joinClient.serialize());
 #endif
 
-      joinClient.potentialHost.info.xuid = msgData.hostXuid;
-      strscpy(joinClient.potentialHost.info.name, msgData.hostName);
-      joinClient.potentialHost.info.serializedAdr.addrBuff =
-          msgData.serializedAdr.addrBuff;
-      joinClient.potentialHost.info.secKey = msgData.secKey;
-      joinClient.potentialHost.info.secId = msgData.secId;
-      joinClient.potentialHost.reservationKey = msgData.reservationKey;
-      joinClient.sourceLobbyType = msgData.sourceLobbyType;
-      joinClient.potentialHost.lobbyType = msgData.destinationLobbyType;
-      joinClient.potentialHost.lobbyParams = msgData.destinationLobbyParams;
-      joinClient.potentialHost.info.serverLocation = msgData.serverLoc;
-      if (join::LobbyJoin_ConnectToHost(&joinClient.potentialHost.info)) {
-        joinClient.state = join::JoinClientState::CONNECT_TO_NEXT_HOST;
-        join::Client_ChangeState(joinClient.sourceLobbyType);
-      } else {
-        join::LobbyJoin_DisconnectFromHost(&joinClient.potentialHost.info);
-        join::SendDisagree(&joinClient);
+      // The local leader already registered the server. Remote party members
+      // need its lobbyHost reply before the engine can connect to it.
+      if (msgData.arenaPort && msgData.sourceLobbyType == LobbyType::PRIVATE &&
+          msgData.destinationLobbyType == LobbyType::GAME &&
+          nat::prepare_arena_join(
+              *fromAdr, fromXUID,
+              network::address_from_ip(msgData.arenaIp, msgData.arenaPort),
+              msgData.hostXuid, msgData.serializedAdr.addrBuff,
+              [controllerIndex, msgData] {
+                auto &client = join_client(controllerIndex);
+                if (client.state == join::JoinClientState::IDLE) {
+                  connect_agreement(client, msgData);
+                }
+              })) {
+        return;
       }
+      connect_agreement(joinClient, msgData);
     }
 #ifndef NDEBUG
     else {

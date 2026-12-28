@@ -381,6 +381,39 @@ void refresh_server_xp_scales(const game::net::netadr_t &server) {
   });
 }
 
+// A party member skips the leader's connect query. Ask the actual game host
+// for its advertised name once we are in its Arena lobby.
+void query_arena_name() {
+  using namespace game::lobby;
+  const auto *session = client::LobbyClient_GetSession(LobbyType::GAME);
+  if (!session || session->active != session::SessionActive::ACTIVE ||
+      session->mode != LobbyMode::ARENA || nat::has_party_lobby()) {
+    return;
+  }
+  const auto server = session->host.info.netAdr;
+  if (!nat::in_game_lobby_of(server)) {
+    return;
+  }
+  static auto next_query = std::chrono::steady_clock::time_point{};
+  const auto now = std::chrono::steady_clock::now();
+  if (now < next_query) {
+    return;
+  }
+  next_query = now + 3s;
+  query_server(server, [](bool success, const game::net::netadr_t &host,
+                          const utils::info_string &info, uint32_t) {
+    if (success && info.get("dedicated") == "1") {
+      scheduler::once(
+          [host, name = info.get("hostname")] {
+            if (nat::in_game_lobby_of(host) && !nat::has_party_lobby()) {
+              dedicated_lobby = lobby_server{host, name};
+            }
+          },
+          scheduler::pipeline::main);
+    }
+  });
+}
+
 void update_lobby_server_name() {
   const auto root = game::ui::UI_Model_GetGlobalModel();
   if (!root) {
@@ -396,6 +429,9 @@ void update_lobby_server_name() {
   // Only publish it once the active lobby matches the responding server.
   const bool joined =
       dedicated_lobby && nat::in_game_lobby_of(dedicated_lobby->address);
+  if (!joined) {
+    query_arena_name();
+  }
   game::ui::UI_Model_SetString(model,
                                joined ? dedicated_lobby->name.c_str() : "");
 }
@@ -951,6 +987,20 @@ get_connected_server(game::LocalClientNum_t localClientNum) {
 game::net::netadr_t get_connect_host() { return connect_host; }
 
 bool is_direct_connect() { return direct_connect; }
+
+// Set the same lobby context as the leader before the first game lobby
+// update. Otherwise the member can reload the frontend to switch base mods.
+void follow_arena_host(const game::net::netadr_t &addr) {
+  connect_host = addr;
+  arena_waiting_room = addr;
+  update_dedi_dvar(true);
+  game::com::Com_SessionMode_SetGameMode(game::eGameModes::LEAGUE);
+}
+
+bool is_arena_waiting_room(const game::net::netadr_t &addr) {
+  return arena_waiting_room && is_dedi_server(addr) &&
+         network::are_addresses_equal(*arena_waiting_room, addr);
+}
 
 bool in_arena_waiting_room_session() {
   if (!arena_waiting_room || !is_dedi_server(*arena_waiting_room) ||

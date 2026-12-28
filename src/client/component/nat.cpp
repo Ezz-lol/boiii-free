@@ -85,6 +85,15 @@ std::optional<std::pair<game::net::netadr_t, game::XUID>> game_lobby_host;
 std::mutex peers_mutex;
 typedef std::unordered_map<std::string, game::net::netadr_t> lobbyPeerMap_t;
 lobbyPeerMap_t lobby_peers;
+struct arena_route {
+  game::net::netadr_t server;
+  game::XUID xuid;
+  game::XUID leader;
+  game::net::XNADDR address;
+  std::chrono::steady_clock::time_point expires;
+  std::function<void()> on_ready;
+};
+std::optional<arena_route> pending_arena;
 utils::hook::detour dw_common_addr_to_netadr_hook;
 utils::hook::detour dw_get_connection_status_hook;
 utils::hook::detour send_join_response_hook;
@@ -265,15 +274,19 @@ void add_peer(const game::net::XNADDR &address,
   profile_infos::distribute_profile_infos_to_user(endpoint);
 }
 
-bool is_own_address(const game::net::XNADDR &address) {
+bool get_local_address(game::net::XNADDR &local) {
   game::dw::net::bdCommonAddr *own = game::dw::net::dwGetLocalCommonAddr();
   if (!own)
     return false;
-  game::net::XNADDR local{};
   own->serialize(local);
   if (own->remove_ref() == 0)
     own->release(1);
-  return peer_key(local) == peer_key(address);
+  return true;
+}
+
+bool is_own_address(const game::net::XNADDR &address) {
+  game::net::XNADDR local{};
+  return get_local_address(local) && peer_key(local) == peer_key(address);
 }
 
 std::optional<game::net::netadr_t> find_peer(const game::net::XNADDR &address) {
@@ -866,6 +879,35 @@ void receive_lobby_host(const game::net::netadr_t &sender,
                         const network::data_view &data,
                         game::LocalClientNum_t) {
   const std::vector<std::string> parts = fields(payload_string(data));
+  if (parts.size() >= 7 && parts[0] == "match" && parts[5] == "game") {
+    std::scoped_lock lock(peers_mutex);
+    if (pending_arena &&
+        network::are_addresses_equal(sender, pending_arena->server) &&
+        std::chrono::steady_clock::now() < pending_arena->expires &&
+        parts[1] == std::format("{:x}", pending_arena->xuid) &&
+        parts[2] == to_hex(pending_arena->address.addrBuff,
+                           sizeof(pending_arena->address))) {
+      scheduler::once(
+          [route = std::move(*pending_arena)] {
+            using namespace game::lobby;
+            const auto *party_session =
+                client::LobbyClient_GetSession(LobbyType::PRIVATE);
+            if (!party_session ||
+                party_session->active != session::SessionActive::ACTIVE ||
+                party_session->host.info.xuid != route.leader ||
+                std::chrono::steady_clock::now() >= route.expires ||
+                has_party_lobby())
+              return;
+            add_peer(route.address, route.server);
+            game_lobby_host = {route.server, route.xuid};
+            party::follow_arena_host(route.server);
+            route.on_ready();
+          },
+          scheduler::pipeline::main);
+      pending_arena.reset();
+      return;
+    }
+  }
   if (parts.size() >= 7 && from_lobby_request(sender, parts[0]))
     scheduler::once([sender, parts] { join_lobby(sender, parts); },
                     scheduler::pipeline::main);
@@ -1141,6 +1183,38 @@ bool has_party_lobby() {
   return lobby_host_info() && game::lobby::LobbyHost_GetClientCount(
                                   game::lobby::LobbyType::PRIVATE,
                                   game::lobby::LobbyClientType::LOCAL) > 0;
+}
+
+// Party members use the native agreement, so they never request the game
+// lobby themselves. Exchange routes without starting a second lobby join.
+bool prepare_arena_join(const game::net::netadr_t &leader, game::XUID leader_id,
+                        const game::net::netadr_t &server, game::XUID server_id,
+                        const game::net::XNADDR &address,
+                        std::function<void()> on_ready) {
+  using namespace game::lobby;
+  const auto *party = client::LobbyClient_GetSession(LobbyType::PRIVATE);
+  if (!party || party->active != session::SessionActive::ACTIVE ||
+      party->host.info.xuid != leader_id ||
+      !network::are_addresses_equal(party->host.info.netAdr, leader) ||
+      !is_lobby_peer(leader) || !server_id || !is_lobby_address(server) ||
+      server.port < 1024 || (server.ipv4.a == 127 && leader.ipv4.a != 127))
+    return false;
+
+  game::net::XNADDR local{};
+  if (!get_local_address(local))
+    return false;
+  {
+    std::scoped_lock lock(peers_mutex);
+    pending_arena = {server,
+                     server_id,
+                     leader_id,
+                     address,
+                     std::chrono::steady_clock::now() + 2s,
+                     std::move(on_ready)};
+  }
+  network::send(server, "lobbyJoin",
+                "match " + to_hex(local.addrBuff, sizeof(local.addrBuff)));
+  return true;
 }
 
 bool has_party_members() {
