@@ -72,6 +72,14 @@ void update_dedi_dvar(bool on_dedi) {
   dedi_server = on_dedi ? std::optional(connect_host) : std::nullopt;
 }
 
+// Keep the lobby title on the main thread. The match cache is cleared by
+// Discord when the game ends, even if we return to the same lobby.
+struct lobby_server {
+  game::net::netadr_t address;
+  std::string name;
+};
+std::optional<lobby_server> dedicated_lobby;
+
 // Servers from before the XP scale was sent leave it out
 std::optional<float> parse_scale(const std::string &value) {
   if (value.empty()) {
@@ -373,7 +381,30 @@ void refresh_server_xp_scales(const game::net::netadr_t &server) {
   });
 }
 
+void update_lobby_server_name() {
+  const auto root = game::ui::UI_Model_GetGlobalModel();
+  if (!root) {
+    return;
+  }
+  const auto model = game::ui::UI_Model_GetModelFromPath(
+      root, "lobbyRoot.dedicatedServerName");
+  if (!model) {
+    return;
+  }
+
+  // getInfo supplies live_steam_server_name before the join has succeeded.
+  // Only publish it once the active lobby matches the responding server.
+  const bool joined =
+      dedicated_lobby && nat::in_game_lobby_of(dedicated_lobby->address);
+  game::ui::UI_Model_SetString(model,
+                               joined ? dedicated_lobby->name.c_str() : "");
+}
+
 void update_server_lobby() {
+  if (game::com::Com_IsRunningUILevel()) {
+    update_lobby_server_name();
+  }
+
   static bool requested = false;
   static bool party_sent = false;
   static bool xp_scales_refreshed = false;
@@ -564,13 +595,15 @@ bool handle_connect_query_response(const bool success,
     return false;
   }
 
-  is_connecting_to_dedi = info.get("dedicated") == "1";
+  const bool dedicated = info.get("dedicated") == "1";
+  is_connecting_to_dedi = dedicated;
   weapon_kits::set_server_support(info.get("weaponkits") == "1");
-  update_dedi_dvar(is_connecting_to_dedi.load());
+  update_dedi_dvar(dedicated);
+  const std::string hostname = info.get("hostname");
 
   {
     std::scoped_lock lock(hostname_mutex);
-    cached_server_hostname = info.get("hostname");
+    cached_server_hostname = hostname;
     const std::string max_clients_str = info.get("sv_maxclients");
     cached_server_max_clients =
         max_clients_str.empty() ? 0 : atoi(max_clients_str.data());
@@ -675,7 +708,6 @@ bool handle_connect_query_response(const bool success,
                                    ? info.get("sv_wwwBaseUrl")
                                    : info.get("sv_wwwBaseURL");
 
-  // const std::string hostname = info.get("sv_hostname");
   const std::string playmode = info.get("playmode");
   const game::eModes mode =
       static_cast<game::eModes>(std::atoi(playmode.data()));
@@ -712,6 +744,9 @@ bool handle_connect_query_response(const bool success,
                  waiting_for_map ? workshop::content_info{} : server_map,
                  base_uri))) {
           mod_stack::set(mod_stack_list);
+          dedicated_lobby = dedicated
+                                ? std::optional(lobby_server{target, hostname})
+                                : std::nullopt;
           connect_in_mode(target, mode, mapname, gametype, usermap_id, mod_id,
                           lobby, game_mode, retry);
         } else {
