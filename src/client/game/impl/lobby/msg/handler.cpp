@@ -890,7 +890,11 @@ void HandleClientReliableData(ControllerIndex_t controllerIndex,
         session::LobbySession_SetPlatformSessionID(session,
                                                    msgData.platformSessionID);
       }
-      if ((msgData.dataMask & (1ul << 2)) != 0) {
+      // PATCH: the host did this for anyone, so any player could throw out any
+      // other. Only the leader may; the rest can only disconnect themselves.
+      if ((msgData.dataMask & (1ul << 2)) != 0 &&
+          (session->leader.xuid == fromXUID ||
+           msgData.disconnectClientXuid == fromXUID)) {
         lobby::host::LobbyHostMsg_SendDisconnectClient(
             controllerIndex, msgData.lobbyType, msgData.disconnectClientXuid,
             msgData.disconnectClient);
