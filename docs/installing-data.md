@@ -43,11 +43,12 @@ Run this in the same PowerShell window:
 ```powershell
 function Get-DataHashes ($folder) {
     $root = (Resolve-Path -LiteralPath $folder).ProviderPath
-    Get-ChildItem -LiteralPath $root -Recurse -File -Force
-      | ForEach-Object {
-          $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
-          "$hash  $($_.FullName.Substring($root.Length + 1))"
-      }
+    foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File -Force) {
+        $hash = (
+          Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256
+        ).Hash
+        "$hash  $($file.FullName.Substring($root.Length + 1))"
+    }
 }
 
 $expected = @(Get-DataHashes $source)
