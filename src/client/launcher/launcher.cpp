@@ -92,8 +92,8 @@ std::wstring to_wide(const std::string_view text) {
 
 std::string get_text(const HWND dialog, const int32_t control) {
   wchar_t text[256]{};
-  const int32_t length = static_cast<int32_t>(
-      GetDlgItemTextW(dialog, control, text, ARRAYSIZE(text)));
+  const int32_t length = static_cast<int32_t>(GetDlgItemTextW(
+      dialog, control, text, static_cast<int32_t>(std::size(text))));
   if (length == 0) {
     return {};
   }
