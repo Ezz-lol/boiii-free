@@ -2,11 +2,18 @@
 
 #include <game/utils.hpp>
 
+#include "auth.hpp"
+#include "bots.hpp"
+#include "network.hpp"
+#include "party.hpp"
+#include "sv.hpp"
+
 #include <component/command.hpp>
 #include <component/getinfo.hpp>
 #include <component/scheduler.hpp>
 #include <loader/component_loader.hpp>
 
+#include <utils/byte_buffer.hpp>
 #include <utils/hook.hpp>
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
@@ -25,13 +32,205 @@ constexpr const char BOT_CONNECT_PACKET_INFOSTRING_FMT[] =
     "\\%d\\netfieldchk\\%d\\sessionmode\\%s\\qport\\%d\"";
 constexpr char DEFAULT_BOT_CLAN_ABBREV[] = "3arc";
 
+// Only the plain identity is passed through the engine's connect packet.
+// Keep the full display strings outside the engine's fixed-size buffers.
+constexpr size_t MAX_VISIBLE_BOT_NAME = sizeof(game::playerName_t) - 1;
+constexpr size_t MAX_VISIBLE_BOT_TAG = 16;
+constexpr size_t ENGINE_BOT_TAG_LENGTH = 4;
+
 struct BotName {
-  game::playerName_t name;
-  game::clanAbbrev_t clan_abbrev;
+  game::playerName_t name{};
+  game::clanAbbrev_t clan_abbrev{};
+  std::string display_name{};
+  std::string display_tag{};
 };
 
+struct ColorText {
+  std::string plain;
+  std::string display;
+};
+
+ColorText parse_color_text(std::string_view input, size_t max_visible) {
+  ColorText result;
+  char pending_color = '\0';
+  char active_color = '\0';
+  for (size_t i = 0; i < input.size() && result.plain.size() < max_visible;
+       ++i) {
+    const char c = input[i];
+    if ((c == '^' || c == '`') && i + 1 < input.size() &&
+        input[i + 1] >= '0' && input[i + 1] <= '9') {
+      pending_color = input[++i];
+      continue;
+    }
+    if (pending_color && pending_color != active_color) {
+      result.display += '^';
+      result.display += pending_color;
+      active_color = pending_color;
+    }
+    pending_color = '\0';
+    result.plain += c;
+    result.display += c;
+  }
+  return result;
+}
+
+// The engine's userinfo uses backslashes and quotes as delimiters; the UI
+// also reserves the pipe. Reject control characters and these delimiters.
+bool valid_identity_text(const std::string &text) {
+  return std::ranges::none_of(text, [](unsigned char c) {
+    return c < 32 || c == 127 || c == '\\' || c == '"' || c == '|' || c == ';';
+  });
+}
+
+// Full display strings belong to the scoreboard, not CL_GetClientName or
+// the server's ordinary name overrides. Keep server and remote state separate.
+constexpr char SCOREBOARD_PACKET[] = "botscoreboard";
+constexpr size_t MAX_DISPLAY_NAME = 3 * MAX_VISIBLE_BOT_NAME + 2;
+constexpr size_t MAX_DISPLAY_TAG = 3 * MAX_VISIBLE_BOT_TAG;
+
+struct ScoreboardIdentity {
+  std::string name;
+  std::string tag;
+  bool operator==(const ScoreboardIdentity &) const = default;
+};
+
+using ScoreboardIdentities =
+    std::array<ScoreboardIdentity, game::CLIENT_INDEX_COUNT>;
+std::mutex scoreboard_mutex;
+ScoreboardIdentities server_identities{};
+ScoreboardIdentities remote_identities{};
+
+bool store_identity(ScoreboardIdentities &identities,
+                    game::ClientNum_t client_num,
+                    const ScoreboardIdentity &identity) {
+  if (!game::validate(client_num))
+    return false;
+  std::scoped_lock lock(scoreboard_mutex);
+  auto &entry = identities[static_cast<size_t>(client_num)];
+  if (entry == identity)
+    return false;
+  entry = identity;
+  return true;
+}
+
+void notify_scoreboard() {
+  if (!game::is_client())
+    return;
+  for (const auto delay : {0ms, 500ms}) {
+    scheduler::once(
+        [] {
+          if (const auto global = game::ui::UI_Model_GetGlobalModel()) {
+            if (const auto model = game::ui::UI_Model_CreateModelFromPath(
+                    global, "boiiiNames.update"))
+              game::ui::UI_Model_ForceNotify(model);
+          }
+        },
+        scheduler::pipeline::main, delay);
+  }
+}
+
+bool can_sync(const game::net::netadr_t &address) {
+  return address.type != game::net::netadrtype_t::BAD &&
+         address.type != game::net::netadrtype_t::BOT;
+}
+
+void send_identity(const game::net::netadr_t &target,
+                   game::ClientNum_t client_num,
+                   const ScoreboardIdentity &identity) {
+  if (!can_sync(target))
+    return;
+  utils::byte_buffer buffer{};
+  buffer.write(static_cast<int32_t>(client_num));
+  buffer.write_string(identity.name);
+  buffer.write_string(identity.tag);
+  network::send(target, SCOREBOARD_PACKET, buffer.get_buffer());
+}
+
+void set_scoreboard_identity(game::ClientNum_t client_num,
+                             const ScoreboardIdentity &identity) {
+  if (!store_identity(server_identities, client_num, identity))
+    return;
+  game::foreach_connected_client([&](game::sv::client_s &cl) {
+    send_identity(cl.address, client_num, identity);
+  });
+  notify_scoreboard();
+}
+
+void receive_identity(const game::net::netadr_t &server,
+                      const network::data_view &data, game::LocalClientNum_t) {
+  if (game::server_running() || !party::is_host(server) ||
+      data.size() > sizeof(int32_t) + 2 * sizeof(uint32_t) +
+                        MAX_DISPLAY_NAME + MAX_DISPLAY_TAG)
+    return;
+
+  try {
+    utils::byte_buffer buffer(data);
+    const auto client_num =
+        static_cast<game::ClientNum_t>(buffer.read<int32_t>());
+    ScoreboardIdentity identity{buffer.read_string(), buffer.read_string()};
+    if (buffer.get_remaining_size() != 0 ||
+        identity.name.size() > MAX_DISPLAY_NAME ||
+        identity.tag.size() > MAX_DISPLAY_TAG ||
+        (identity.name.empty() && !identity.tag.empty()) ||
+        !valid_identity_text(identity.name) || !valid_identity_text(identity.tag))
+      return;
+    if (store_identity(remote_identities, client_num, identity))
+      notify_scoreboard();
+  } catch (...) {
+  }
+}
+
+void on_enter_world(game::sv::client_s *cl, game::user::usercmd_t *) {
+  if (!can_sync(cl->address))
+    return;
+  // Human clients must not inherit a previous bot's display identity.
+  set_scoreboard_identity(sv::get_client_num(cl), {});
+
+  ScoreboardIdentities snapshot;
+  {
+    std::scoped_lock lock(scoreboard_mutex);
+    snapshot = server_identities;
+  }
+  // Send one small packet per slot (including empty slots). A snapshot cannot
+  // exceed the datagram size limit, and no separate reset packet is needed.
+  for (size_t i = 0; i < snapshot.size(); ++i)
+    send_identity(cl->address, static_cast<game::ClientNum_t>(i), snapshot[i]);
+}
+
+void on_remove_client(game::sv::client_s *cl, const char *) {
+  set_scoreboard_identity(sv::get_client_num(cl), {});
+}
+
+void clear_remote_on_disconnect() {
+  if (game::server_running() ||
+      game::cg::clientUIActives->actives[0].connectionState !=
+          game::connstate_t::DISCONNECTED)
+    return;
+  clear_remote_scoreboard();
+}
+
+std::string get_scoreboard_field(game::ClientNum_t client_num, bool tag) {
+  if (!game::validate(client_num))
+    return {};
+
+  // Bot XUIDs use the reserved 0xFFFFFFFFFFFFFFxx range. Never apply a
+  // cached display identity to an unknown or human client.
+  const auto xuid = auth::get_guid(client_num);
+  if ((xuid & 0xFFFFFFFFFFFFFF00ULL) != 0xFFFFFFFFFFFFFF00ULL)
+    return {};
+
+  std::scoped_lock lock(scoreboard_mutex);
+  const auto &identities =
+      game::server_running() ? server_identities : remote_identities;
+  const auto &entry = identities[static_cast<size_t>(client_num)];
+  return tag ? entry.tag : entry.name;
+}
+
+thread_local const BotName *selected_bot = nullptr;
+thread_local const BotName *pending_bot = nullptr;
+
 std::vector<BotName> load_bots_names() {
-  constexpr const BotName DEFAULT_BOT_NAMES[] = {
+  const BotName DEFAULT_BOT_NAMES[] = {
       {.name = "Skwll", .clan_abbrev = "DEV"},
       {.name = "amkillam", .clan_abbrev = "DEV"},
       {.name = "Frozedy", .clan_abbrev = "DEV"},
@@ -98,11 +297,30 @@ std::vector<BotName> load_bots_names() {
           entry = entry.substr(0, pos);
         }
 
-        BotName name;
-        strscpy(name.name, entry);
-        strscpy(name.clan_abbrev, clan_abbrev);
+        utils::string::trim(entry);
+        utils::string::trim(clan_abbrev);
+        if (!valid_identity_text(entry) || !valid_identity_text(clan_abbrev))
+          continue;
 
-        bot_names.emplace_back(name);
+        const auto parsed_name = parse_color_text(entry, MAX_VISIBLE_BOT_NAME);
+        const auto parsed_tag = parse_color_text(clan_abbrev, MAX_VISIBLE_BOT_TAG);
+        if (parsed_name.plain.empty())
+          continue;
+
+        BotName name;
+        strscpy(name.name, parsed_name.plain);
+        strscpy(name.clan_abbrev,
+                parsed_tag.plain.substr(0, ENGINE_BOT_TAG_LENGTH));
+
+        if (parsed_name.display != parsed_name.plain ||
+            parsed_tag.display != parsed_tag.plain ||
+            parsed_tag.plain.size() > ENGINE_BOT_TAG_LENGTH) {
+          name.display_name = parsed_name.display;
+          if (parsed_name.display != parsed_name.plain)
+            name.display_name += "^7";
+          name.display_tag = parsed_tag.display;
+        }
+        bot_names.emplace_back(std::move(name));
       }
     }
   }
@@ -129,22 +347,42 @@ const char *get_bot_name() {
   static std::atomic<size_t> current = 0;
   const std::vector<BotName> &names = get_bot_names();
 
-  current.store((current.load(std::memory_order_acquire) + 1) % names.size(),
-                std::memory_order_release);
-  const char *result = names.at(current).name;
-  game::trace(
-      "[Bot][get_bot_name] returning result \"{}\" for current bot index {}",
-      result, current.load(std::memory_order_acquire));
-  return result;
-}
-const char *find_clan_name(const std::string &needle) {
-  for (const BotName &entry : get_bot_names()) {
-    if (entry.name == needle) {
-      return entry.clan_abbrev;
-    }
+  // The engine can request another name while connecting a bot.
+  // Such lookups must not consume the next configured identity.
+  if (pending_bot) {
+    const size_t index =
+        (current.load(std::memory_order_relaxed) + 1) % names.size();
+    const auto &next = names.at(index);
+
+
+    return next.name;
   }
 
-  return DEFAULT_BOT_CLAN_ABBREV;
+  const size_t index = (current.fetch_add(1, std::memory_order_relaxed) + 1) %
+                       names.size();
+  selected_bot = &names.at(index);
+  const char *result = selected_bot->name;
+
+  game::trace(
+      "[Bot][get_bot_name] returning result \"{}\" for current bot index {}",
+      result, index);
+  return result;
+}
+const BotName *find_bot(const std::string &needle, const char *name_ptr) {
+  const auto *selected = std::exchange(selected_bot, nullptr);
+  // Prefer the actual returned buffer, then the selected entry when the
+  // engine has copied it. This preserves duplicate names with different tags.
+  for (const BotName &entry : get_bot_names()) {
+    if (entry.name == name_ptr)
+      return &entry;
+  }
+  if (selected && selected->name == needle)
+    return selected;
+  for (const BotName &entry : get_bot_names()) {
+    if (entry.name == needle)
+      return &entry;
+  }
+  return nullptr;
 }
 
 int format_bot_string(char *buffer, [[maybe_unused]] const char *format,
@@ -156,16 +394,82 @@ int format_bot_string(char *buffer, [[maybe_unused]] const char *format,
               "\"{}\", xnaddr: \"{}\", protocol: {}, net_field_chk: {}, "
               "session_mode: \"{}\", qport: {}",
               name, xuid, xnaddr, protocol, net_field_chk, session_mode, qport);
-  return sprintf_s(buffer, 0x400, BOT_CONNECT_PACKET_INFOSTRING_FMT, name,
-                   find_clan_name(name), xuid, xnaddr, protocol, net_field_chk,
-                   session_mode, qport);
+  pending_bot = nullptr;
+  const auto *identity = find_bot(name, name);
+
+  const int result = sprintf_s(
+      buffer, 0x400, BOT_CONNECT_PACKET_INFOSTRING_FMT, name,
+      identity ? identity->clan_abbrev : DEFAULT_BOT_CLAN_ABBREV, xuid,
+      xnaddr, protocol, net_field_chk, session_mode, qport);
+  if (result > 0)
+    pending_bot = identity;
+  return result;
 }
 } // namespace
+
+void on_bot_connected(game::ClientNum_t client_num) {
+  const auto *identity = std::exchange(pending_bot, nullptr);
+
+  if (!game::validate(client_num))
+    return;
+
+  if (identity && !identity->display_name.empty()) {
+    set_scoreboard_identity(client_num,
+                            {identity->display_name, identity->display_tag});
+  } else {
+    set_scoreboard_identity(client_num, {});
+  }
+}
+
+void clear_remote_scoreboard() {
+  bool changed;
+  {
+    std::scoped_lock lock(scoreboard_mutex);
+    changed = std::ranges::any_of(remote_identities, [](const auto &entry) {
+      return !entry.name.empty();
+    });
+    remote_identities = {};
+  }
+  if (changed)
+    notify_scoreboard();
+}
+
+void on_remote_client_xuid_changed(game::ClientNum_t client_num) {
+  if (!game::validate(client_num))
+    return;
+
+  bool has_identity;
+  {
+    std::scoped_lock lock(scoreboard_mutex);
+    has_identity =
+        !remote_identities[static_cast<size_t>(client_num)].name.empty();
+  }
+  // The identity and XUID packets may arrive in either order. Refresh the
+  // row once a previously received identity can be checked against its XUID.
+  if (has_identity)
+    notify_scoreboard();
+}
+
+std::string get_scoreboard_name(game::ClientNum_t client_num) {
+  return get_scoreboard_field(client_num, false);
+}
+
+std::string get_scoreboard_tag(game::ClientNum_t client_num) {
+  return get_scoreboard_field(client_num, true);
+}
 
 struct component final : generic_component {
   DEFINE_COMPONENT_NAME("bots");
 
   void post_unpack() override {
+    sv::on_cliententerworld(on_enter_world);
+    sv::on_removeclient(on_remove_client);
+    if (game::is_client()) {
+      network::on(SCOREBOARD_PACKET, receive_identity);
+      scheduler::loop(clear_remote_on_disconnect, scheduler::pipeline::main,
+                      1s);
+    }
+
     scheduler::once(
         [] {
           game::register_dvar_int("zm_bots", 0, 0, 17,

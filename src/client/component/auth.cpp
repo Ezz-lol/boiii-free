@@ -3,6 +3,7 @@
 #include <loader/component_loader.hpp>
 
 #include "auth.hpp"
+#include "bots.hpp"
 #include "command.hpp"
 #include "network.hpp"
 #include "party.hpp"
@@ -401,7 +402,7 @@ void refresh_bot_emblem(const game::XUID xuid) {
       scheduler::pipeline::main);
 }
 
-void handle_new_player(const game::net::netadr_t &target) {
+game::ClientNum_t handle_new_player(const game::net::netadr_t &target) {
   const command::params_sv params{};
 
   if (params.size() > 1) {
@@ -439,7 +440,9 @@ void handle_new_player(const game::net::netadr_t &target) {
     });
 
     distribute_player_xuid(target, player_index, xuid);
+    return player_index;
   }
+  return game::CLIENT_INDEX_COUNT;
 }
 
 inline bool is_invalid_char(const int c) {
@@ -637,20 +640,24 @@ void handle_player_xuid_packet(const game::net::netadr_t &target,
     const game::ClientNum_t client_num = buffer.read<game::ClientNum_t>();
     const game::XUID xuid = buffer.read<game::XUID>();
 
+    bool changed = false;
     {
       std::scoped_lock lock(client_xuids_mutex);
       if (game::validate(client_num)) {
+        changed = client_xuids[client_num] != xuid;
         client_xuids[client_num] = xuid;
       }
     }
 
+    if (changed)
+      bots::on_remote_client_xuid_changed(client_num);
     refresh_bot_emblem(xuid);
   }
 }
 
 void direct_connect_bots_stub(const game::net::netadr_t address) {
   game::sv::SV_DirectConnect(address);
-  handle_new_player(address);
+  bots::on_bot_connected(handle_new_player(address));
 }
 
 game::LocalClientPool<game::XUID> &client_guids() {
@@ -813,10 +820,13 @@ game::XUID get_guid(const game::ClientNum_t client_num) {
 }
 
 void clear_stored_guids() {
-  std::scoped_lock lock(client_xuids_mutex);
-  for (game::XUID &xuid : client_xuids) {
-    xuid = 0;
+  {
+    std::scoped_lock lock(client_xuids_mutex);
+    for (game::XUID &xuid : client_xuids) {
+      xuid = 0;
+    }
   }
+  bots::clear_remote_scoreboard();
 }
 
 void clear_stored_challenge() {
