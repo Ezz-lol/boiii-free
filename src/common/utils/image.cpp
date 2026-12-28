@@ -1,4 +1,5 @@
 #include "image.hpp"
+#include <limits>
 #include <stdexcept>
 
 #pragma warning(push)
@@ -6,8 +7,8 @@
 #pragma warning(disable : 4244)
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
-// Some workshop previews are GIFs
-#define STBI_ONLY_GIF
+// Previews come with maps and mods, so refuse sizes no real one needs
+#define STBI_MAX_DIMENSIONS 8192
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #pragma warning(pop)
@@ -22,6 +23,10 @@ image load_image(const std::string &data) {
       stbi_image_free(buffer);
     }
   });
+
+  if (data.size() > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    throw std::runtime_error("Image is too large");
+  }
 
   constexpr int channels = 4;
   int x, y, channels_in_file;

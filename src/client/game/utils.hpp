@@ -313,15 +313,6 @@ constexpr uint16_t DEFAULT_PORT = 3074;
 [[nodiscard]] inline uint16_t port() {
   return static_cast<uint16_t>(get_net_port());
 }
-[[nodiscard]] inline std::optional<std::string_view> get_sv_wwwBaseURL() {
-  return sv_wwwBaseURL ? sv_wwwBaseURL.get_string() : std::nullopt;
-}
-[[nodiscard]] inline std::optional<std::string_view> wwwBaseURL() {
-  return get_sv_wwwBaseURL();
-}
-[[nodiscard]] inline std::optional<std::string_view> fastdl_uri() {
-  return get_sv_wwwBaseURL();
-}
 // The client's Dvar_GetFloat never returns when it's called from outside the
 // game's own code, so the value is read directly
 [[nodiscard]] inline float session_mode_xp_scale(EngineDependentDvarMut zm,
@@ -349,26 +340,6 @@ constexpr uint16_t DEFAULT_PORT = 3074;
 [[nodiscard]] inline float gun_xp_scale() {
   return session_mode_xp_scale(*scr_gunxpscalezm, *scr_gunxpscalemp,
                                *scr_gunxpscalecp);
-}
-[[nodiscard]] inline std::optional<bool> get_sv_wwwDownload() {
-  return sv_wwwDownload ? std::optional(sv_wwwDownload.get_bool())
-                        : std::nullopt;
-}
-[[nodiscard]] inline std::optional<bool> wwwDownload() {
-  return get_sv_wwwDownload();
-}
-[[nodiscard]] inline std::optional<bool> fastdl_enabled() {
-  return get_sv_wwwDownload();
-}
-[[nodiscard]] inline std::optional<bool> get_sv_wwwDlDisconnected() {
-  return sv_wwwDlDisconnected ? std::optional(sv_wwwDlDisconnected.get_bool())
-                              : std::nullopt;
-}
-[[nodiscard]] inline std::optional<bool> wwwDlDisconnected() {
-  return get_sv_wwwDlDisconnected();
-}
-[[nodiscard]] inline std::optional<bool> fastdl_disconnected() {
-  return get_sv_wwwDlDisconnected();
 }
 [[nodiscard]] inline bool get_sv_running() {
   return *com_sv_running ? com_sv_running->get_bool() : false;

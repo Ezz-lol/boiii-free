@@ -8,6 +8,7 @@
 
 #include <loader/component_loader.hpp>
 
+#include <utils/content_id.hpp>
 #include <utils/image.hpp>
 #include <utils/io.hpp>
 
@@ -31,6 +32,7 @@ using game::db::xasset::XAssetType;
 
 constexpr std::string_view IMAGE_PREFIX = "mod_preview_";
 constexpr int32_t PREVIEW_WIDTH = 640;
+constexpr std::uintmax_t MAX_PREVIEW_SIZE = 16 * 1024 * 1024;
 
 enum class preview_state { loading, cached, ready, missing };
 
@@ -60,7 +62,8 @@ read_local_preview(const std::filesystem::path &folder) {
          {"previewimage.png", "previewimage.jpg", "previewimage.jpeg"}) {
       std::string data;
       if (std::filesystem::is_regular_file(dir / name, ec) &&
-          utils::io::read_file(dir / name, &data)) {
+          std::filesystem::file_size(dir / name, ec) <= MAX_PREVIEW_SIZE &&
+          !ec && utils::io::read_file(dir / name, &data)) {
         return data;
       }
     }
@@ -113,8 +116,13 @@ bool cache_preview(const std::string &ugc_name,
   return false;
 }
 
+// The name comes from Lua or a map's or mod's own workshop.json, and becomes
+// part of the paths that are read and written
 void request_preview(const std::string &ugc_name,
                      const std::filesystem::path &folder = {}) {
+  if (!utils::content_id::is_valid(ugc_name)) {
+    return;
+  }
   std::unique_ptr<preview> &entry = previews[ugc_name];
   if (!entry) {
     entry = std::make_unique<preview>();
@@ -178,7 +186,7 @@ void request_installed_items() {
 
 luaReturnCount_e get_preview_image(lua_State *luaVM) {
   const char *ugc_name = lua_tostring(luaVM, 1);
-  if (ugc_name && ugc_name[0]) {
+  if (ugc_name && utils::content_id::is_valid(ugc_name)) {
     std::scoped_lock lock(previews_mutex);
     request_preview(ugc_name);
     preview &entry = *previews[ugc_name];

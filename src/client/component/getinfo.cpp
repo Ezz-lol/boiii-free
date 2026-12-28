@@ -50,23 +50,6 @@ struct component final : generic_component {
   DEFINE_COMPONENT_NAME("getinfo");
 
   void post_unpack() override {
-
-    game::sv_wwwDownload = game::register_dvar_bool("sv_wwwDownload", false,
-                                                    game::dvarFlags_e::NONE,
-                                                    "Enable http downloads");
-    game::sv_wwwDlDisconnected = game::register_dvar_bool(
-        "sv_wwwDlDisconnected", true, game::dvarFlags_e::NONE,
-        "Should clients stay connected while downloading?");
-    scheduler::once(
-        []() {
-          const std::string configured =
-              std::string(game::get_dvar_string("sv_wwwBaseURL").value_or(""));
-          game::sv_wwwBaseURL = game::register_dvar_string(
-              "sv_wwwBaseURL", configured.c_str(), game::dvarFlags_e::NONE,
-              "The base url for files downloaded via http");
-        },
-        scheduler::pipeline::main);
-
     network::on("getInfo", [](const game::net::netadr_t &target,
                               const network::data_view &data,
                               game::LocalClientNum_t clientNum) {
@@ -130,11 +113,21 @@ struct component final : generic_component {
                std::to_string(*game::level::level_rounds_played));
       info.set("shortversion", SHORTVERSION);
 
-      info.set("sv_wwwBaseURL", game::fastdl_uri().value_or(""));
-      info.set("sv_wwwBaseUrl", game::fastdl_uri().value_or(""));
       const std::string_view usermapId = game::ugc::active_usermap->publisherId;
       info.set("workshop_id", usermapId);
       info.set("usermapId", usermapId);
+
+      // Lets the joiner see that its files are a different version
+      const workshop::content_info mod =
+          workshop::mod_content(workshop::get_mod_publisher_id())
+              .value_or(workshop::content_info{});
+      info.set("modHash", mod.hash);
+      info.set("modBuilt", std::to_string(mod.built));
+      const workshop::content_info usermap =
+          workshop::usermap_content(game::get_mapname().value_or(""))
+              .value_or(workshop::content_info{});
+      info.set("usermapHash", usermap.hash);
+      info.set("usermapBuilt", std::to_string(usermap.built));
 
       // Only says that one is needed. The joiner proves it knows the password
       // by answering a challenge, see network_password.cpp

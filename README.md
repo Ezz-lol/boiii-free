@@ -43,7 +43,7 @@ that enhances the multiplayer and zombies experience.
 - 🎮 Full multiplayer & zombies support
 - 🗺️ Custom maps and mods support
 - 🔧 Dedicated server hosting
-- 🎨 Steam Workshop integration
+- 🎨 Loads maps and mods from your Steam Workshop subscriptions
 
 ---
 
@@ -131,15 +131,16 @@ skips the window. All other settings, such as key binds, are in the game itself.
 > **Default Workshop Location (Steam):**
 > `C:/Program Files (x86)/Steam/steamapps/workshop/content/311210/`
 >
-> **BOIII comes with a built-in Workshop Downloader** - see the
-> [Workshop Downloader](#workshop-downloader) section!
+> BOIII finds what the Steam client downloads there. It downloads nothing
+> itself, and a host can't send you maps or mods.
 
 **Installation Steps:**
 
-1. **Download Mods/Maps**
+1. **Get Mods/Maps**
    - Subscribe to them on the Steam Workshop. BOIII loads them from Steam's
      folder, so you can skip the steps below
-   - Or copy the folders from a source you trust
+   - Or copy them from a friend and check the copy, see
+     [docs/sharing-maps.md](docs/sharing-maps.md)
 
 2. **Create Folders** (if they don't exist):
 
@@ -164,9 +165,8 @@ skips the window. All other settings, such as key binds, are in the game itself.
 > **For Workshop Downloads from Steam:**
 >
 > - Workshop items are in numbered folders (e.g., `311210/1234567890/`)
-> - Copy the entire numbered folder
-> - Rename it to match the mod/map name if needed
-> - Make sure the `zone/` folder is inside
+> - The files are directly inside that folder. Copy them into
+>   `usermaps/[MAP_NAME]/zone/` or `mods/[MOD_NAME]/zone/`
 
 **Troubleshooting:**
 
@@ -175,6 +175,9 @@ skips the window. All other settings, such as key binds, are in the game itself.
   [docs/trusting-mods.md](docs/trusting-mods.md)
 - If a map doesn't load, verify the folder structure matches
   `[type]/[name]/zone/`
+- If joining a game stops with a message about a missing or different map or
+  mod, get the same version as the host: see
+  [docs/sharing-maps.md](docs/sharing-maps.md)
 - Check [forum.ezz.lol](https://forum.ezz.lol/topic/5/bo3-guide) for detailed
   guides
 
@@ -198,7 +201,6 @@ Launch BOIII with these arguments for extra features:
 | `-fulllogs`           | Disable console buffer size limit.                                                                                                                                                                                                           |
 | `-port XXXX`          | Set server port (default: 27017).                                                                                                                                                                                                            |
 | `-launch`             | Start the game immediately, without showing the launcher.                                                                                                                                                                                    |
-| `-no-mod-update`      | Dedicated server: don't update the `fs_game` Workshop mod on startup.                                                                                                                                                                        |
 | `-headless`           | Run in headless mode (no GUI).                                                                                                                                                                                                               |
 | `-nouiscripts`        | Disable EZZ custom UI scripts, so the game uses its own menus (or a mod's).                                                                                                                                                                  |
 | `-trimlogs`           | Trim or rotate old log files on startup.                                                                                                                                                                                                     |
@@ -279,10 +281,9 @@ and overall preferred approach.
 
 6. **Monitor** the console for any errors
 
-   When `fs_game` is set to a Workshop mod ID (for example
-   `+set fs_game 2631943123`), the server checks the Steam Workshop on startup
-   and updates the mod in `mods/` if a newer version is out. Add
-   `-no-mod-update` to turn this off.
+   The server doesn't update maps or mods. Everyone needs the same version as
+   the server, so update both together: see
+   [docs/sharing-maps.md](docs/sharing-maps.md).
 
 ### Connection
 
@@ -410,8 +411,8 @@ Optional security tasks, with a recommended implementation order, are in
 
 **Special Thanks:**
 
-- [Likeicareaboutit](https://github.com/Likeicareaboutit) - Steam Workshop
-  Downloader
+- [Likeicareaboutit](https://github.com/Likeicareaboutit) - Original Steam
+  Workshop Downloader (no longer included)
 - [framilano](https://github.com/framilano) - BO3 Server Installer
 - Everyone in the [BOIII Discord](https://dc.ezz.lol) community! 😎
 

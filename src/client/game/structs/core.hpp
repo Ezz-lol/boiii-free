@@ -1037,10 +1037,6 @@ constexpr const char *toWorkshopKind(game::ZoneType type) {
     return "";
   }
 }
-
-constexpr game::ZoneType fromWorkshopKind(const std::string_view &kind) {
-  return kind == "Mod" ? game::ZoneType::MOD : game::ZoneType::USERMAP;
-}
 IMPL_ENUM_OPERATORS(ZoneType);
 
 constexpr const char *dirname(ZoneType zoneType) {

@@ -123,10 +123,6 @@ int32_t parse_flags(int argc, char *argv[]) {
       .help("Start the game immediately, without showing the launcher")
       .default_value(false)
       .implicit_value(true);
-  program.add_argument("-no-mod-update", "--no-mod-update")
-      .help("Don't update the dedicated server's Workshop mod on startup")
-      .default_value(false)
-      .implicit_value(true);
   program.add_argument("-headless", "--headless")
       .help("Run in headless mode (no GUI)")
       .default_value(false)

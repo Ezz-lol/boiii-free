@@ -33,8 +33,6 @@ WEAK symbol<bool(ZoneType zoneType, const char *publisherId, uint32_t version)>
 
 // Function is stubbed on client - it immediately returns 0. On server, it is
 // implemented and should work.
-WEAK symbol<bool(const char *publisherId)> UGC_DownloadModByPublisherId{
-    0x141EAA4B0, 0x140476D40};
 WEAK symbol<void(bool isUsermap, bool allowMods,
                  steam::PublishedFileId_t publisherId)>
     UGC_LoadManifest{0x1420C8920, 0x1404E1280};

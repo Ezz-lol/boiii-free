@@ -4,9 +4,6 @@
 #include "game.hpp"
 
 namespace game {
-EngineDependentDvar sv_wwwBaseURL;
-EngineDependentDvar sv_wwwDownload;
-EngineDependentDvar sv_wwwDlDisconnected;
 EngineDependentDvar com_pauseSupported;
 
 dvarStrHash_t Dvar_GenerateHash_Impl(const char *str) {

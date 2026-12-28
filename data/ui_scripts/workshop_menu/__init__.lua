@@ -43,23 +43,11 @@ pcall(function()
 end)
 
 local currentFilter = "all"
-local currentSort = nil
+local currentSort = "name"
 local sortAscending = true
-local catalogSorts = {
-  { id = "trend", label = "POPULAR" },
-  { id = "subscribed", label = "MOST SUBSCRIBED" },
-  { id = "recent", label = "NEWEST" },
-}
-local catalogSortIndex = 1
-local currentPage = 1
 local searchQuery = ""
 
 local visibleIds = {}
-local knownItems = {}
-
-local function isTruthy(value)
-  return value ~= nil and value ~= false and value ~= 0 and value ~= "false"
-end
 
 local function formatSize(bytes)
   bytes = tonumber(bytes) or 0
@@ -84,17 +72,6 @@ local function setSearchQuery(text)
   searchQuery = tostring(text or "")
 end
 
-local function isInstalled(id)
-  id = tostring(id or "")
-  if id == "" then
-    return false
-  end
-  local ok, value = pcall(function()
-    return game.isworkshopinstalled and game.isworkshopinstalled(id)
-  end)
-  return ok and value and value ~= 0 and value ~= "false"
-end
-
 local function fetchInstalledItems()
   local ok, items = pcall(function()
     return game.getworkshopinstalled and game.getworkshopinstalled() or {}
@@ -116,85 +93,6 @@ local function fetchInstalledItems()
   return filtered
 end
 
-local function fetchQueueItems()
-  local ok, items = pcall(function()
-    return game.getworkshopqueue and game.getworkshopqueue() or {}
-  end)
-  if not ok or type(items) ~= "table" then
-    return {}
-  end
-  local out = {}
-  for _, item in ipairs(items) do
-    local known = knownItems[item.id] or {}
-    table.insert(out, {
-      id = item.id,
-      title = (item.title and item.title ~= "" and item.title ~= item.id) and item.title or known.title or item.id,
-      kind = item.kind or known.kind or "Map",
-      file_size = (tonumber(item.file_size) or 0) > 0 and item.file_size or known.file_size or 0,
-      description = known.description or "",
-      preview = known.preview or "",
-      state = item.state or "",
-      position = tonumber(item.position) or -1,
-    })
-  end
-  return out
-end
-
-local function queuePosition(id)
-  id = tostring(id or "")
-  if id == "" or not game or not game.getworkshopqueueposition then
-    return -1
-  end
-  local ok, pos = pcall(function()
-    return game.getworkshopqueueposition(id)
-  end)
-  return (ok and tonumber(pos)) or -1
-end
-
-local function queueHistoryState(id)
-  for _, item in ipairs(fetchQueueItems()) do
-    if item.id == id and item.position < 0 then
-      return item.state
-    end
-  end
-  return nil
-end
-
-local function queueHasWork()
-  for _, item in ipairs(fetchQueueItems()) do
-    if item.position >= 0 then
-      return true
-    end
-  end
-  return false
-end
-
-local function queueGeneration()
-  if not game or not game.getworkshopqueuegeneration then
-    return 0
-  end
-  local ok, gen = pcall(function()
-    return game.getworkshopqueuegeneration()
-  end)
-  return (ok and tonumber(gen)) or 0
-end
-
-local function queueStatusText(item)
-  local state = item.state or ""
-  if state == "downloading" then
-    return "DOWNLOADING"
-  elseif state == "queued" then
-    return "QUEUED #" .. tostring(item.position)
-  elseif state == "done" then
-    return "DONE"
-  elseif state == "failed" then
-    return "FAILED"
-  elseif state == "cancelled" then
-    return "CANCELLED"
-  end
-  return string.upper(state)
-end
-
 local function kindMatchesFilter(kind)
   local k = string.lower(kind or "")
   if currentFilter == "map" then
@@ -206,61 +104,13 @@ local function kindMatchesFilter(kind)
   return true
 end
 
--- Steam workshop tag for the active tab, so MAPS and MODS get full pages
-local function catalogKind()
-  if currentFilter == "map" then
-    return "Map"
-  elseif currentFilter == "mod" then
-    return "Mod"
-  end
-  return ""
-end
-
-local function catalogStatus()
-  local st = {}
-  pcall(function()
-    if game.getworkshopcatalogstatus then
-      st = game.getworkshopcatalogstatus() or {}
-    end
-  end)
-  return st
-end
-
-local function requestCatalog(page)
-  if page ~= nil then
-    currentPage = tonumber(page) or currentPage
-  end
-  if currentPage < 1 then
-    currentPage = 1
-  end
-  pcall(function()
-    if game.requestworkshopcatalog then
-      game.requestworkshopcatalog(getSearchQuery(), currentPage, catalogKind(), catalogSorts[catalogSortIndex].id)
-    end
-  end)
-end
-
-local function fetchCatalogItems()
-  local ok, items = pcall(function()
-    return game.getworkshopcatalog(getSearchQuery(), currentPage, catalogKind(), catalogSorts[catalogSortIndex].id)
-  end)
-  if not ok or type(items) ~= "table" then
-    return {}
-  end
-  return items
-end
-
 local function sortItems(items)
-  local sortKey = currentSort or (currentFilter == "installed" and "name")
-  if not sortKey then
-    return
-  end
   table.sort(items, function(a, b)
     local va, vb
-    if sortKey == "kind" then
+    if currentSort == "kind" then
       va = string.lower(a.kind or "")
       vb = string.lower(b.kind or "")
-    elseif sortKey == "size" then
+    elseif currentSort == "size" then
       va = tonumber(a.file_size) or 0
       vb = tonumber(b.file_size) or 0
     else
@@ -300,124 +150,7 @@ local function readModel(element, key)
   return Engine.GetModelValue(keyModel)
 end
 
-local refreshActionButton
-local rebuildList
 local updateDetails
-local updateProgressPanel
-
-local function getDownloadState()
-  if not game or not game.getworkshopdownload then
-    return nil
-  end
-  local ok, st = pcall(function()
-    return game.getworkshopdownload()
-  end)
-  if not ok or type(st) ~= "table" then
-    return nil
-  end
-  return st
-end
-
-local function isAnyDownloadActive()
-  local st = getDownloadState()
-  return st ~= nil and isTruthy(st.active)
-end
-
-local function flashInfo(menu, id, label, status)
-  menu.flash = { id = id, label = label or "", status = status or "", ticks = 12 }
-  if updateProgressPanel then
-    updateProgressPanel(menu)
-  end
-end
-
-local function selectionAction(menu)
-  local sel = menu and menu.wsSel
-  if not sel or sel.id == "" then
-    return "none"
-  end
-  local pos = queuePosition(sel.id)
-  if pos == 0 then
-    return "cancel"
-  end
-  if pos > 0 then
-    return "unqueue"
-  end
-  if sel.installed or isInstalled(sel.id) then
-    return "installed"
-  end
-  if isAnyDownloadActive() or queueHasWork() then
-    return "queue"
-  end
-  return "download"
-end
-
-local ACTION_LABELS = {
-  none = "DOWNLOAD",
-  cancel = "CANCEL DOWNLOAD",
-  unqueue = "REMOVE FROM QUEUE",
-  installed = "INSTALLED",
-  queue = "ADD TO QUEUE",
-  download = "DOWNLOAD",
-}
-
-refreshActionButton = function(menu)
-  if not menu or not menu.DownloadButton or not menu.DownloadButton.Label then
-    return
-  end
-  menu.DownloadButton.Label:setText(ACTION_LABELS[selectionAction(menu)] or "DOWNLOAD")
-end
-
-local function queueSelected(menu)
-  local sel = menu.wsSel
-  local started = false
-  pcall(function()
-    started = game.queueworkshopitem(
-      sel.id,
-      sel.workshopKind or "Map",
-      sel.title or sel.id,
-      tostring(math.floor(tonumber(sel.fileSize) or 0))
-    )
-  end)
-  started = isTruthy(started)
-  if not started then
-    flashInfo(menu, sel.id, "Could not add to the queue.", "")
-  end
-  return started
-end
-
-local function runSelectionAction(menu)
-  if not menu then
-    return false
-  end
-  local action = selectionAction(menu)
-  local sel = menu.wsSel
-  local result = false
-  if action == "cancel" then
-    pcall(function()
-      if game.cancelworkshopdownload then
-        game.cancelworkshopdownload()
-      end
-    end)
-    flashInfo(menu, sel.id, "Cancelling...", "")
-    result = true
-  elseif action == "unqueue" then
-    pcall(function()
-      result = isTruthy(game.removeworkshopqueue and game.removeworkshopqueue(sel.id))
-    end)
-    flashInfo(menu, sel.id, result and "Removed from queue." or "Could not remove.", "")
-  elseif action == "download" or action == "queue" then
-    result = queueSelected(menu)
-  end
-  refreshActionButton(menu)
-  return result
-end
-
-local function actOnElement(menu, element)
-  if updateDetails then
-    updateDetails(menu, element)
-  end
-  return runSelectionAction(menu)
-end
 
 if CoD and not CoD.WorkshopBrowserRow then
   CoD.WorkshopBrowserRow = InheritFrom(LUI.UIElement)
@@ -600,33 +333,23 @@ CoD.WorkshopBrowserRow.new = function(menu, controller)
   return self
 end
 
-local function createWorkshopOption(item, sizeText)
+local function createWorkshopOption(item)
   local title = (item.title and item.title ~= "") and item.title or item.id
   local kind = (item.kind and item.kind ~= "") and item.kind or "Map"
-  local installed = item.installed == true or item.installed == 1 or item.installed == "true" or isInstalled(item.id)
-  local kindLabel = kind
-  if installed then
-    kindLabel = kind .. " *"
-  end
   return {
     models = {
       name = title,
-      kind = kindLabel,
-      size = sizeText or formatSize(item.file_size),
-      realSize = formatSize(item.file_size),
+      kind = kind,
+      size = formatSize(item.file_size),
       desc = item.description or item.path or "",
       description = item.description or item.path or "",
       workshopId = item.id,
-      workshopPreview = item.preview or "",
-      workshopKind = kind,
-      fileSize = tonumber(item.file_size) or 0,
-      installed = installed and 1 or 0,
       mapName = "",
       modName = kind,
       gameType = formatSize(item.file_size),
       displayText = title,
       action = function(self, element, controller)
-        actOnElement(self, element)
+        updateDetails(self, element)
       end,
     },
   }
@@ -634,66 +357,29 @@ end
 
 DataSources.BoiiiWorkshopItems = ListHelper_SetupDataSource("BoiiiWorkshopItems", function()
   local options = {}
-  local items = {}
-  local isQueue = currentFilter == "queue"
-  if currentFilter == "installed" then
-    items = fetchInstalledItems()
-  elseif isQueue then
-    items = fetchQueueItems()
-  else
-    items = fetchCatalogItems()
-  end
   local filtered = {}
-  for _, item in ipairs(items) do
-    if currentFilter == "installed" or isQueue or kindMatchesFilter(item.kind) then
+  for _, item in ipairs(fetchInstalledItems()) do
+    if kindMatchesFilter(item.kind) then
       table.insert(filtered, item)
     end
   end
-  if not isQueue then
-    sortItems(filtered)
-  end
+  sortItems(filtered)
   visibleIds = {}
   for _, item in ipairs(filtered) do
     if item.id and item.id ~= "" then
       visibleIds[item.id] = true
-      if not isQueue then
-        local prev = knownItems[item.id]
-        local size = tonumber(item.file_size) or 0
-        if size <= 0 and prev and tonumber(prev.file_size) and tonumber(prev.file_size) > 0 then
-          size = tonumber(prev.file_size)
-          item.file_size = size
-        end
-        knownItems[item.id] = {
-          title = item.title,
-          kind = item.kind,
-          file_size = size,
-          description = item.description,
-          preview = item.preview,
-        }
-      end
     end
-    table.insert(options, createWorkshopOption(item, isQueue and queueStatusText(item) or nil))
+    table.insert(options, createWorkshopOption(item))
   end
   if #options == 0 then
     local search = getSearchQuery()
-    local st = catalogStatus()
-    local loading = st.loading and st.loading ~= 0 and st.loading ~= "false"
-    local msg = "NO ITEMS FOUND"
-    local hint = "Type a keyword and press START to search."
-    if isQueue then
-      msg = "QUEUE IS EMPTY"
-      hint = "Items you download are added here and installed one after another."
-    elseif currentFilter == "installed" then
-      msg = "NO INSTALLED ITEMS"
-      hint = "Folders in usermaps/ and mods/ appear here."
-    elseif loading then
-      msg = "LOADING WORKSHOP..."
-      hint = "Fetching Steam workshop page " .. tostring(currentPage) .. "."
-    elseif search ~= "" then
+    local msg = "NOTHING INSTALLED"
+    if search ~= "" then
       msg = 'NO ITEMS FOUND FOR "' .. search .. '"'
     elseif currentFilter ~= "all" then
-      msg = "NO ITEMS FOUND IN " .. string.upper(currentFilter)
+      msg = "NO " .. string.upper(currentFilter) .. "S INSTALLED"
     end
+    local hint = "Subscribe in the Steam client, or copy folders into usermaps/ and mods/."
     table.insert(options, {
       models = {
         name = msg,
@@ -702,7 +388,6 @@ DataSources.BoiiiWorkshopItems = ListHelper_SetupDataSource("BoiiiWorkshopItems"
         desc = hint,
         description = hint,
         workshopId = "",
-        workshopKind = "",
         mapName = "",
         modName = "",
         gameType = "",
@@ -715,7 +400,7 @@ DataSources.BoiiiWorkshopItems = ListHelper_SetupDataSource("BoiiiWorkshopItems"
   return options
 end, true)
 
-rebuildList = function(menu)
+local function rebuildList(menu)
   if not menu or not menu.Items then
     return
   end
@@ -758,14 +443,9 @@ local function setKeywordLabel(menu, text)
 end
 
 local function applySearch(menu, text)
-  currentPage = 1
   setSearchQuery(text)
   setKeywordLabel(menu, text)
-  requestCatalog(1)
   rebuildList(menu)
-  if menu.refreshPages then
-    menu.refreshPages()
-  end
 end
 
 local function openSearchKeyboard(menu, element, controller)
@@ -823,16 +503,15 @@ local function scrollDescription(menu, delta)
   refreshDescription(menu)
 end
 
--- Installed items use the previews the mods page preloads, so they show
--- instantly instead of going through the download path
 local function installedPreview(sel)
-  if not sel or not sel.installed or not ModsMenu or not ModsMenu.GetPreview then
+  if not sel or not ModsMenu or not ModsMenu.GetPreview then
     return nil
   end
   local ok, image = pcall(ModsMenu.GetPreview, sel.id)
   return ok and image or nil
 end
 
+-- Previews load in the background, so this runs until one is there
 local function bindWorkshopCover(menu)
   if not menu or not menu.CoverImage then
     return
@@ -852,12 +531,8 @@ local function snapshotFromElement(element)
     id = id,
     title = readModel(element, "name") or id,
     kind = readModel(element, "kind") or "",
-    workshopKind = readModel(element, "workshopKind") or "Map",
-    size = readModel(element, "realSize") or readModel(element, "size") or "",
+    size = readModel(element, "size") or "",
     desc = readModel(element, "desc") or readModel(element, "description") or "",
-    preview = readModel(element, "workshopPreview") or "",
-    fileSize = tonumber(readModel(element, "fileSize")) or 0,
-    installed = isTruthy(readModel(element, "installed")),
   }
 end
 
@@ -866,14 +541,7 @@ updateDetails = function(menu, element)
     return
   end
   local sel = snapshotFromElement(element)
-  local prevId = menu.wsSel and menu.wsSel.id or ""
-  local newId = sel and sel.id or ""
   menu.wsSel = sel
-  menu.selectedWorkshopElement = sel and element or nil
-  if newId ~= prevId then
-    menu.smoothFrac = 0
-    menu.flash = nil
-  end
 
   if menu.DetailsTitle then
     menu.DetailsTitle:setText(sel and truncate(sel.title, 48) or "WORKSHOP")
@@ -895,19 +563,7 @@ updateDetails = function(menu, element)
     setDescription(menu, sel.desc)
   end
 
-  pcall(function()
-    if game.setworkshopcover then
-      game.setworkshopcover(newId)
-    end
-    if sel and game.requestworkshoppreview and not installedPreview(sel) then
-      game.requestworkshoppreview(sel.id, sel.preview)
-    end
-  end)
   bindWorkshopCover(menu)
-  refreshActionButton(menu)
-  if updateProgressPanel then
-    updateProgressPanel(menu)
-  end
 end
 
 local function makeNamedColumn(menu, controller, left, right, label, sortKey)
@@ -1026,7 +682,7 @@ local function tintImage(img, imageName)
   end)
 end
 
-local function makeActionButton(menu, controller, left, right, top, bottom, label, onClick)
+local function makeActionButton(menu, controller, left, right, top, bottom, label)
   local btn = LUI.UIElement.new()
   btn:setLeftRight(true, false, left, right)
   btn:setTopBottom(true, false, top, bottom)
@@ -1102,190 +758,13 @@ local function makeActionButton(menu, controller, left, right, top, bottom, labe
   btn.PaintHover = paint
   makeHoverable(btn, paint)
 
-  if onClick then
-    btn:registerEventHandler("leftmouseup", function()
-      onClick()
-      return true
-    end)
-    btn:registerEventHandler("button_action", function()
-      onClick()
-      return true
-    end)
-  end
   return btn
 end
 
-local function makeFrontendButton(menu, controller, left, right, top, bottom, label)
-  return makeActionButton(menu, controller, left, right, top, bottom, label, nil)
-end
-
-local PROGRESS_BAR_LEFT = 796
-local PROGRESS_BAR_RIGHT = 1200
-local PROGRESS_BAR_WIDTH = PROGRESS_BAR_RIGHT - PROGRESS_BAR_LEFT
-
-local function formatSpeed(bps)
-  bps = tonumber(bps) or 0
-  if bps <= 0 then
-    return ""
-  end
-  return formatSize(bps) .. "/s"
-end
-
-local function formatEta(seconds)
-  seconds = tonumber(seconds) or -1
-  if seconds < 0 then
-    return ""
-  end
-  seconds = math.floor(seconds + 0.5)
-  local m = math.floor(seconds / 60)
-  local s = seconds % 60
-  if m > 0 then
-    return string.format("%dm %02ds", m, s)
-  end
-  return string.format("%ds", s)
-end
-
-local function setProgressBar(menu, fraction)
-  if not menu or not menu.ProgressFill then
-    return
-  end
-  if fraction < 0 then
-    fraction = 0
-  end
-  if fraction > 1 then
-    fraction = 1
-  end
-  local width = math.floor(PROGRESS_BAR_WIDTH * fraction + 0.5)
-  menu.ProgressFill:setLeftRight(true, false, PROGRESS_BAR_LEFT, PROGRESS_BAR_LEFT + width)
-end
-
-local function setInfo(menu, label, status)
-  if menu.ProgressLabel then
-    menu.ProgressLabel:setText(label or "")
-  end
-  if menu.ProgressStatus then
-    menu.ProgressStatus:setText(status or "")
-  end
-end
-
-updateProgressPanel = function(menu)
-  if not menu then
-    return
-  end
-  local st = getDownloadState()
-  local sel = menu.wsSel
-  local selId = sel and sel.id or ""
-  local active = st ~= nil and isTruthy(st.active)
-  local dlId = st and tostring(st.id or "") or ""
-
-  if selId ~= "" and active and dlId == selId then
-    local frac = tonumber(st.fraction) or 0
-    if frac + 0.01 < (menu.smoothFrac or 0) then
-      frac = menu.smoothFrac
-    else
-      menu.smoothFrac = (menu.smoothFrac or 0) * 0.45 + frac * 0.55
-      frac = menu.smoothFrac
-    end
-    setProgressBar(menu, frac)
-    local line = string.format("%d%%", math.floor(frac * 100 + 0.5))
-    local have = formatSize(st.downloaded_bytes)
-    local total = formatSize(st.total_bytes)
-    if have ~= "" then
-      line = line .. "  " .. have
-      if total ~= "-" and total ~= "" then
-        line = line .. " / " .. total
-      end
-    end
-    local speed = formatSpeed(st.speed_bps)
-    if speed ~= "" then
-      line = line .. "  " .. speed
-    end
-    local eta = formatEta(st.eta_seconds)
-    if eta ~= "" then
-      line = line .. "  ETA " .. eta
-    end
-    setInfo(menu, line, truncate(st.status_line or st.item_name or "", 52))
-    return
-  end
-
-  menu.smoothFrac = 0
-  setProgressBar(menu, 0)
-
-  local busyHint = ""
-  if active then
-    busyHint = "Another item is downloading (see QUEUE)."
-  end
-
-  if selId == "" then
-    setInfo(menu, "", busyHint)
-    return
-  end
-
-  if menu.flash and menu.flash.id == selId and menu.flash.ticks > 0 then
-    setInfo(menu, menu.flash.label, menu.flash.status)
-    return
-  end
-
-  local pos = queuePosition(selId)
-  if pos == 0 then
-    setInfo(menu, "Starting download...", "")
-    return
-  end
-  if pos > 0 then
-    setInfo(
-      menu,
-      "In queue: position " .. tostring(pos),
-      active and "Waits for the current download to finish." or "Starting soon..."
-    )
-    return
-  end
-
-  local history = queueHistoryState(selId)
-  if history == "done" and (sel.installed or isInstalled(selId)) then
-    setProgressBar(menu, 1)
-    setInfo(menu, "Download finished", "")
-  elseif history == "failed" then
-    setInfo(menu, "Last download failed.", "Press DOWNLOAD to try again.")
-  elseif history == "cancelled" then
-    setInfo(menu, "Download cancelled.", busyHint)
-  else
-    setInfo(menu, "", busyHint)
-  end
-end
-
-local function tickWorkshopDownload(menu)
-  if not menu then
-    return
-  end
-  if menu.flash and menu.flash.ticks > 0 then
-    menu.flash.ticks = menu.flash.ticks - 1
-  end
-
-  local qgen = queueGeneration()
-  if menu.queueGeneration ~= qgen then
-    local first = menu.queueGeneration == nil
-    menu.queueGeneration = qgen
-    if not first then
-      rebuildList(menu)
-    end
-  end
-
-  local cat = catalogStatus()
-  local gen = tonumber(cat.generation) or 0
-  if menu.catalogGeneration ~= gen then
-    menu.catalogGeneration = gen
-    rebuildList(menu)
-    if menu.refreshPages then
-      menu.refreshPages()
-    end
-  end
-
+local function tickWorkshopMenu(menu)
   if menu.wsSel and not visibleIds[menu.wsSel.id] then
     updateDetails(menu, nil)
   end
-
-  updateProgressPanel(menu)
-  refreshActionButton(menu)
   bindWorkshopCover(menu)
 end
 
@@ -1444,7 +923,6 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
   self:playSound("menu_open", controller)
   self.buttonModel = Engine.CreateModel(Engine.GetModelForController(controller), "BoiiiWorkshopMenu.buttonPrompts")
   self.anyChildUsesUpdateState = true
-  requestCatalog(currentPage)
   applyZmFrontend(self, controller)
   setWorldBlur(true)
   self.disableBlur = false
@@ -1483,17 +961,8 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
     { label = "ALL", filter = "all", x1 = 64, x2 = 148 },
     { label = "MAPS", filter = "map", x1 = 152, x2 = 248 },
     { label = "MODS", filter = "mod", x1 = 252, x2 = 348 },
-    { label = "INSTALLED", filter = "installed", x1 = 352, x2 = 520 },
-    { label = "QUEUE", filter = "queue", x1 = 524, x2 = 640 },
   }
   local function refreshTabs()
-    local catalogTab = currentFilter ~= "installed" and currentFilter ~= "queue"
-    for _, widget in ipairs(self.PagerWidgets or {}) do
-      widget:setAlpha(catalogTab and 1 or 0)
-    end
-    for _, widget in ipairs(self.QueueWidgets or {}) do
-      widget:setAlpha(currentFilter == "queue" and 1 or 0)
-    end
     for _, tab in ipairs(self.TabButtons) do
       if tab.filter == currentFilter then
         tab.bg:setRGB(1.0, 0.45, 0.0)
@@ -1527,7 +996,6 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
     local function selectTab()
       if currentFilter ~= def.filter then
         currentFilter = def.filter
-        currentPage = 1
         updateDetails(self, nil)
       end
       refreshTabs()
@@ -1545,7 +1013,7 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
   end
   refreshTabs()
 
-  local searchBtn = makeFrontendButton(self, controller, 64, 250, 128, 168, "SEARCH")
+  local searchBtn = makeActionButton(self, controller, 64, 250, 128, 168, "SEARCH")
   searchBtn:registerEventHandler("button_action", function()
     openSearchKeyboard(self, searchBtn, controller)
     return true
@@ -1615,151 +1083,9 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
   self:addElement(list)
   self.Items = list
 
-  local function changePage(delta)
-    if currentFilter == "installed" or currentFilter == "queue" then
-      return
-    end
-    local nextPage = currentPage + delta
-    if nextPage < 1 then
-      return
-    end
-    requestCatalog(nextPage)
-    rebuildList(self)
-    if self.refreshPages then
-      self.refreshPages()
-    end
-  end
-
-  local function makePagerButton(x1, x2, label, delta)
-    local btn = LUI.UIElement.new()
-    btn:setLeftRight(true, false, x1, x2)
-    btn:setTopBottom(true, false, 544, 580)
-    enableMouse(btn)
-    local bg = LUI.UIImage.new()
-    bg:setLeftRight(true, true, 0, 0)
-    bg:setTopBottom(true, true, 0, 0)
-    bg:setRGB(0.12, 0.12, 0.12)
-    bg:setAlpha(0.9)
-    btn:addElement(bg)
-    local text = makeText(4, x2 - x1 - 4, 8, 28, "fonts/FoundryGridnik-Medium.ttf", { 0.9, 0.9, 0.9 })
-    text:setAlignment(Enum.LUIAlignment.LUI_ALIGNMENT_CENTER)
-    text:setText(label)
-    btn:addElement(text)
-    btn.label = text
-    local function onClick()
-      changePage(delta)
-      return true
-    end
-    btn:registerEventHandler("leftmouseup", onClick)
-    btn:registerEventHandler("button_action", onClick)
-    makeHoverable(btn, function(hovered)
-      local level = hovered and 0.28 or 0.12
-      bg:setRGB(level, level, level)
-      text:setRGB(hovered and 1 or 0.9, hovered and 1 or 0.9, hovered and 1 or 0.9)
-    end)
-    self:addElement(btn)
-    return btn
-  end
-  local prevBtn = makePagerButton(64, 170, "PREV", -1)
-  local pageLabel = makeText(180, 390, 544, 580, "fonts/FoundryGridnik-Medium.ttf", { 1, 1, 1 })
-  pageLabel:setAlignment(Enum.LUIAlignment.LUI_ALIGNMENT_CENTER)
-  pageLabel:setText("PAGE 1")
-  self:addElement(pageLabel)
-  self.PageLabel = pageLabel
-  local nextBtn = makePagerButton(400, 506, "NEXT", 1)
-  local sortBtn = makePagerButton(516, 764, "SORT: " .. catalogSorts[catalogSortIndex].label, 0)
-  local function cycleSort()
-    if currentFilter == "installed" or currentFilter == "queue" then
-      return true
-    end
-    catalogSortIndex = catalogSortIndex % #catalogSorts + 1
-    sortBtn.label:setText("SORT: " .. catalogSorts[catalogSortIndex].label)
-    currentSort = nil
-    requestCatalog(1)
-    rebuildList(self)
-    if self.refreshPages then
-      self.refreshPages()
-    end
-    return true
-  end
-  sortBtn:registerEventHandler("leftmouseup", cycleSort)
-  sortBtn:registerEventHandler("button_action", cycleSort)
-  self.PagerWidgets = { prevBtn, pageLabel, nextBtn, sortBtn }
-
-  self.QueueWidgets = {}
-  local function makeQueueButton(x1, x2, label, onClick)
-    local btn = LUI.UIElement.new()
-    btn:setLeftRight(true, false, x1, x2)
-    btn:setTopBottom(true, false, 544, 580)
-    enableMouse(btn)
-    local bg = LUI.UIImage.new()
-    bg:setLeftRight(true, true, 0, 0)
-    bg:setTopBottom(true, true, 0, 0)
-    bg:setRGB(0.12, 0.12, 0.12)
-    bg:setAlpha(0.9)
-    btn:addElement(bg)
-    local text = makeText(4, x2 - x1 - 4, 8, 28, "fonts/FoundryGridnik-Medium.ttf", { 0.9, 0.9, 0.9 })
-    text:setAlignment(Enum.LUIAlignment.LUI_ALIGNMENT_CENTER)
-    text:setText(label)
-    btn:addElement(text)
-    local function handler()
-      if currentFilter ~= "queue" then
-        return true
-      end
-      onClick()
-      rebuildList(self)
-      refreshActionButton(self)
-      return true
-    end
-    btn:registerEventHandler("leftmouseup", handler)
-    btn:registerEventHandler("button_action", handler)
-    makeHoverable(btn, function(hovered)
-      local level = hovered and 0.28 or 0.12
-      bg:setRGB(level, level, level)
-      text:setRGB(hovered and 1 or 0.9, hovered and 1 or 0.9, hovered and 1 or 0.9)
-    end)
-    self:addElement(btn)
-    table.insert(self.QueueWidgets, btn)
-    return btn
-  end
-  local function moveSelected(delta)
-    local sel = self.wsSel
-    if sel and queuePosition(sel.id) > 0 and game.moveworkshopqueue then
-      pcall(function()
-        game.moveworkshopqueue(sel.id, delta)
-      end)
-    end
-  end
-  makeQueueButton(516, 590, "UP", function()
-    moveSelected(-1)
-  end)
-  makeQueueButton(596, 676, "DOWN", function()
-    moveSelected(1)
-  end)
-  makeQueueButton(682, 764, "CLEAR", function()
-    if game.clearworkshopqueue then
-      pcall(function()
-        game.clearworkshopqueue()
-      end)
-    end
-  end)
-  refreshTabs()
-  local function refreshPages()
-    if self.PageLabel then
-      local st = catalogStatus()
-      local extra = ""
-      if st.loading and st.loading ~= 0 and st.loading ~= "false" then
-        extra = " ..."
-      end
-      self.PageLabel:setText("PAGE " .. tostring(currentPage) .. extra)
-    end
-  end
-  self.refreshPages = refreshPages
-  refreshPages()
-
   local detailsBg = LUI.UIImage.new()
   detailsBg:setLeftRight(true, false, 780, 1216)
-  detailsBg:setTopBottom(true, false, 128, 572)
+  detailsBg:setTopBottom(true, false, 128, 436)
   detailsBg:setRGB(0.07, 0.07, 0.07)
   detailsBg:setAlpha(0.92)
   self:addElement(detailsBg)
@@ -1853,73 +1179,29 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
   end)
   setDescription(self, "Select an item from the list.")
 
-  local progressHeader = makeText(796, 1200, 404, 420, "fonts/FoundryGridnik-Medium.ttf", { 0.7, 0.7, 0.7 })
-  progressHeader:setText("DOWNLOAD")
-  self:addElement(progressHeader)
-
-  local progressLabel = makeText(796, 1200, 422, 438, "fonts/default.ttf", { 0.95, 0.95, 0.95 })
-  progressLabel:setText("")
-  self:addElement(progressLabel)
-  self.ProgressLabel = progressLabel
-
-  local function makeBarImage(r, g, b)
-    local img = LUI.UIImage.new()
-    img:setRGB(r, g, b)
-    img:setAlpha(1)
-    pcall(function()
-      img:setImage(RegisterImage("white"))
-    end)
-    return img
-  end
-
-  local progressTrack = makeBarImage(0.28, 0.28, 0.28)
-  progressTrack:setLeftRight(true, false, PROGRESS_BAR_LEFT, PROGRESS_BAR_RIGHT)
-  progressTrack:setTopBottom(true, false, 444, 468)
-  self:addElement(progressTrack)
-  self.ProgressTrack = progressTrack
-
-  local progressFill = makeBarImage(1.0, 0.45, 0.0)
-  progressFill:setLeftRight(true, false, PROGRESS_BAR_LEFT, PROGRESS_BAR_LEFT)
-  progressFill:setTopBottom(true, false, 444, 468)
-  self:addElement(progressFill)
-  self.ProgressFill = progressFill
-
-  local progressStatus = makeText(796, 1200, 474, 490, "fonts/default.ttf", { 0.7, 0.7, 0.7 })
-  progressStatus:setText("Press ENTER or DOWNLOAD")
-  self:addElement(progressStatus)
-  self.ProgressStatus = progressStatus
-
-  local downloadBtn = makeFrontendButton(self, controller, 796, 1200, 498, 544, "DOWNLOAD")
-  downloadBtn:registerEventHandler("button_action", function()
-    runSelectionAction(self)
-    return true
-  end)
-  downloadBtn:registerEventHandler("leftmouseup", function()
-    runSelectionAction(self)
-    return true
-  end)
-  self:addElement(downloadBtn)
-  self.DownloadButton = downloadBtn
+  local hint = makeText(796, 1200, 404, 420, "fonts/default.ttf", { 0.7, 0.7, 0.7 })
+  hint:setText("Load mods from the MODS menu, and pick maps when you host.")
+  self:addElement(hint)
 
   setKeywordLabel(self, getSearchQuery())
 
   local timerOk = pcall(function()
-    self.DownloadTimer = LUI.UITimer.newElementTimer(250, false, function()
-      tickWorkshopDownload(self)
+    self.PreviewTimer = LUI.UITimer.newElementTimer(250, false, function()
+      tickWorkshopMenu(self)
     end)
-    self:addElement(self.DownloadTimer)
+    self:addElement(self.PreviewTimer)
   end)
   if not timerOk then
     pcall(function()
-      self.DownloadTimer = LUI.UITimer.new(250, "workshop_dl_tick", false, self)
-      self:addElement(self.DownloadTimer)
-      self:registerEventHandler("workshop_dl_tick", function()
-        tickWorkshopDownload(self)
+      self.PreviewTimer = LUI.UITimer.new(250, "workshop_menu_tick", false, self)
+      self:addElement(self.PreviewTimer)
+      self:registerEventHandler("workshop_menu_tick", function()
+        tickWorkshopMenu(self)
         return true
       end)
     end)
   end
-  tickWorkshopDownload(self)
+  tickWorkshopMenu(self)
 
   local function handleKeyboard(element, event)
     local isOurs = self.workshopSearchPending
@@ -1956,7 +1238,7 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
     Enum.LUIButton.LUI_KEY_XBA_PSCROSS,
     "ENTER",
     function(element, menu, actionController)
-      actOnElement(self, element)
+      updateDetails(self, element)
       return true
     end,
     function(element, menu)
@@ -2034,11 +1316,6 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
     pcall(function()
       restoreFrontendRoom(element, controller)
     end)
-    pcall(function()
-      if game.setworkshopcover then
-        game.setworkshopcover("")
-      end
-    end)
     if element.MenuFrame then
       element.MenuFrame:close()
     end
@@ -2048,13 +1325,10 @@ LUI.createMenu.BoiiiWorkshopMenu = function(controller)
     if element.Items then
       element.Items:close()
     end
-    if element.DownloadTimer then
+    if element.PreviewTimer then
       pcall(function()
-        element:removeElement(element.DownloadTimer)
+        element:removeElement(element.PreviewTimer)
       end)
-    end
-    if element.DownloadButton and element.DownloadButton.close then
-      element.DownloadButton:close()
     end
     if element.SearchButton and element.SearchButton.close then
       element.SearchButton:close()

@@ -300,7 +300,7 @@ LUI.createMenu.MenuModsLoad = function(controller)
 
   local emptyText =
     newText(64, -64, 300, 330, "fonts/RefrigeratorDeluxe-Regular.ttf", Enum.LUIAlignment.LUI_ALIGNMENT_CENTER)
-  emptyText:setText("No mods installed. Subscribe to mods on the Steam Workshop.")
+  emptyText:setText("No mods installed. Subscribe to mods in the Steam client, or copy them into the mods folder.")
   emptyText:setAlpha(Engine.Mods_Lists_GetInfoEntriesCount(LuaEnums.MODS_BASE_PATH) == 0 and 1 or 0)
   self:addElement(emptyText)
 

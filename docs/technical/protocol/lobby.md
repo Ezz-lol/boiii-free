@@ -159,27 +159,28 @@ lobbyJoin match <xnaddr>
 ### `lobbyHost` (host to joiner)
 
 ```
-lobbyHost match <xuid> <xnaddr> <security id> <security key> <lobby> c:<mod>:<map>:<usermap id> <name>
+lobbyHost match <xuid> <xnaddr> <security id> <security key> <lobby> c:<mod>:<map>:<usermap id>:<mod hash>:<usermap hash> <name>
 ```
 
-| Field            | Meaning                                                                                                                      |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `<xuid>`         | Host's XUID, hex.                                                                                                            |
-| `<xnaddr>`       | Host's 37-byte `XNADDR`, hex.                                                                                                |
-| `<security id>`  | 8-byte lobby security id, hex.                                                                                               |
-| `<security key>` | 16-byte lobby security key, hex.                                                                                             |
-| `<lobby>`        | `party` or `game`.                                                                                                           |
-| `c:...`          | Content the joiner needs: mod publisher id, map name, usermap publisher id. Empty fields are left empty, for example `c:::`. |
-| `<name>`         | Host's name, to the end of the packet.                                                                                       |
+| Field            | Meaning                                                                                                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<xuid>`         | Host's XUID, hex.                                                                                                                                                            |
+| `<xnaddr>`       | Host's 37-byte `XNADDR`, hex.                                                                                                                                                |
+| `<security id>`  | 8-byte lobby security id, hex.                                                                                                                                               |
+| `<security key>` | 16-byte lobby security key, hex.                                                                                                                                             |
+| `<lobby>`        | `party` or `game`.                                                                                                                                                           |
+| `c:...`          | Content the joiner needs: mod publisher id, map name, usermap publisher id, and the content hashes of the mod and usermap. Empty fields are left empty, for example `c::::`. |
+| `<name>`         | Host's name, to the end of the packet.                                                                                                                                       |
 
 - **Joiner handling**:
   - Ignored unless it answers the joiner's pending `lobbyJoin` (from the address
     that was sent to).
   - When joining a game lobby, if the host runs a different mod, the joiner
     skips the lobby and connects to the match directly.
-  - The joiner checks it has the mod and usermap. If not, it offers to download
-    them and rejoins once they are installed. If the loaded mod is different, it
-    switches mods and rejoins.
+  - The joiner checks it has the mod and usermap in the host's version. If not,
+    the join stops with a message that names the missing or different item.
+    Nothing is downloaded. If the joiner has the mod but another one is loaded,
+    it switches mods and rejoins.
   - Otherwise it maps the host's `XNADDR` to the host's endpoint and starts the
     engine's lobby join with the host's XUID, name, security id, key and
     address, into the host's party or game lobby.
@@ -227,7 +228,14 @@ The standard server query. These keys matter for joining:
 - `lobby`: `party` for an open party and `game` for a match with a game lobby,
   which are joined with `lobbyJoin`. Empty otherwise. A joiner connects to a
   running dedicated server directly, whatever this says.
-- `modId`: the server's mod, so a joiner can get the same mod before joining.
+- `modId`, `mapname` and `usermapId`: the server's mod and map, which the joiner
+  must already have. Names that are not safe as a folder name are refused.
+- `modHash` and `usermapHash`: hashes of the size and of parts of each file. The
+  join stops if they differ from the joiner's, or if the host sends none for a
+  mod or usermap that the joiner has. They show different versions, not
+  tampering.
+- `modBuilt` and `usermapBuilt`: when the files were built, only used to say
+  which version is newer.
 - `net_password`: `1` if the host has a network password, `0` otherwise. Nothing
   derived from the password is sent.
 

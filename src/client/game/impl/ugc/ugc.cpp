@@ -297,10 +297,6 @@ void UGC_LoadModByPublisherId_Impl(LocalClientNum_t localClientNum,
   UGCItem *mod =
       UGC_UnwrapOptionalUGCItem(UGC_GetModByPublisherId(publisherId));
   if (mod == nullptr) {
-    if (UGC_DownloadModByPublisherId(publisherId)) {
-      return;
-    }
-
     strscpy(genMod.title, publisherId);
     strscpy(genMod.internalName, publisherId);
     strscpy(genMod.publisherId, publisherId);

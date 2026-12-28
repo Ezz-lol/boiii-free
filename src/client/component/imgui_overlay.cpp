@@ -5,7 +5,6 @@
 
 #include "gpu.hpp"
 #include "imgui_overlay.hpp"
-#include "workshop/workshop.hpp"
 
 #include <utils/concurrency.hpp>
 #include <utils/hook.hpp>
@@ -20,7 +19,6 @@ extern LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg,
 
 namespace imgui_overlay {
 namespace {
-utils::concurrency::container<download_state> state_{};
 utils::hook::detour present_hook{};
 bool imgui_initialized{false};
 HWND game_hwnd{nullptr};
@@ -221,126 +219,10 @@ void render_confirmation() {
   ImGui::End();
 }
 
-void render() {
-  const auto s = state_.copy();
-  if (!s.active || s.hidden)
-    return;
-
-  const auto &io = ImGui::GetIO();
-  if (io.DisplaySize.x <= 0.f || io.DisplaySize.y <= 0.f)
-    return;
-
-  ImGui::SetNextWindowPos(
-      ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
-      ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(620.f, 0.f), ImGuiCond_Always);
-
-  constexpr ImGuiWindowFlags flags =
-      ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
-      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
-      ImGuiWindowFlags_AlwaysAutoResize;
-
-  if (!ImGui::Begin("Downloading Content", nullptr, flags)) {
-    ImGui::End();
-    return;
-  }
-
-  // Title line
-  ImGui::TextUnformatted(s.item_name.c_str());
-
-  // Secondary info (file name / file count)
-  if (!s.status_line.empty()) {
-    ImGui::TextDisabled("%s", s.status_line.c_str());
-  }
-
-  ImGui::Spacing();
-
-  // Progress bar
-  if (s.total_bytes > 0) {
-    float pct = static_cast<float>(s.downloaded_bytes) /
-                static_cast<float>(s.total_bytes);
-    if (pct > 0.99f)
-      pct = 0.99f;
-    char overlay[32];
-    snprintf(overlay, sizeof(overlay), "%.1f%%", pct * 100.f);
-    ImGui::ProgressBar(pct, ImVec2(-1.f, 0.f), overlay);
-
-    ImGui::Text("%.2f MB / %.2f MB", s.downloaded_bytes / 1048576.f,
-                s.total_bytes / 1048576.f);
-  } else if (s.downloaded_bytes > 0) {
-    const double mb =
-        static_cast<double>(s.downloaded_bytes) / (1024.0 * 1024.0);
-    float pct = static_cast<float>((mb / (mb + 2000.0)) * 0.95);
-    if (pct > 0.99f)
-      pct = 0.99f;
-    if (pct < 0.001f)
-      pct = 0.001f;
-    char overlay[32];
-    snprintf(overlay, sizeof(overlay), "%.1f%%", pct * 100.f);
-    ImGui::ProgressBar(pct, ImVec2(-1.f, 0.f), overlay);
-    ImGui::Text("%.2f MB downloaded", s.downloaded_bytes / 1048576.f);
-  } else {
-    // Indeterminate — show "Preparing" or pulsing bar
-    const float t = static_cast<float>(ImGui::GetTime());
-    const char *label = s.status_line.find("Preparing") != std::string::npos
-                            ? "Preparing..."
-                            : "Starting download...";
-    ImGui::ProgressBar(-1.f * (t - floorf(t)), ImVec2(-1.f, 0.f), label);
-  }
-
-  ImGui::Spacing();
-
-  // Speed and ETA on same row when both available
-  const bool has_speed = s.speed_bps > 1024.f;
-  const bool has_eta = s.eta_seconds >= 0;
-
-  if (has_speed) {
-    const auto speed_str =
-        workshop::human_readable_size(static_cast<std::uint64_t>(s.speed_bps)) +
-        "/s";
-    ImGui::Text("Speed: %s", speed_str.c_str());
-    if (has_eta)
-      ImGui::SameLine(0.f, 24.f);
-  }
-  if (has_eta) {
-    if (s.eta_seconds >= 3600)
-      ImGui::Text("ETA: %dh %dm", s.eta_seconds / 3600,
-                  (s.eta_seconds % 3600) / 60);
-    else if (s.eta_seconds >= 60)
-      ImGui::Text("ETA: %dm %ds", s.eta_seconds / 60, s.eta_seconds % 60);
-    else
-      ImGui::Text("ETA: %ds", s.eta_seconds);
-  }
-
-  // Stop button
-  if (s.on_cancel) {
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.12f, 0.12f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                          ImVec4(0.72f, 0.18f, 0.18f, 1.f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,
-                          ImVec4(0.42f, 0.08f, 0.08f, 1.f));
-    if (ImGui::Button("Stop Download", ImVec2(-1.f, 30.f))) {
-      const auto cb = s.on_cancel;
-      clear();
-      if (cb)
-        cb();
-    }
-    ImGui::PopStyleColor(3);
-  }
-
-  ImGui::End();
-}
-
 LRESULT CALLBACK wndproc_stub(HWND hwnd, UINT msg, WPARAM wparam,
                               LPARAM lparam) {
   if (imgui_initialized) {
-    const auto s = state_.copy();
-    const auto c = confirm_.copy();
-
-    if ((s.active && !s.hidden) || c.active) {
+    if (confirmation_active()) {
       if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wparam, lparam)) {
         return TRUE;
       }
@@ -371,7 +253,7 @@ HRESULT __stdcall present_stub(IDXGISwapChain *swap_chain, UINT sync_interval,
       ImGui_ImplWin32_Init(desc.OutputWindow);
       ImGui_ImplDX11_Init(device, context);
 
-      // Hook WndProc so mouse/keyboard reach ImGui (needed for the Stop button)
+      // Hook WndProc so mouse/keyboard reach ImGui (needed for the buttons)
       game_hwnd = desc.OutputWindow;
       original_wndproc = reinterpret_cast<WNDPROC>(SetWindowLongPtrA(
           game_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(wndproc_stub)));
@@ -395,7 +277,6 @@ HRESULT __stdcall present_stub(IDXGISwapChain *swap_chain, UINT sync_interval,
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
     render_confirmation();
-    render();
     ImGui::Render();
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
   }
@@ -454,16 +335,6 @@ void setup_present_hook() {
   dummy_context->Release();
 }
 } // namespace
-
-void update(const download_state &s) {
-  state_.access([&](download_state &st) { st = s; });
-}
-
-void clear() {
-  state_.access([](download_state &st) { st = {}; });
-}
-
-download_state get_state() { return state_.copy(); }
 
 void show_confirmation(const std::string &title, const std::string &message,
                        std::function<void()> on_yes,

@@ -628,9 +628,12 @@ void join_queried_server(const game::net::netadr_t &target,
   const std::string workshop_id = info.get("workshop_id").empty()
                                       ? info.get("usermapId")
                                       : info.get("workshop_id");
-  const std::string base_uri = info.get("sv_wwwBaseURL").empty()
-                                   ? info.get("sv_wwwBaseUrl")
-                                   : info.get("sv_wwwBaseURL");
+  const workshop::content_info host_mod{
+      info.get("modHash"),
+      std::strtoull(info.get("modBuilt").c_str(), nullptr, 10)};
+  const workshop::content_info host_usermap{
+      info.get("usermapHash"),
+      std::strtoull(info.get("usermapBuilt").c_str(), nullptr, 10)};
 
   // const std::string hostname = info.get("sv_hostname");
   const std::string playmode = info.get("playmode");
@@ -638,32 +641,20 @@ void join_queried_server(const game::net::netadr_t &target,
       static_cast<game::eModes>(std::atoi(playmode.data()));
   // const game::XUID xuid = strtoull(info.get("xuid").data(), nullptr, 16);
 
-  // Stock maps have no usermap entry, so the id stays empty
-  const game::ugc::OptionalUGCItemRef usermap_item =
-      game::ugc::UGC_GetUsermapByInternalName(mapname);
-  const std::string usermap_id =
-      usermap_item.has_value() ? usermap_item->get().publisherId : "";
-  const std::string addr_str = target.toString();
   scheduler::once(
       [=] {
-        // Always save latest address for mod reconnect (mod unload/reload)
-        workshop::set_pending_mod_reconnect(addr_str);
-
-        if (mapname == "core_frontend" ||
-            (workshop::check_valid_usermap_id(mapname, usermap_id, workshop_id,
-                                              base_uri) &&
-             workshop::check_valid_mod_id(mod_id, {}, base_uri))) {
+        // A party in the menus names its map when its match starts
+        if (workshop::check_valid_mod_id(mod_id, host_mod) &&
+            (mapname == "core_frontend" ||
+             workshop::check_valid_usermap_id(mapname, workshop_id,
+                                              host_usermap))) {
+          // Stock maps have no usermap entry, so the id stays empty
+          const game::ugc::OptionalUGCItemRef usermap_item =
+              game::ugc::UGC_GetUsermapByInternalName(mapname);
+          const std::string usermap_id =
+              usermap_item.has_value() ? usermap_item->get().publisherId : "";
           connect_in_mode(target, mode, mapname, gametype, usermap_id, mod_id,
                           lobby);
-        } else {
-          const char *msg = utils::string::va(
-              "Missing or invalid workshop/map dependencies for server %s.",
-              addr_str.c_str());
-          printf("Connect failed: %s\n", msg);
-          toast::show("Connect failed", "Missing workshop/map dependencies",
-                      "t7_icon_connect_overlays");
-          // Save download reconnect
-          workshop::set_pending_download_reconnect(addr_str);
         }
       },
       scheduler::pipeline::main);

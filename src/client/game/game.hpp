@@ -18,7 +18,6 @@ extern void *callstack_proxy_addr;
 
 namespace game {
 
-constexpr uint32_t APP_ID = 311210;
 constexpr std::string_view APP_ID_STR = "311210";
 
 void show_error(const std::string &text, const std::string &title = "Error");

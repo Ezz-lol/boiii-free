@@ -291,11 +291,11 @@ void join_lobby(const game::net::netadr_t &host,
   const game::lobby::LobbyType target = parts[5] == "game"
                                             ? game::lobby::LobbyType::GAME
                                             : game::lobby::LobbyType::PRIVATE;
-  std::vector<std::string> content{"", "", ""};
+  std::vector<std::string> content(5);
   size_t name_index = 6;
   if (parts[6].starts_with("c:")) {
     content = utils::string::split(parts[6].substr(2), ':');
-    content.resize(3);
+    content.resize(5);
     name_index = 7;
   }
   std::string name;
@@ -345,13 +345,10 @@ void join_lobby(const game::net::netadr_t &host,
     return;
   }
 
-  if (!workshop::check_valid_mod_id(mod, {}) ||
+  if (!workshop::check_valid_mod_id(mod, {content[3]}) ||
       (target == game::lobby::LobbyType::GAME && !map.empty() &&
-       !workshop::check_valid_usermap_id(map, usermap, usermap, {}))) {
+       !workshop::check_valid_usermap_id(map, usermap, {content[4]}))) {
     game_join_fallback = {};
-    if (!on_server)
-      workshop::set_pending_download_reconnect(
-          network::address_to_string(host));
     return;
   }
 
@@ -469,8 +466,11 @@ void receive_lobby_join(const game::net::netadr_t &sender,
   if (usermap_item.has_value() && usermap_item->get().internalName[0]) {
     map = usermap_item->get().internalName;
   }
+  const auto hash_of = [](const std::optional<workshop::content_info> &item) {
+    return item ? item->hash : std::string{};
+  };
   network::send(sender, "lobbyHost",
-                std::format("{} {:x} {} {} {} {} c:{}:{}:{} {}", parts[0],
+                std::format("{} {:x} {} {} {} {} c:{}:{}:{}:{}:{} {}", parts[0],
                             host->xuid,
                             to_hex(host->serializedAdr.addrBuff,
                                    sizeof(host->serializedAdr.addrBuff)),
@@ -478,7 +478,9 @@ void receive_lobby_join(const game::net::netadr_t &sender,
                             to_hex(&host->secKey, sizeof(host->secKey)),
                             game_lobby ? "game" : "party",
                             mod == "usermaps" ? std::string{} : mod, map,
-                            usermap_id, host->name));
+                            usermap_id, hash_of(workshop::mod_content(mod)),
+                            hash_of(workshop::usermap_content(map)),
+                            host->name));
 }
 
 bool from_lobby_request(const game::net::netadr_t &sender,
