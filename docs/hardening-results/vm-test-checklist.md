@@ -31,8 +31,8 @@ means a crash at startup.
 
 - [ ] The launcher window opens. Its text and buttons fit at 100% and 150%
       display scaling.
-- [ ] The player name, game settings and launch options are still there after
-      closing and reopening it.
+- [ ] The player name and launch options are still there after closing and
+      reopening it.
 - [ ] The list of installed mods and maps shows what is on the disk, including
       an item subscribed to in Steam.
 - [ ] **Launch** starts the game and it reaches the main menu. If it doesn't,
