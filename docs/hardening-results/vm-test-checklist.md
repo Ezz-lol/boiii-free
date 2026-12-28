@@ -2,9 +2,9 @@
 
 This is [test-in-isolated-vm](../hardening-tasks/test-in-isolated-vm.md),
 adapted to what the hardening changed. All of that code was checked by reading
-it, and the parts that don't need the game by small tests. **None of it has run
-in the game yet**, so expect to find mistakes, and don't use a build outside a
-VM before parts 1 to 3 pass.
+it, by compiling and linking it for Windows, and by small tests where the game
+isn't needed. **None of it has run in the game yet**, so expect to find
+mistakes, and don't use a build outside a VM before parts 1 to 3 pass.
 
 Stop at the first failed step in part 2, and write down the message. Later steps
 mean little if the game doesn't start.
@@ -69,9 +69,10 @@ means a crash at startup.
 - [ ] A removes B with **Kick players**. B can't remove A.
 - [ ] Set `net_password` on A. B can join only with the same password. Search
       the Wireshark capture for the password: it must not be in there.
-- [ ] B finds A in the server list without typing an address. After A turns
-      being discoverable off, B no longer finds it, but can still join by IP
-      address.
+- [ ] B finds A in the server browser without typing an address, also when it is
+      opened from the Play Local menu. After A sets **Visible on Local Network**
+      (`sv_lanDiscoverable`) to disabled, B no longer finds it, but can still
+      join by IP address.
 - [ ] Repeat the first test with [the firewall rules](../firewall.md) in place.
 
 ## 5. Maps and mods
