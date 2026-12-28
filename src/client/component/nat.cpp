@@ -677,6 +677,25 @@ void join_lobby(const game::net::netadr_t &host,
   game::lobby::join::LobbyJoin_Finalize();
 }
 
+void finish_arena_join(const arena_route &route) {
+  using namespace game::lobby;
+  const auto *party_session =
+      client::LobbyClient_GetSession(LobbyType::PRIVATE);
+  if (!party_session ||
+      party_session->active != session::SessionActive::ACTIVE ||
+      party_session->host.info.xuid != route.leader || has_party_lobby())
+    return;
+
+  // Only install a confirmed route. If the probe timed out, continue with
+  // the original join agreement and let the game resolve the host.
+  if (std::chrono::steady_clock::now() < route.expires) {
+    add_peer(route.address, route.server);
+    game_lobby_host = {route.server, route.xuid};
+    party::follow_arena_host(route.server);
+  }
+  route.on_ready();
+}
+
 void update_punching() {
   const std::chrono::steady_clock::time_point now =
       std::chrono::steady_clock::now();
@@ -732,6 +751,15 @@ void update_punching() {
                         lobby_joining.host.port);
     }
   }
+
+  std::optional<arena_route> expired;
+  {
+    std::scoped_lock lock(peers_mutex);
+    if (pending_arena && now >= pending_arena->expires)
+      expired = std::exchange(pending_arena, std::nullopt);
+  }
+  if (expired)
+    finish_arena_join(*expired);
 
   std::erase_if(host_probes, [now](const host_probe &probe) {
     return now >= probe.expires;
@@ -888,21 +916,7 @@ void receive_lobby_host(const game::net::netadr_t &sender,
         parts[2] == to_hex(pending_arena->address.addrBuff,
                            sizeof(pending_arena->address))) {
       scheduler::once(
-          [route = std::move(*pending_arena)] {
-            using namespace game::lobby;
-            const auto *party_session =
-                client::LobbyClient_GetSession(LobbyType::PRIVATE);
-            if (!party_session ||
-                party_session->active != session::SessionActive::ACTIVE ||
-                party_session->host.info.xuid != route.leader ||
-                std::chrono::steady_clock::now() >= route.expires ||
-                has_party_lobby())
-              return;
-            add_peer(route.address, route.server);
-            game_lobby_host = {route.server, route.xuid};
-            party::follow_arena_host(route.server);
-            route.on_ready();
-          },
+          [route = std::move(*pending_arena)] { finish_arena_join(route); },
           scheduler::pipeline::main);
       pending_arena.reset();
       return;
