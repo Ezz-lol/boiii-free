@@ -1,0 +1,101 @@
+# Checklist for the VM test
+
+This is [test-in-isolated-vm](../hardening-tasks/test-in-isolated-vm.md),
+adapted to what the hardening changed. All of that code was checked by reading
+it, and the parts that don't need the game by small tests. **None of it has run
+in the game yet**, so expect to find mistakes, and don't use a build outside a
+VM before parts 1 to 3 pass.
+
+Stop at the first failed step in part 2, and write down the message. Later steps
+mean little if the game doesn't start.
+
+## 1. Prepare
+
+- [ ] Get a build as described in [building.md](../building.md), and check its
+      hashes. Write down the commit from `BUILD-INFO.txt`.
+- [ ] Create two Windows VMs, A and B, without shared folders, a shared
+      clipboard or personal files. Both need Steam and the game.
+- [ ] Install the build and its `data` folder on both, as described in
+      [installing-data.md](../installing-data.md). Every PC needs the same
+      build: the messages between them changed, so older builds can't join.
+- [ ] Set Steam to offline mode, then connect both VMs to a private virtual
+      network with no internet.
+- [ ] Take a snapshot of both.
+- [ ] Record the traffic with Wireshark outside the VMs, and the activity of
+      `boiii.exe` with Process Monitor inside A.
+
+## 2. Does it start
+
+These parts depend on addresses inside the game's exe, where a mistake usually
+means a crash at startup.
+
+- [ ] The launcher window opens. Its text and buttons fit at 100% and 150%
+      display scaling.
+- [ ] The player name, game settings and launch options are still there after
+      closing and reopening it.
+- [ ] The list of installed mods and maps shows what is on the disk, including
+      an item subscribed to in Steam.
+- [ ] **Launch** starts the game and it reaches the main menu. If it doesn't,
+      suspect the hooks in `patch_unsafe_lua_functions` first, above all the two
+      `require` loaders. Their addresses are not verified.
+- [ ] With another version of the game's exe, it stops with a message about
+      verifying the game files. Use a copy of the game folder for this.
+- [ ] The Social, Mods, Workshop and server browser menus open without a Lua
+      error.
+
+## 3. Does it stay on the local network
+
+- [ ] Stay in the menu for 10 minutes, then exit. Wireshark shows no packet from
+      `boiii.exe` to an address outside the private network.
+- [ ] There is no DNS request for `ezz.lol`, `demonware.net`, `github.com`,
+      `archive.org` or a Steam Workshop address. The console may say that a
+      lookup was refused. That is the block working.
+- [ ] Process Monitor shows writes only in the game folder,
+      `%LOCALAPPDATA%\boiii` and the temp folder, and no new program started.
+- [ ] Give VM A internet access and repeat the first two checks. This matters
+      most: only now would forgotten code get an answer. Take the access away
+      again afterwards.
+
+## 4. Playing together
+
+- [ ] Multiplayer: A hosts a match and B joins by IP address. Play for 10
+      minutes.
+- [ ] The same in Zombies and in campaign co-op.
+- [ ] Voice chat works in both directions.
+- [ ] With the party closed, B can't join the party. After `party_open`, it can.
+- [ ] A joins a server while B is in its party. B is asked before it follows,
+      and stays where it is after **No**.
+- [ ] Change the map while B is connected. B stays in the game.
+- [ ] A removes B with **Kick players**. B can't remove A.
+- [ ] Set `net_password` on A. B can join only with the same password. Search
+      the Wireshark capture for the password: it must not be in there.
+- [ ] B finds A in the server list without typing an address. After A turns
+      being discoverable off, B no longer finds it, but can still join by IP
+      address.
+- [ ] Repeat the first test with [the firewall rules](../firewall.md) in place.
+
+## 5. Maps and mods
+
+- [ ] A custom map that both have, one from `usermaps` and one from Steam's
+      folder, loads for both.
+- [ ] B lacks the map. B gets a message that names it, and nothing is
+      downloaded.
+- [ ] B has another version of the map. B gets a message about the versions.
+- [ ] An untrusted mod loads. If it uses files or DLLs, the console says that
+      they are blocked.
+- [ ] After following [trusting-mods.md](../trusting-mods.md), the same mod can
+      use them.
+- [ ] Change one byte in one of its files. The mod is untrusted again.
+- [ ] Load a trusted mod that uses its powers, then an untrusted one. The second
+      is refused until the game restarts.
+- [ ] Note every `Blocked a script's console command` line in the console, with
+      the map it came from. These show whether the short list of allowed
+      commands breaks a map you care about.
+
+## 6. Finish
+
+- [ ] Write down what failed, with the commit and the console output.
+- [ ] Go back to the snapshots.
+
+A pass describes this one build. Repeat parts 2 and 3 after every change to the
+code.
