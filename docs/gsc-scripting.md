@@ -237,12 +237,16 @@ Notes:
 ## executecommand
 
 Use `executecommand` when you want GSC to push a console command into the
-command buffer.
+command buffer. Only these two commands are allowed, without arguments:
 
 ```gsc
 executecommand("status");
 executecommand("fast_restart");
 ```
+
+Anything else is blocked and its name is written to the console, because a map
+could otherwise run any command on the host's PC. The engine's own
+`adddebugcommand` has the same limit. This applies to trusted mods and maps too.
 
 ## say and tell
 

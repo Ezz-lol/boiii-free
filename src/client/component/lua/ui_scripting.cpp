@@ -14,8 +14,10 @@
 #include "ui_scripting.hpp"
 
 #include <component/command.hpp>
+#include <component/content_trust.hpp>
 #include <component/getinfo.hpp>
 #include <component/imgui_overlay.hpp>
+#include <component/path.hpp>
 #include <component/scheduler.hpp>
 #include <component/script.hpp>
 #include <component/toast.hpp>
@@ -47,47 +49,6 @@ using namespace game::lua::hks;
 
 namespace ui_scripting {
 static std::atomic<bool> ui_initialized = false;
-
-static std::atomic<bool> unsafe_function_called_message_shown = false;
-static std::atomic<bool> unsafe_lua_approved_for_session = false;
-
-bool show_unsafe_lua_dialog() {
-  if (game::allow_unsafe_lua()) {
-    return true;
-  }
-  bool not_loaded = false;
-  if (!unsafe_function_called_message_shown.compare_exchange_strong(not_loaded,
-                                                                    true)) {
-    return unsafe_lua_approved_for_session.load(std::memory_order_acquire);
-  }
-
-  const int32_t result = MessageBoxA(
-      nullptr,
-      "The map/mod you are playing tried to run code that can be "
-      "unsafe.\n\n"
-      "This can include:\n"
-      "  - Writing or reading files on your system\n"
-      "  - Accessing environment variables\n"
-      "  - Running system commands\n"
-      "  - Loading DLLs\n\n"
-      "These features are usually used for storing data across games, "
-      "integrating third party software like Discord, or fetching data "
-      "from a server.\n\n"
-      "However, malicious mods could use these to harm your system.\n\n"
-      "Do you want to enable unsafe lua functions for this session?\n\n"
-      "Click 'Yes' to enable for this session only.\n"
-      "Click 'No' to keep them blocked (recommended if you don't trust "
-      "this mod).",
-      "Unsafe Lua Function Called",
-      MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
-
-  if (result == IDYES) {
-    unsafe_lua_approved_for_session.store(true, std::memory_order_release);
-    return true;
-  }
-
-  return false;
-}
 
 namespace {
 
@@ -918,6 +879,12 @@ xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {
   }
 
   const std::string name_ = filename;
+  // Scripts may only be found inside the folder they are looked for in
+  if (name_.find("..") != std::string::npos ||
+      name_.find(':') != std::string::npos) {
+    return lua_cod_getrawfile_hook.invoke<xasset::XAssetHeader>(filename);
+  }
+
   std::string target_script;
   if (is_loaded_script(globals.in_require_script)) {
     const std::string folder = globals.in_require_script.substr(
@@ -954,8 +921,7 @@ luaReturnCount_e lua_stub_func([[maybe_unused]] lua_State *l) {
 
 template <ConstString Name>
 luaReturnCount_e lua_unsafe_function_require_permissions(lua_State *luaVM) {
-  if (unsafe_lua_approved_for_session.load(std::memory_order_acquire) ||
-      show_unsafe_lua_dialog()) {
+  if (content_trust::lua_unlocked()) {
     return unsafe_function_detours[Name].template invoke<luaReturnCount_e>(
         luaVM);
   }
@@ -1037,56 +1003,65 @@ luaReturnCount_e open_url_stub(lua_State *luaVM) {
   return luaReturnCount_e::NONE;
 }
 
+// Hooks the functions themselves, not their names in Lua, so a script can't get
+// around the check with a copy it kept
 void patch_unsafe_lua_functions() {
-  Lua_CoD_LuaCall_OpenURL_hook.create(api::Lua_CoD_LuaCall_OpenURL,
-                                      open_url_stub);
+  // The debug library stays blocked for everyone
+  utils::hook::jump(luaopen_debug, lua_stub_func);
 
-  if (utils::flags::has_flag("unsafe-lua")) {
-    unsafe_lua_approved_for_session.store(true, std::memory_order_release);
-  } else {
-    // Do not allow the HKS vm to open LUA's libraries
-    // Disable unsafe functions (debug library stays completely blocked)
-    utils::hook::jump(luaopen_debug,
-                      lua_stub_func); // debug
+  HOOK_UNSAFE_FUNCTION("base_loadfile", base_loadfile);
+  HOOK_UNSAFE_FUNCTION("base_load", base_load);
+  HOOK_UNSAFE_FUNCTION("string_dump", string_dump);
 
-    HOOK_UNSAFE_FUNCTION("base_loadfile", base_loadfile);
-    HOOK_UNSAFE_FUNCTION("base_load", base_load);
-    HOOK_UNSAFE_FUNCTION("string_dump", string_dump);
+  // Methods of open files
+  HOOK_UNSAFE_FUNCTION("io_tostring", io_tostring);
+  HOOK_UNSAFE_FUNCTION("io_close_file", io_close_file);
+  HOOK_UNSAFE_FUNCTION("io_flush_file", io_flush_file);
+  HOOK_UNSAFE_FUNCTION("io_lines_file", io_lines_file);
+  HOOK_UNSAFE_FUNCTION("io_read_file", io_read_file);
+  HOOK_UNSAFE_FUNCTION("io_seek_file", io_seek_file);
+  HOOK_UNSAFE_FUNCTION("io_setvbuf", io_setvbuf);
+  HOOK_UNSAFE_FUNCTION("io_write_file", io_write_file);
 
-    // io helpers
-    HOOK_UNSAFE_FUNCTION("io_tostring", io_tostring);
-    HOOK_UNSAFE_FUNCTION("io_close_file", io_close_file);
-    HOOK_UNSAFE_FUNCTION("io_flush", io_flush);
-    HOOK_UNSAFE_FUNCTION("io_lines", io_lines);
-    HOOK_UNSAFE_FUNCTION("io_read_file", io_read_file);
-    HOOK_UNSAFE_FUNCTION("io_seek_file", io_seek_file);
-    HOOK_UNSAFE_FUNCTION("io_setvbuf", io_setvbuf);
-    HOOK_UNSAFE_FUNCTION("io_write", io_write);
+  // io library
+  HOOK_UNSAFE_FUNCTION("io_write", io_write);
+  HOOK_UNSAFE_FUNCTION("io_read", io_read);
+  HOOK_UNSAFE_FUNCTION("io_close", io_close);
+  HOOK_UNSAFE_FUNCTION("io_flush", io_flush);
+  HOOK_UNSAFE_FUNCTION("io_lines", io_lines);
+  HOOK_UNSAFE_FUNCTION("io_input", io_input);
+  HOOK_UNSAFE_FUNCTION("io_output", io_output);
+  HOOK_UNSAFE_FUNCTION("io_type", io_type);
+  HOOK_UNSAFE_FUNCTION("io_open", io_open);
+  HOOK_UNSAFE_FUNCTION("io_tmpfile", io_tmpfile);
+  HOOK_UNSAFE_FUNCTION("io_popen", io_popen);
 
-    // io functions
-    HOOK_UNSAFE_FUNCTION("io_write", io_write);
-    HOOK_UNSAFE_FUNCTION("io_read", io_read);
-    HOOK_UNSAFE_FUNCTION("io_close", io_close);
-    HOOK_UNSAFE_FUNCTION("io_flush", io_flush);
-    HOOK_UNSAFE_FUNCTION("io_lines", io_lines);
-    HOOK_UNSAFE_FUNCTION("io_input", io_input);
-    HOOK_UNSAFE_FUNCTION("io_output", io_output);
-    HOOK_UNSAFE_FUNCTION("io_type", io_type);
-    HOOK_UNSAFE_FUNCTION("io_open", io_open);
-    HOOK_UNSAFE_FUNCTION("io_tmpfile", io_tmpfile);
-    HOOK_UNSAFE_FUNCTION("io_popen", io_popen);
+  // os library. The client no longer has these, but the dedicated server does
+  HOOK_UNSAFE_FUNCTION("os_execute", os_execute);
+  HOOK_UNSAFE_FUNCTION("os_exit", os_exit);
+  HOOK_UNSAFE_FUNCTION("os_getenv", os_getenv);
+  HOOK_UNSAFE_FUNCTION("os_remove", os_remove);
+  HOOK_UNSAFE_FUNCTION("os_rename", os_rename);
+  HOOK_UNSAFE_FUNCTION("os_setlocale", os_setlocale);
+  HOOK_UNSAFE_FUNCTION("os_sleep", os_sleep);
+  HOOK_UNSAFE_FUNCTION("os_tmpname", os_tmpname);
 
-    HOOK_UNSAFE_FUNCTION("serialize_persist", serialize_persist);
-    HOOK_UNSAFE_FUNCTION("serialize_unpersist", serialize_unpersist);
+  HOOK_UNSAFE_FUNCTION("serialize_persist", serialize_persist);
+  HOOK_UNSAFE_FUNCTION("serialize_unpersist", serialize_unpersist);
 
-    HOOK_UNSAFE_FUNCTION("compiler_settings", compiler_settings);
-    HOOK_UNSAFE_FUNCTION("set_garbage_collector_weights",
-                         set_garbage_collector_weights);
-    HOOK_UNSAFE_FUNCTION("get_garbage_collector_weights",
-                         get_garbage_collector_weights);
+  HOOK_UNSAFE_FUNCTION("compiler_settings", compiler_settings);
+  HOOK_UNSAFE_FUNCTION("set_garbage_collector_weights",
+                       set_garbage_collector_weights);
+  HOOK_UNSAFE_FUNCTION("get_garbage_collector_weights",
+                       get_garbage_collector_weights);
 
-    HOOK_UNSAFE_FUNCTION("package_loadlib", package_loadlib);
-  }
+  // require also tries these two loaders, which open whatever files
+  // package.cpath names. All three end in load_dll, where
+  // load_dll_if_trusted checks the DLL itself.
+  HOOK_UNSAFE_FUNCTION("package_c_loader", pkg_loaders->CLoader.function);
+  HOOK_UNSAFE_FUNCTION("package_all_in_one_loader",
+                       pkg_loaders->allInOneLoader.function);
+  HOOK_UNSAFE_FUNCTION("package_loadlib", package_loadlib);
 }
 } // namespace
 
@@ -1732,8 +1707,9 @@ void patch_mod_module(const std::filesystem::path &path) {
   }
 }
 
-luaReturnCount_e load_dll_skip_blacklisted(lua_State *s, const char *filename,
-                                           const char *func_name) {
+// package.loadlib, require and package.cpath all end up here
+luaReturnCount_e load_dll_if_trusted(lua_State *s, const char *filename,
+                                     const char *func_name) {
 #ifndef STUB_LOAD
 #define STUB_LOAD(reason)                                                      \
   printf("[Lua] Not loading \"%s\" (%s): %s\n", filename ? filename : "NULL",  \
@@ -1745,54 +1721,60 @@ luaReturnCount_e load_dll_skip_blacklisted(lua_State *s, const char *filename,
   if (game::disable_loadlib()) {
     STUB_LOAD("loadlib is disabled");
   }
+  if (!filename) {
+    STUB_LOAD("no file name");
+  }
+  // Checked before the disk is, so that untrusted scripts can't look for files
+  if (!content_trust::lua_unlocked()) {
+    STUB_LOAD("the loaded mod or map is not trusted");
+  }
 
-  std::string redirected;
-  if (filename) {
-    std::filesystem::path file_path = filename;
-
-    if (!std::filesystem::exists(file_path)) {
-      if (const std::optional<std::filesystem::path> installed =
-              find_installed_workshop_file(file_path)) {
-        file_path = *installed;
-        redirected = file_path.string();
-        filename = redirected.c_str();
-      }
+  std::error_code ec;
+  std::filesystem::path file_path = filename;
+  if (!std::filesystem::exists(file_path, ec)) {
+    if (const std::optional<std::filesystem::path> installed =
+            find_installed_workshop_file(file_path)) {
+      file_path = *installed;
     }
+  }
+  if (!std::filesystem::is_regular_file(file_path, ec)) {
+    STUB_LOAD("file not found");
+  }
 
-    if (!std::filesystem::exists(file_path) ||
-        !std::filesystem::is_regular_file(file_path)) {
-      STUB_LOAD("file not found");
-    }
+  // Keeps the file locked until this function returns, so the DLL that is
+  // loaded is the one that was checked
+  std::string error;
+  const std::optional<content_trust::approved_dll> dll =
+      content_trust::approve_dll(file_path, error);
+  if (!dll) {
+    STUB_LOAD(error.c_str());
+  }
 
-    const std::filesystem::path file_basename = file_path.filename();
-    const std::string file_basename_str = file_basename.generic_string();
-    const std::string library_name = remove_extension(file_basename_str);
+  const std::string library_name =
+      remove_extension(dll->path.filename().generic_string());
+  if (BLACKLISTED_DLLS.contains(std::string_view(library_name))) {
+    STUB_LOAD("blacklisted");
+  }
 
-    if (BLACKLISTED_DLLS.contains(std::string_view(library_name))) {
+  const std::optional<std::string> original_dll_name =
+      utils::pe::dll_filename(dll->path);
+  if (original_dll_name.has_value() && !original_dll_name->empty()) {
+    const std::string original_library_name =
+        remove_extension(original_dll_name.value());
+
+    if (BLACKLISTED_DLLS.contains(std::string_view(original_library_name))) {
       STUB_LOAD("blacklisted");
     }
-
-    const std::optional<std::string> original_dll_name =
-        utils::pe::dll_filename(file_path);
-
-    if (original_dll_name.has_value() && !original_dll_name->empty()) {
-      const std::string original_library_name =
-          remove_extension(original_dll_name.value());
-
-      if (BLACKLISTED_DLLS.contains(std::string_view(original_library_name))) {
-        STUB_LOAD("blacklisted");
-      }
-    }
   }
 
+  const std::string full_path = dll->path.string();
 #ifndef NDEBUG
   game::trace(R"(Calling load_dll with filename: "{}", func_name: "{}")",
-              filename ? filename : "NULL", func_name ? func_name : "NULL");
+              full_path, func_name ? func_name : "NULL");
 #endif
-  if (filename) {
-    patch_mod_module(filename);
-  }
-  return load_dll_hook.invoke<luaReturnCount_e>(s, filename, func_name);
+  patch_mod_module(dll->path);
+  return load_dll_hook.invoke<luaReturnCount_e>(s, full_path.c_str(),
+                                                func_name);
 }
 
 inline void lui_reload() {
@@ -1857,6 +1839,34 @@ void *CL_KeyEvent_CustomKeymap() {
     a.popad64();
     a.jmp(game::cl::CL_KeyEvent.get());
   });
+}
+
+// Lua can run console commands, so these commands must not become a way to run
+// or watch files elsewhere on the disk
+bool is_in_script_folder(const std::filesystem::path &file) {
+  // Even looking at a network path sends Windows credentials to its server
+  if (file.native().starts_with(L"\\\\") || file.native().starts_with(L"//")) {
+    return false;
+  }
+
+  std::error_code ec;
+  const std::filesystem::path target =
+      std::filesystem::weakly_canonical(file, ec);
+  if (ec) {
+    return false;
+  }
+  for (const std::filesystem::path &root :
+       {game::get_data_path(), game::get_boiii_dir_path()}) {
+    const std::filesystem::path folder =
+        std::filesystem::weakly_canonical(root / "ui_scripts", ec);
+    if (!ec && (target == folder || path::has_parent(target, folder))) {
+      return true;
+    }
+  }
+  game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
+                        game::consoleLabel_e::DEFAULT,
+                        "^1Only files in a ui_scripts folder are allowed\n");
+  return false;
 }
 
 inline void register_lui_commands() {
@@ -1957,6 +1967,9 @@ inline void register_lui_commands() {
     } else {
       dir = (game::get_data_path() / "ui_scripts").string();
     }
+    if (!is_in_script_folder(dir)) {
+      return;
+    }
 
     scheduler::once(
         [dir] {
@@ -1983,6 +1996,9 @@ inline void register_lui_commands() {
       dir = params.get(1);
     } else {
       dir = (game::get_data_path() / "ui_scripts").string();
+    }
+    if (!is_in_script_folder(dir)) {
+      return;
     }
 
     scheduler::once(
@@ -2170,6 +2186,9 @@ inline void register_lui_commands() {
     }
 
     const std::string file = params.get(1);
+    if (!is_in_script_folder(file)) {
+      return;
+    }
     std::string data;
     if (!utils::io::read_file(file, &data)) {
       game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
@@ -2679,7 +2698,8 @@ public:
     Lua_CoD_FFReader_hook.create(Lua_CoD_FFReader,
                                  Lua_CoD_FFReader_EnforceOverride);
     utils::hook::call(game::select(0x141D3CD0A, 0x1403F233A), hks_load_stub);
-    load_dll_hook.create(load_dll, load_dll_skip_blacklisted);
+    load_dll_hook.create(load_dll, load_dll_if_trusted);
+    patch_unsafe_lua_functions();
     scheduler::once(register_t7overcharged_dvars, scheduler::pipeline::main);
 
     hks_package_require_hook.create(package_require.get(),
@@ -2722,7 +2742,8 @@ public:
       utils::hook::call(0x1420EC3E2_g, CL_KeyEvent_CustomKeymap());
 
       register_lui_commands();
-      patch_unsafe_lua_functions();
+      Lua_CoD_LuaCall_OpenURL_hook.create(api::Lua_CoD_LuaCall_OpenURL,
+                                          open_url_stub);
     }
   }
 };

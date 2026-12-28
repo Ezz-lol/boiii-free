@@ -99,8 +99,6 @@ struct installed_item {
 };
 std::vector<installed_item> list_installed();
 std::filesystem::path find_installed(const std::string_view &id);
-bool delete_installed(const std::string_view &id, std::string &error);
-bool remove_by_path(const std::filesystem::path &folder, std::string &error);
 std::filesystem::path install_folder(const std::filesystem::path &download,
                                      const std::string_view &id,
                                      game::ZoneType type);

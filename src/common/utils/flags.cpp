@@ -82,11 +82,6 @@ std::vector<std::string> remove_engine_args(int32_t argc, char *argv[]) {
 
 int32_t parse_flags(int argc, char *argv[]) {
   const std::vector<std::string> filtered_args = remove_engine_args(argc, argv);
-  program.add_argument("-unsafe-lua", "--unsafe-lua")
-      .help("Allow mods to use unsafe Lua functions (required for some mods "
-            "like All-Around Enhancement)")
-      .default_value(false)
-      .implicit_value(true);
   program.add_argument("-dedicated", "--dedicated")
       .help("Launch as a dedicated server")
       .default_value(false)
@@ -136,10 +131,6 @@ int32_t parse_flags(int argc, char *argv[]) {
       .help("Run in headless mode (no GUI)")
       .default_value(false)
       .implicit_value(true);
-  program.add_argument("-plugins", "--plugins")
-      .help("Load additional plugins from the `plugins/` directory")
-      .default_value(false)
-      .implicit_value(true);
   program.add_argument("-trimlogs", "--trimlogs")
       .help("Trim or rotate old log files on startup")
       .default_value(false)
@@ -178,10 +169,6 @@ int32_t parse_flags(int argc, char *argv[]) {
   program.add_argument("-dump", "--dump")
       .help("Dump game or server executable to file in containing directory "
             "after Arxan unpack")
-      .default_value(false)
-      .implicit_value(true);
-  program.add_argument("-noplugins", "--noplugins")
-      .help("Disable plugin load.")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-nouiscripts", "--nouiscripts")

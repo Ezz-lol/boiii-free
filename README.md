@@ -170,7 +170,9 @@ skips the window. All other settings, such as key binds, are in the game itself.
 
 **Troubleshooting:**
 
-- If a mod shows "unsafe Lua" warning, launch with `-unsafe-lua` argument
+- If parts of a mod don't work, it may need file access, web requests or DLLs.
+  These are blocked unless you trust the mod: see
+  [docs/trusting-mods.md](docs/trusting-mods.md)
 - If a map doesn't load, verify the folder structure matches
   `[type]/[name]/zone/`
 - Check [forum.ezz.lol](https://forum.ezz.lol/topic/5/bo3-guide) for detailed
@@ -184,7 +186,6 @@ Launch BOIII with these arguments for extra features:
 
 | Argument              | Description                                                                                                                                                                                                                                  |
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-unsafe-lua`         | Allow mods to use unsafe Lua functions (required for some mods like All-Around Enhancement).                                                                                                                                                 |
 | `-dedicated`          | Launch as a dedicated server.                                                                                                                                                                                                                |
 | `-nosteam`            | Bypass Steam entirely.                                                                                                                                                                                                                       |
 | `-nointro`            | Skip intro videos.                                                                                                                                                                                                                           |
@@ -199,9 +200,7 @@ Launch BOIII with these arguments for extra features:
 | `-launch`             | Start the game immediately, without showing the launcher.                                                                                                                                                                                    |
 | `-no-mod-update`      | Dedicated server: don't update the `fs_game` Workshop mod on startup.                                                                                                                                                                        |
 | `-headless`           | Run in headless mode (no GUI).                                                                                                                                                                                                               |
-| `-noplugins`          | Disable plugin load.                                                                                                                                                                                                                         |
 | `-nouiscripts`        | Disable EZZ custom UI scripts, so the game uses its own menus (or a mod's).                                                                                                                                                                  |
-| `-plugins`            | Load additional plugins from the `plugins/` directory.                                                                                                                                                                                       |
 | `-trimlogs`           | Trim or rotate old log files on startup.                                                                                                                                                                                                     |
 | `-keep-launcher`      | Keep the launcher window open after starting the game.                                                                                                                                                                                       |
 | `-ultrawide`          | Enable ultrawide UI scaling. Note: this is unstable and commonly breaks UI alignment where implemented assuming <= 1920x1080 aspect ratio.                                                                                                   |
@@ -215,19 +214,15 @@ Launch BOIII with these arguments for extra features:
 | `-mitigatepacketspam` | In dedicated server, attempt to reduce unnecessary reliable command packets sent by some custom maps' scripts. Fixes Kowloon and Daybreak client load-in failures.                                                                           |
 | `-nosnd`              | Disable attempt to load and use sound assets in dedicated server.                                                                                                                                                                            |
 | `-dump`               | Dump game or server executable to file in containing directory after Arxan unpack.                                                                                                                                                           |
-| `-disable-loadlib`    | Disable loading DLLs via `package.loadlib` in Lua. Can fix compatibility with mods that load DLLs that apply conflicting engine modifications.                                                                                               |
+| `-disable-loadlib`    | Disable loading DLLs via `package.loadlib` in Lua, even for trusted mods. Can fix compatibility with mods that load DLLs that apply conflicting engine modifications.                                                                        |
 
 **Example:**
 
 ```bash
-boiii.exe -nointro -console -unsafe-lua
+boiii.exe -nointro -console
 ```
 
 > [!WARNING]
->
-> The `-unsafe-lua` argument is **required** for certain mods that need to
-> modify the UI, menus, or game scripts (like All-Around Enhancement Mod). Only
-> use this with trusted mods!
 >
 > The `-headless` option may not behave correctly on non-server systems.
 

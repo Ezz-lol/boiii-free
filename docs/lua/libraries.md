@@ -2,6 +2,12 @@
 
 The following Lua libraries are added to the Lua VM.
 
+`FileIO`, `Axios`, `JSON`, `NET`, `game.httpget`, `game.httppost`,
+`game.getappdatapath`, `package.loadlib` and the `io` library return nothing
+unless the player [trusts every loaded mod and map](../trusting-mods.md). On a
+dedicated server, so do the `os` functions that reach outside the game. The
+`debug` library is never available.
+
 ## T7Recharged Compatibility
 
 The following Lua libraries are added to the Lua VM to allow compatibility with

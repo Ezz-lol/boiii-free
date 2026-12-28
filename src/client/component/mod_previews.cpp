@@ -195,34 +195,6 @@ luaReturnCount_e get_preview_image(lua_State *luaVM) {
   return luaReturnCount_e::ONE;
 }
 
-luaReturnCount_e delete_mod(lua_State *luaVM) {
-  const char *ugc_name = lua_tostring(luaVM, 1);
-  std::string error = "This mod could not be found.";
-  if (game::ugc::UGC_ActiveMod_Loaded() || game::com::Com_IsInGame()) {
-    error = "Unload mods before deleting one.";
-  } else if (ugc_name) {
-    const game::ugc::OptionalUGCItemRef mod =
-        game::ugc::UGC_GetModByPublisherId(ugc_name);
-    if (mod.has_value()) {
-      if (std::string_view(mod->get().publisherId) == ugc_name) {
-        std::filesystem::path folder =
-            std::string_view(mod->get().absolutePathZoneFiles);
-        if (folder.filename() == "zone") {
-          folder = folder.parent_path();
-        }
-        if (workshop::remove_by_path(folder.string(), error)) {
-          lua_pushnil(luaVM);
-          return luaReturnCount_e::ONE;
-        }
-      }
-    } else {
-      error = "Mod could not be found.";
-    }
-  }
-  lua_pushstring(luaVM, error);
-  return luaReturnCount_e::ONE;
-}
-
 } // namespace
 
 game::gfx::GfxImage *find_image(const char *name) {
@@ -246,7 +218,6 @@ public:
     static constexpr const luaL_Reg ModsMenuLibrary[] = {
         lua_state::luaL_LoggedReg<"ModsMenu", "GetPreview",
                                   get_preview_image>(),
-        lua_state::luaL_LoggedReg<"ModsMenu", "Delete", delete_mod>(),
         {nullptr, nullptr},
     };
     lua_state::register_library("ModsMenu", ModsMenuLibrary);

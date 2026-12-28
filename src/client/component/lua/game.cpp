@@ -104,7 +104,11 @@ luaReturnCount_e getgpupreference(lua_State *luaVM) {
 
 luaReturnCount_e setgpupreference(lua_State *luaVM) {
   if (lua_gettop(luaVM) > 0 && lua_isnumber(luaVM, 1)) {
-    gpu::set_preference(lua_tonumber(luaVM, 1));
+    // Written to the registry, so only the three values Windows defines
+    const float preference = lua_tonumber(luaVM, 1);
+    if (preference >= 0.0f && preference <= 2.0f) {
+      gpu::set_preference(static_cast<int>(preference));
+    }
   }
   return luaReturnCount_e::NONE;
 }
@@ -569,18 +573,6 @@ luaReturnCount_e isworkshopinstalled(lua_State *luaVM) {
   });
 }
 
-luaReturnCount_e deleteworkshopitem(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &id) -> bool {
-    std::string error;
-    const bool ok = workshop::delete_installed(id, error);
-    if (ok)
-      toast::success("Workshop", "Item deleted.");
-    else
-      toast::error("Workshop", error);
-    return ok;
-  });
-}
-
 luaReturnCount_e cancelworkshopdownload(lua_State *luaVM) {
   return call(luaVM, []() -> bool { return workshop::cancel_download(); });
 }
@@ -599,12 +591,6 @@ luaReturnCount_e setDiscordRoundsPlayed(lua_State *luaVM) {
 
 luaReturnCount_e hotreloadcheck(lua_State *luaVM) {
   return call(luaVM, [] { ui_scripting::check_hot_reload(); });
-}
-
-luaReturnCount_e hotreloadstart(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &path) {
-    ui_scripting::start_hot_reload(path);
-  });
 }
 
 luaReturnCount_e getappdatapath(lua_State *luaVM) {
@@ -779,8 +765,6 @@ public:
                                   getworkshopinstalled>(),
         lua_state::luaL_LoggedReg<"game", "isworkshopinstalled",
                                   isworkshopinstalled>(),
-        lua_state::luaL_LoggedReg<"game", "deleteworkshopitem",
-                                  deleteworkshopitem>(),
         lua_state::luaL_LoggedReg<"game", "cancelworkshopdownload",
                                   cancelworkshopdownload>(),
         lua_state::luaL_LoggedReg<"game", "setDiscordPlayerScore",
@@ -789,11 +773,9 @@ public:
                                   setDiscordEnemyScore>(),
         lua_state::luaL_LoggedReg<"game", "setDiscordRoundsPlayed",
                                   setDiscordRoundsPlayed>(),
-        lua_state::luaL_LoggedReg<"game", "hotreloadcheck",
-                                  lua_state::unsafe_function<hotreloadcheck>>(),
-        lua_state::luaL_LoggedReg<"game", "hotreloadstart",
-                                  lua_state::unsafe_function<hotreloadstart>>(),
-        lua_state::luaL_LoggedReg<"game", "getappdatapath", getappdatapath>(),
+        lua_state::luaL_LoggedReg<"game", "hotreloadcheck", hotreloadcheck>(),
+        lua_state::luaL_LoggedReg<"game", "getappdatapath",
+                                  lua_state::unsafe_function<getappdatapath>>(),
         lua_state::luaL_LoggedReg<"game", "getclientoverridename",
                                   getclientoverridename>(),
         lua_state::luaL_LoggedReg<"game", "getclientoverridetag",

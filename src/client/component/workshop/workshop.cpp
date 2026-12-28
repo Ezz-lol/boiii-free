@@ -12,6 +12,7 @@
 #include <utils/io.hpp>
 #include <utils/string.hpp>
 
+#include <component/content_trust.hpp>
 #include <component/fastdl.hpp>
 #include <component/imgui_overlay.hpp>
 #include <component/network.hpp>
@@ -1505,6 +1506,13 @@ static std::string last_auto_reconnect_target;
 
 void com_error_missing_map_stub(const char *file, int line,
                                 game::errorParm code, const char *fmt, ...) {
+  if (content_trust::load_refused()) {
+    game::com::Com_Error_(file, line, code, "%s",
+                          "This map is not trusted, and trusted code has "
+                          "already run. Restart the game to play it.");
+    return;
+  }
+
   const game::net::netadr_t target = party::get_connected_server();
   if (network::is_connectable_address(target)) {
     const char *addr_str =
@@ -1543,18 +1551,28 @@ void com_error_missing_map_stub(const char *file, int line,
   game::com::Com_Error_(file, line, code, "%s", "Missing map!");
 }
 
-#ifndef NDEBUG
+// The engine also calls these two itself, so the trust check belongs here
 utils::hook::detour UGC_LoadMod_hook;
-void UGC_LoadMod_LogFirst(game::LocalClientNum_t localClientNum,
-                          game::ugc::UGCItem *mod, bool reloadFS) {
+void UGC_LoadMod_CheckTrust(game::LocalClientNum_t localClientNum,
+                            game::ugc::UGCItem *mod, bool reloadFS) {
+#ifndef NDEBUG
   const std::string mod_str = mod ? mod->serialize() : "NULL";
   game::trace(
       "UGC_LoadMod called with localClientNum: {}, mod: {}, reloadFS: {}",
       serialize(localClientNum), mod_str.data(), reloadFS ? "true" : "false");
-
-  return UGC_LoadMod_hook.invoke(localClientNum, mod, reloadFS);
-}
 #endif
+
+  if (content_trust::allow_load(game::ZoneType::MOD, mod)) {
+    UGC_LoadMod_hook.invoke(localClientNum, mod, reloadFS);
+  }
+}
+
+utils::hook::detour UGC_SetActiveUsermap_hook;
+void UGC_SetActiveUsermap_CheckTrust(game::ugc::UGCItem *usermap) {
+  const bool allowed =
+      content_trust::allow_load(game::ZoneType::USERMAP, usermap);
+  UGC_SetActiveUsermap_hook.invoke(allowed ? usermap : nullptr);
+}
 
 /*
   The hooks below re-implement and replace most UGC handling logic.
@@ -1601,9 +1619,9 @@ void extend_ugc_pools() {
                       game::ugc::UGC_SetMapLoadingImage_Impl);
   }
 
-#ifndef NDEBUG
-  UGC_LoadMod_hook.create(game::ugc::UGC_LoadMod, UGC_LoadMod_LogFirst);
-#endif
+  UGC_LoadMod_hook.create(game::ugc::UGC_LoadMod, UGC_LoadMod_CheckTrust);
+  UGC_SetActiveUsermap_hook.create(game::ugc::UGC_SetActiveUsermap,
+                                   UGC_SetActiveUsermap_CheckTrust);
 }
 
 class component final : public generic_component {

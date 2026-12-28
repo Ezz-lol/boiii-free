@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include "allowed_command.hpp"
 #include "command.hpp"
 #include "func.hpp"
 
@@ -68,9 +69,28 @@ std::string extract_command_name(const std::string &value) {
 
 void gscr_executecommand(scriptInstance_t inst) {
   const char *cmd = Scr_GetString(inst, 0);
-  if (cmd) {
-    game::cbuf::Cbuf_AddText(game::LOCAL_CLIENT_0,
-                             utils::string::va("%s\n", cmd));
+  if (!cmd) {
+    return;
+  }
+
+  // Queues our own copy of the text, never the script's
+  if (const char *allowed = find_allowed_command(cmd)) {
+    game::cbuf::Cbuf_AddText(game::LOCAL_CLIENT_0, allowed);
+    return;
+  }
+
+  // Scripts can call this every frame
+  static std::mutex log_mutex;
+  static std::chrono::steady_clock::time_point next_log{};
+  const std::chrono::steady_clock::time_point now =
+      std::chrono::steady_clock::now();
+  std::scoped_lock lock(log_mutex);
+  if (now >= next_log) {
+    next_log = now + 5s;
+    game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
+                          game::consoleLabel_e::DEFAULT,
+                          "[GSC] Blocked a script's console command: %s\n",
+                          printable_command_name(cmd).c_str());
   }
 }
 
@@ -144,6 +164,13 @@ struct component final : generic_component {
                      1);
     register_builtin(SCRIPTINSTANCE_SERVER, "executecommand",
                      gscr_executecommand, 1);
+
+    // The engine's own function for the same purpose, in server and client
+    // scripts
+    game::scr::builtin::table::common_functions->AddDebugCommand.actionFunc =
+        gscr_executecommand;
+    game::scr::builtin::table::cscr::builtin_functions->AddDebugCommand
+        .actionFunc = gscr_executecommand;
 
     game_event::on_g_shutdown_game(clear_script_commands);
   }

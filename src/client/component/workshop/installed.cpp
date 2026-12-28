@@ -152,37 +152,6 @@ void invalidate_cache() {
   cache_valid = false;
 }
 
-bool is_loaded_by_game(const installed_item &item) {
-  const game::ugc::UGCItem *active = item.type == game::ZoneType::MOD
-                                         ? game::ugc::active_mod.get()
-                                         : game::ugc::active_usermap.get();
-  return (active->publisherId[0] && (item.id == active->publisherId ||
-                                     item.folder == active->publisherId)) ||
-         (active->internalName[0] && item.folder == active->internalName);
-}
-
-// Whether the folder is inside one of the folders that hold maps and mods
-bool is_content_folder(const std::filesystem::path &folder) {
-  if (!folder.is_absolute()) {
-    return false;
-  }
-
-  const auto resolve = [](const std::filesystem::path &path) {
-    std::error_code ec;
-    std::wstring result = std::filesystem::weakly_canonical(path, ec).wstring();
-    std::ranges::transform(result, result.begin(), ::towlower);
-    return ec ? std::wstring{} : result;
-  };
-  const std::wstring target = resolve(folder);
-  return std::ranges::any_of(
-      std::array{root_for(game::ZoneType::MOD),
-                 root_for(game::ZoneType::USERMAP), steam_root()},
-      [&](const std::filesystem::path &root) {
-        const std::wstring prefix = resolve(root);
-        return !prefix.empty() && target.starts_with(prefix + L'\\');
-      });
-}
-
 bool is_in_match() {
   return game::com::Com_IsInGame() && !game::com::Com_IsRunningUILevel();
 }
@@ -319,60 +288,6 @@ std::filesystem::path install_folder(const std::filesystem::path &download,
   std::filesystem::last_write_time(target, now, ec);
   invalidate_cache();
   return target;
-}
-
-bool delete_installed(const std::string_view &id, std::string &error) {
-  if (is_any_download_active() &&
-      (queue::current_id().empty() || queue::current_id() == id)) {
-    error = "Wait for the current download to finish.";
-    return false;
-  }
-
-  invalidate_cache();
-  bool found = false;
-  for (const installed_item &item : list_installed()) {
-    if (item.id != id && item.folder != id)
-      continue;
-    found = true;
-    if (is_loaded_by_game(item)) {
-      error = "Unload the mod/map before deleting it.";
-      return false;
-    }
-
-    std::error_code ec;
-    std::filesystem::path trash = std::filesystem::path(item.path);
-    trash += ".deleting";
-    std::filesystem::remove_all(trash, ec);
-    std::filesystem::rename(item.path, trash, ec);
-    if (ec) {
-      error = "Files are in use. Restart the game and try again.";
-      return false;
-    }
-    std::filesystem::remove_all(trash, ec);
-  }
-
-  if (!found) {
-    error = "Item is not installed.";
-    return false;
-  }
-  scheduler::once(reload_now, scheduler::pipeline::main);
-  return true;
-}
-
-bool remove_by_path(const std::filesystem::path &folder, std::string &error) {
-  if (!is_content_folder(folder)) {
-    error = "The installation path is outside the allowed Workshop folders.";
-    return false;
-  }
-
-  std::error_code ec;
-  std::filesystem::remove_all(folder, ec);
-  if (ec) {
-    error = ec.message();
-    return false;
-  }
-  scheduler::once(reload_now, scheduler::pipeline::main);
-  return true;
 }
 
 void request_content_reload(const std::string_view &finished_title) {

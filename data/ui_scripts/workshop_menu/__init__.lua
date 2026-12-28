@@ -343,10 +343,7 @@ local function selectionAction(menu)
     return "unqueue"
   end
   if sel.installed or isInstalled(sel.id) then
-    if menu.pendingDeleteId == sel.id then
-      return "confirm"
-    end
-    return "delete"
+    return "installed"
   end
   if isAnyDownloadActive() or queueHasWork() then
     return "queue"
@@ -358,8 +355,7 @@ local ACTION_LABELS = {
   none = "DOWNLOAD",
   cancel = "CANCEL DOWNLOAD",
   unqueue = "REMOVE FROM QUEUE",
-  confirm = "CONFIRM DELETE",
-  delete = "DELETE",
+  installed = "INSTALLED",
   queue = "ADD TO QUEUE",
   download = "DOWNLOAD",
 }
@@ -383,34 +379,10 @@ local function queueSelected(menu)
     )
   end)
   started = isTruthy(started)
-  if started then
-    menu.pendingDeleteId = nil
-  else
+  if not started then
     flashInfo(menu, sel.id, "Could not add to the queue.", "")
   end
   return started
-end
-
-local function deleteSelected(menu)
-  local sel = menu.wsSel
-  if menu.pendingDeleteId ~= sel.id then
-    menu.pendingDeleteId = sel.id
-    if updateProgressPanel then
-      updateProgressPanel(menu)
-    end
-    return true
-  end
-  menu.pendingDeleteId = nil
-  local ok = false
-  pcall(function()
-    ok = isTruthy(game.deleteworkshopitem and game.deleteworkshopitem(sel.id))
-  end)
-  if ok then
-    sel.installed = false
-  end
-  flashInfo(menu, sel.id, ok and "Deleted." or "Delete failed.", "")
-  rebuildList(menu)
-  return ok
 end
 
 local function runSelectionAction(menu)
@@ -433,8 +405,6 @@ local function runSelectionAction(menu)
       result = isTruthy(game.removeworkshopqueue and game.removeworkshopqueue(sel.id))
     end)
     flashInfo(menu, sel.id, result and "Removed from queue." or "Could not remove.", "")
-  elseif action == "delete" or action == "confirm" then
-    result = deleteSelected(menu)
   elseif action == "download" or action == "queue" then
     result = queueSelected(menu)
   end
@@ -900,9 +870,6 @@ updateDetails = function(menu, element)
   local newId = sel and sel.id or ""
   menu.wsSel = sel
   menu.selectedWorkshopElement = sel and element or nil
-  if menu.pendingDeleteId ~= newId then
-    menu.pendingDeleteId = nil
-  end
   if newId ~= prevId then
     menu.smoothFrac = 0
     menu.flash = nil
@@ -1251,11 +1218,6 @@ updateProgressPanel = function(menu)
 
   if selId == "" then
     setInfo(menu, "", busyHint)
-    return
-  end
-
-  if menu.pendingDeleteId == selId then
-    setInfo(menu, "Click DELETE again to confirm.", "")
     return
   end
 
