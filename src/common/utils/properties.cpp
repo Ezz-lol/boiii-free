@@ -7,6 +7,7 @@
 #include <rapidjson/prettywriter.h>
 
 #include "io.hpp"
+#include "property_value.hpp"
 
 #include <windows.h>
 
@@ -132,18 +133,7 @@ std::unique_lock<named_mutex> lock() {
 
 std::optional<std::string> load(const std::string_view &name) {
   const std::unique_lock<named_mutex> _ = lock();
-  const rapidjson::Document doc = load_properties();
-
-  if (!doc.HasMember(name.data())) {
-    return {};
-  }
-
-  const rapidjson::Value &value = doc[name.data()];
-  if (!value.IsString()) {
-    return {};
-  }
-
-  return {std::string{value.GetString()}};
+  return find_text(load_properties(), name.data());
 }
 
 void store(const std::string_view &name, const std::string_view &value) {

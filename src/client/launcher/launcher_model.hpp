@@ -14,9 +14,12 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <rapidjson/document.h>
+
+#include <utils/content_id.hpp>
 
 namespace launcher {
 // Launch options
@@ -299,6 +302,47 @@ inline std::string sanitize_display_text(std::string_view text,
   return trim_spaces(result);
 }
 
+// Shortens text to a number of characters without cutting one in half
+inline std::string_view limit_characters(const std::string_view text,
+                                         const size_t max_characters) {
+  std::string_view rest = text;
+  for (size_t i = 0; i < max_characters && !rest.empty(); ++i) {
+    next_code_point(rest);
+  }
+  return text.substr(0, text.size() - rest.size());
+}
+
+// Appearance
+
+enum class theme : uint8_t { green, amber };
+
+struct appearance {
+  theme colors = theme::green;
+  bool effects = true;
+};
+
+constexpr std::string_view theme_name(const theme value) {
+  return value == theme::amber ? "amber" : "green";
+}
+
+constexpr std::string_view effects_name(const bool enabled) {
+  return enabled ? "on" : "off";
+}
+
+// The settings file can be edited by hand, so only the exact values the
+// launcher writes count. Anything else gives the default.
+inline appearance parse_appearance(const std::optional<std::string> &colors,
+                                   const std::optional<std::string> &effects) {
+  appearance result;
+  if (colors == theme_name(theme::amber)) {
+    result.colors = theme::amber;
+  }
+  if (effects == effects_name(false)) {
+    result.effects = false;
+  }
+  return result;
+}
+
 // Installed maps and mods
 
 constexpr size_t MAX_LISTED_ITEMS = 2000;
@@ -308,6 +352,9 @@ constexpr uintmax_t MAX_WORKSHOP_JSON_SIZE = 256 * 1024;
 struct installed_item {
   std::string name;
   std::string folder;
+  // The ID the game caches this item's preview under, or empty. Unlike the
+  // texts above it is not cleaned up for display, so never show it.
+  std::string preview_id;
   bool is_map{};
   bool from_steam{};
 };
@@ -339,27 +386,32 @@ void for_each_entry(const std::filesystem::path &folder, Callback callback) {
 }
 
 inline std::optional<rapidjson::Document>
-read_workshop_json(const std::filesystem::path &folder) {
-  for (const std::filesystem::path &file :
-       {folder / "workshop.json", folder / "zone" / "workshop.json"}) {
-    std::error_code error;
-    const uintmax_t size = std::filesystem::file_size(file, error);
-    if (error || size == 0 || size > MAX_WORKSHOP_JSON_SIZE) {
-      continue;
-    }
-    std::string data(static_cast<size_t>(size), '\0');
-    std::ifstream stream(file, std::ios::binary);
-    if (!stream.read(data.data(), static_cast<std::streamsize>(data.size()))) {
-      continue;
-    }
-    // Iterative, because deeply nested input would overflow the stack
-    rapidjson::Document document;
-    document.Parse<rapidjson::kParseIterativeFlag>(data.data(), data.size());
-    if (!document.HasParseError() && document.IsObject()) {
-      return document;
-    }
+read_json_file(const std::filesystem::path &file) {
+  std::error_code error;
+  const uintmax_t size = std::filesystem::file_size(file, error);
+  if (error || size == 0 || size > MAX_WORKSHOP_JSON_SIZE) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  std::string data(static_cast<size_t>(size), '\0');
+  std::ifstream stream(file, std::ios::binary);
+  if (!stream.read(data.data(), static_cast<std::streamsize>(data.size()))) {
+    return std::nullopt;
+  }
+  // Iterative, because deeply nested input would overflow the stack
+  rapidjson::Document document;
+  document.Parse<rapidjson::kParseIterativeFlag>(data.data(), data.size());
+  if (document.HasParseError() || !document.IsObject()) {
+    return std::nullopt;
+  }
+  return document;
+}
+
+inline std::optional<rapidjson::Document>
+read_workshop_json(const std::filesystem::path &folder) {
+  std::optional<rapidjson::Document> result =
+      read_json_file(folder / "workshop.json");
+  return result ? std::move(result)
+                : read_json_file(folder / "zone" / "workshop.json");
 }
 
 inline std::string json_string(const rapidjson::Document &document,
@@ -396,6 +448,141 @@ detect_map_folder(const std::filesystem::path &folder) {
   return has_zone ? std::optional(is_map && !is_mod) : std::nullopt;
 }
 
+// Previews
+
+// The longest ID the game stores in UGCItem::publisherId
+constexpr size_t MAX_GAME_ID_LENGTH = 31;
+
+// The ID the game caches this folder's preview under, or empty if it has none.
+// It becomes part of a path, so only names content_id allows are returned.
+inline std::string find_preview_id(const std::filesystem::path &folder,
+                                   const bool from_steam) {
+  std::string id = to_utf8(folder.filename());
+  if (from_steam) {
+    // Steam names these folders after the item's number, which an author can't
+    // choose, unlike the PublisherID in workshop.json
+    const bool is_number = std::ranges::all_of(
+        id, [](const char c) { return c >= '0' && c <= '9'; });
+    return is_number && utils::content_id::is_valid(id) ? id : std::string{};
+  }
+
+  // Same steps as UGC_LoadPool_Impl and load_workshop_data: the folder name,
+  // unless workshop.json names another ID. The game doesn't read that file if
+  // the folder's name is too long for it.
+  if (id.size() <= MAX_GAME_ID_LENGTH) {
+    const std::optional<rapidjson::Document> json =
+        read_json_file(folder / "zone" / "workshop.json");
+    const auto has_text = [&json](const char *key) {
+      const auto member = json->FindMember(key);
+      return member != json->MemberEnd() && member->value.IsString();
+    };
+    if (json && has_text("Title") && has_text("Description") &&
+        has_text("FolderName") && has_text("PublisherID")) {
+      id = json_string(*json, "PublisherID");
+    }
+  }
+  id.resize(std::min(id.size(), MAX_GAME_ID_LENGTH));
+  return utils::content_id::is_valid(id) ? id : std::string{};
+}
+
+// The game writes previews at most 640 wide and keeps their shape. Twice as
+// high as wide is more than any real one needs. An image of that size takes
+// 3.1 MiB without any compression.
+constexpr uint32_t MAX_PREVIEW_WIDTH = 640;
+constexpr uint32_t MAX_PREVIEW_HEIGHT = 1280;
+constexpr uint64_t MAX_PREVIEW_FILE_SIZE = 4 * 1024 * 1024;
+
+constexpr bool is_preview_file_size_allowed(const uint64_t size) {
+  return size > 0 && size <= MAX_PREVIEW_FILE_SIZE;
+}
+
+constexpr bool is_preview_size_allowed(const uint32_t width,
+                                       const uint32_t height) {
+  return width > 0 && width <= MAX_PREVIEW_WIDTH && height > 0 &&
+         height <= MAX_PREVIEW_HEIGHT;
+}
+
+struct image_size {
+  uint32_t width{};
+  uint32_t height{};
+
+  bool operator==(const image_size &) const = default;
+};
+
+// The smallest size with the same shape that still covers the area. Never
+// larger than the image. All sizes must be at least 1.
+inline image_size scale_to_cover(const image_size image,
+                                 const image_size area) {
+  const double scale =
+      std::min(1.0, std::max(static_cast<double>(area.width) / image.width,
+                             static_cast<double>(area.height) / image.height));
+  const auto apply = [scale](const uint32_t length) {
+    const auto scaled = static_cast<uint32_t>(length * scale + 0.5);
+    return std::clamp(scaled, 1U, length);
+  };
+  return {apply(image.width), apply(image.height)};
+}
+
+struct crop {
+  float left{};
+  float top{};
+  float right{1.0F};
+  float bottom{1.0F};
+};
+
+// The centered part of an image, from 0 to 1, that fills an area without
+// stretching it
+inline crop crop_to_fill(const image_size image, const float area_width,
+                         const float area_height) {
+  const float image_shape =
+      static_cast<float>(image.width) / static_cast<float>(image.height);
+  const float area_shape = area_width / area_height;
+  crop result;
+  if (image_shape > area_shape) {
+    result.left = (1.0F - area_shape / image_shape) / 2.0F;
+    result.right = 1.0F - result.left;
+  } else {
+    result.top = (1.0F - image_shape / area_shape) / 2.0F;
+    result.bottom = 1.0F - result.top;
+  }
+  return result;
+}
+
+// Holds the most recently used values and drops the oldest when full, so
+// scrolling through 2000 items can't fill the memory with textures
+template <typename T> class recent_cache {
+public:
+  explicit recent_cache(const size_t capacity) : capacity_(capacity) {}
+
+  // Also marks the value as used. The pointer is valid until the next call.
+  T *find(const size_t key) {
+    const auto entry = std::ranges::find(entries_, key, &entry_type::first);
+    if (entry == entries_.end()) {
+      return nullptr;
+    }
+    std::rotate(entries_.begin(), entry, entry + 1);
+    return &entries_.front().second;
+  }
+
+  void insert(const size_t key, T value) {
+    std::erase_if(entries_, [key](const entry_type &entry) {
+      return entry.first == key;
+    });
+    if (entries_.size() >= capacity_ && !entries_.empty()) {
+      entries_.pop_back();
+    }
+    entries_.emplace(entries_.begin(), key, std::move(value));
+  }
+
+  void clear() { entries_.clear(); }
+  [[nodiscard]] size_t size() const { return entries_.size(); }
+
+private:
+  using entry_type = std::pair<size_t, T>;
+  size_t capacity_;
+  std::vector<entry_type> entries_;
+};
+
 inline std::optional<installed_item>
 read_installed_item(const std::filesystem::path &folder,
                     const std::optional<bool> known_is_map) {
@@ -410,6 +597,7 @@ read_installed_item(const std::filesystem::path &folder,
       sanitize_display_text(to_utf8(folder.filename()), MAX_TITLE_LENGTH);
   item.is_map = known_is_map.value_or(detected.value_or(false));
   item.from_steam = !known_is_map;
+  item.preview_id = find_preview_id(folder, item.from_steam);
   if (json) {
     item.name =
         sanitize_display_text(json_string(*json, "Title"), MAX_TITLE_LENGTH);
@@ -456,5 +644,68 @@ list_installed_items(const std::filesystem::path &usermaps,
     return to_lower_ascii(item.name);
   });
   return items;
+}
+
+enum class item_filter : uint8_t { all, maps, mods };
+
+// Positions in `items` of what the filter shows
+inline std::vector<size_t>
+filter_items(const std::vector<installed_item> &items,
+             const item_filter filter) {
+  std::vector<size_t> result;
+  for (size_t i = 0; i < items.size(); ++i) {
+    if (filter == item_filter::all ||
+        items[i].is_map == (filter == item_filter::maps)) {
+      result.push_back(i);
+    }
+  }
+  return result;
+}
+
+// Window layout, in pixels at 100% display scaling
+
+struct rectangle {
+  float left{};
+  float top{};
+  float right{};
+  float bottom{};
+
+  [[nodiscard]] constexpr bool contains(const float x, const float y) const {
+    return x >= left && x < right && y >= top && y < bottom;
+  }
+};
+
+constexpr int32_t WINDOW_WIDTH = 1100;
+constexpr int32_t WINDOW_HEIGHT = 760;
+constexpr rectangle HEADER{0, 0, WINDOW_WIDTH, 148};
+constexpr rectangle NAME_BOX{839, 73, 1066, 129};
+constexpr rectangle MINIMIZE_BUTTON{1027, 21, 1048, 43};
+constexpr rectangle CLOSE_BUTTON{1048, 21, 1069, 43};
+
+// Whether dragging here moves the window: the header, except its controls
+constexpr bool is_drag_area(const float x, const float y) {
+  return HEADER.contains(x, y) && !NAME_BOX.contains(x, y) &&
+         !MINIMIZE_BUTTON.contains(x, y) && !CLOSE_BUTTON.contains(x, y);
+}
+
+struct window_size {
+  float scale{};
+  int32_t width{};
+  int32_t height{};
+};
+
+// The size for a monitor's display scaling, or smaller if the part of the
+// screen beside the taskbar has no room for it
+inline window_size fit_window(const float display_scale,
+                              const int32_t available_width,
+                              const int32_t available_height) {
+  constexpr float SMALLEST_SCALE = 0.25F;
+  const float scale = std::max(
+      SMALLEST_SCALE,
+      std::min({display_scale,
+                static_cast<float>(available_width) / WINDOW_WIDTH,
+                static_cast<float>(available_height) / WINDOW_HEIGHT}));
+  return {scale, static_cast<int32_t>(WINDOW_WIDTH * scale),
+          static_cast<int32_t>(WINDOW_HEIGHT * scale)};
 }
 } // namespace launcher

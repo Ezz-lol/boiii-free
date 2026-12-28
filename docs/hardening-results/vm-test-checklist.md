@@ -30,16 +30,33 @@ These parts depend on addresses inside the game's exe, where a mistake usually
 means a crash at startup.
 
 - [ ] The launcher window opens. Its text and buttons fit at 100% and 150%
-      display scaling.
-- [ ] The player name and launch options are still there after closing and
-      reopening it.
+      display scaling, also after dragging it to a monitor with another scaling.
+- [ ] The player name, launch options, color and screen effects are still there
+      after closing and reopening it. The name and options are saved by
+      **Launch**, the other two as soon as they change.
 - [ ] The list of installed mods and maps shows what is on the disk, including
       an item subscribed to in Steam.
+- [ ] Using only the keyboard, Tab and the arrow keys reach every control and it
+      is always clear which one is selected. Space switches an option on or off,
+      and the line at the bottom explains it. Enter launches and Esc exits.
+- [ ] A map whose title in `workshop.json` is `%s%n ## ###x` shows exactly that
+      text.
+- [ ] An item without a file in `%LOCALAPPDATA%\boiii\cache\mod_previews` shows
+      `[ NO SIGNAL ]`. After the game has reached its main menu once, its
+      picture is there.
+- [ ] With the launcher closed, replace cached previews with a text file, a
+      cut-off PNG, a PNG of 4000x4000 pixels, a file over 4 MiB, and a link to a
+      good PNG made with `mklink`. Each shows `[ NO SIGNAL ]` and the launcher
+      keeps working.
 - [ ] **Launch** starts the game and it reaches the main menu. If it doesn't,
       suspect the hooks in `patch_unsafe_lua_functions` first, above all the two
       `require` loaders. Their addresses are not verified.
 - [ ] With another version of the game's exe, it stops with a message about
       verifying the game files. Use a copy of the game folder for this.
+- [ ] After starting the game from the launcher without changing an option, a
+      question in the game's overlay still appears and its buttons work, for
+      example the one in part 4 before B follows A. The launcher and the overlay
+      use the same drawing library in one process.
 - [ ] The Social, Mods, Workshop and server browser menus open without a Lua
       error.
 
