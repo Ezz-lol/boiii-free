@@ -1,7 +1,6 @@
 #pragma code_page(65001)
 
 #include "winres.h"
-#include <commctrl.h>
 #include "version.h"
 #include "resource.hpp"
 
@@ -80,37 +79,6 @@ TLS_DLL               RCDATA "../../build/bin/x64/Debug/tlsdll.dll"
 #else
 TLS_DLL               RCDATA "../../build/bin/x64/Release/tlsdll.dll"
 #endif
-
-// Launcher window
-LAUNCHER_DIALOG DIALOGEX 0, 0, 420, 296
-STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-EXSTYLE WS_EX_APPWINDOW
-CAPTION "BOIII"
-FONT 9, "Segoe UI", 400, 0, 0x1
-BEGIN
-    LTEXT           "&Player name:", IDC_STATIC, 7, 10, 50, 9
-    EDITTEXT        LAUNCHER_PLAYER_NAME, 60, 7, 147, 13, ES_AUTOHSCROLL
-
-    GROUPBOX        "Launch options", IDC_STATIC, 7, 26, 406, 118
-    AUTOCHECKBOX    "Skip &intro videos", LAUNCHER_NOINTRO, 15, 39, 190, 10
-    AUTOCHECKBOX    "Skip &all cinematics", LAUNCHER_NOCINEMATICS, 213, 39, 190, 10
-    AUTOCHECKBOX    "Skip &forest video", LAUNCHER_NOFORESTCINEMATIC, 15, 53, 190, 10
-    AUTOCHECKBOX    "&Ultrawide menus", LAUNCHER_ULTRAWIDE, 213, 53, 190, 10
-    AUTOCHECKBOX    "Game's &own menus", LAUNCHER_NOUISCRIPTS, 15, 67, 190, 10
-    AUTOCHECKBOX    "Safe mode", LAUNCHER_SAFE, 213, 67, 190, 10
-    AUTOCHECKBOX    "&Bypass Steam", LAUNCHER_NOSTEAM, 15, 81, 190, 10
-    AUTOCHECKBOX    "&No console window", LAUNCHER_NOCONSOLE, 213, 81, 190, 10
-    AUTOCHECKBOX    "&Developer console", LAUNCHER_CONSOLE, 15, 95, 190, 10
-    AUTOCHECKBOX    "Unlimited console lo&g", LAUNCHER_FULLLOGS, 213, 95, 190, 10
-    AUTOCHECKBOX    "Allow &cheats, also for other players in matches you host", LAUNCHER_CHEATS, 15, 113, 388, 10
-    AUTOCHECKBOX    "&Keep this window open after launching", LAUNCHER_KEEP_LAUNCHER, 15, 127, 388, 10
-
-    LTEXT           "Installed maps and mods:", IDC_STATIC, 7, 150, 406, 9
-    CONTROL         "", LAUNCHER_CONTENT_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 161, 406, 107
-
-    DEFPUSHBUTTON   "&Launch", IDOK, 307, 275, 50, 14
-    PUSHBUTTON      "E&xit", IDCANCEL, 363, 275, 50, 14
-END
 
 #endif    // English (United States) resources
 
