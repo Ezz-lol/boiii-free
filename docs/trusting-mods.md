@@ -57,15 +57,15 @@ Use the folder itself, not the `zone` folder inside it.
 
 1. Look at the folder without changing anything:
 
-   ```powershell
-   python scripts / trust_mod.py hash "C:\Games\BO3\mods\some_mod"
+   ```
+   python scripts/trust_mod.py hash "C:\Games\BO3\mods\some_mod"
    ```
 
 2. Trust it. The label is only for you; without `--label`, it is the folder's
    name.
 
-   ```powershell
-   python scripts / trust_mod.py add "C:\Games\BO3\mods\some_mod" --label "Some mod"
+   ```
+   python scripts/trust_mod.py add "C:\Games\BO3\mods\some_mod" --label "Some mod"
    ```
 
 3. Start the game and load the mod. If a block remains, the console says why.
@@ -74,9 +74,9 @@ The script only reads the folder. It never runs anything from it.
 
 See what you trust, or stop trusting something:
 
-```powershell
-python scripts / trust_mod.py list
-python scripts / trust_mod.py remove "Some mod"
+```
+python scripts/trust_mod.py list
+python scripts/trust_mod.py remove "Some mod"
 ```
 
 Restart the game after any change.
