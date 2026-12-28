@@ -115,18 +115,28 @@ Purchase and download from
 
 ## Launcher
 
-`boiii.exe` opens a small Windows dialog. It has no web page, opens no links and
-downloads nothing. You can:
+`boiii.exe` opens a window that looks like an old computer screen. It draws
+everything itself: it has no web page, opens no links and downloads nothing. You
+can:
 
 - Set your player name.
 - Choose launch options from a fixed list. For any other option, use a shortcut
   with [command line arguments](#command-line-arguments); the launcher passes
   them on.
 - See which maps and mods are installed. Load them from the game's menu.
+- Choose green or amber, and turn the screen effects off. The launcher saves
+  both together with your name and options.
 
-Press **Launch** to start the game or **Exit** to close the window. `-launch`
-skips the window. All game settings, such as graphics and key binds, are in the
-game itself. The launcher does not read or change them.
+The pictures are copies that the game saved in
+`%LOCALAPPDATA%\boiii\cache\mod_previews`. The launcher never opens a picture
+that came with a map or mod, so a new one shows `[ NO SIGNAL ]` until the game
+has started once with it installed.
+
+Press **Launch** or Enter to start the game, and **Exit** or Esc to close the
+window. Tab and the arrow keys move between the controls, and Space presses the
+selected one. `-launch` skips the window, which also helps if Direct3D 11
+doesn't work. All game settings, such as graphics and key binds, are in the game
+itself. The launcher does not read or change them.
 
 ---
 
