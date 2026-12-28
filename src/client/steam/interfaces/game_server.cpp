@@ -3,7 +3,6 @@
 #include "game_server.hpp"
 
 #include "steam/steam.hpp"
-#include <component/dedicated/command.hpp>
 
 namespace steam {
 bool game_server::InitGameServer(unsigned int unGameIP,
@@ -124,9 +123,7 @@ int game_server::GetNextOutgoingPacket(void *pOut, int cbMaxOut,
   return 0;
 }
 
-void game_server::EnableHeartbeats(bool bActive) {
-  dedicated::send_heartbeat();
-}
+void game_server::EnableHeartbeats(bool bActive) {}
 
 void game_server::SetHeartbeatInterval(int iHeartbeatInterval) {}
 

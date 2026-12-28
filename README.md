@@ -39,7 +39,7 @@ that enhances the multiplayer and zombies experience.
 
 **Key Features:**
 
-- 🌐 Cross-platform server browser
+- 🌐 Local network play by IP address
 - 🎮 Full multiplayer & zombies support
 - 🗺️ Custom maps and mods support
 - 🔧 Dedicated server hosting
@@ -286,18 +286,21 @@ and overall preferred approach.
 
 ### Connection
 
-**Option 1: Server Browser**
-
-- Open Ezz BOIII client
-- Navigate to "Server Browser"
-- Find your server and join!
-
-**Option 2: Direct Connect**
+Join by IP address:
 
 - Open console (press `~`)
 - Type: `/connect IP:PORT`
 
 For example: `/connect 192.168.1.100:27017`
+
+Nothing announces a game to the internet, so the server browser only shows
+servers you have added with `lan_add IP:PORT`, your favorites and the servers
+you joined recently.
+
+To let others join you before a match starts, open your party with the **PARTY
+IS CLOSED** button in the lobby, or type `/party_open` in the console. Your
+party is closed until you do. A match you host can always be joined by IP
+address.
 
 Only games on the local network can be joined. Internet and VPN addresses are
 refused, see [docs/firewall.md](docs/firewall.md).

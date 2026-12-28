@@ -4,15 +4,13 @@
 
 #include <unordered_set>
 namespace server_list {
-std::vector<game::net::netadr_t> &get_master_servers();
+using server_list = std::unordered_set<game::net::netadr_t>;
 
-using callback =
-    std::function<void(bool, const std::unordered_set<game::net::netadr_t> &)>;
-void request_servers(callback callback);
+// Servers added with lan_add
+server_list get_lan_servers();
 
 void add_favorite_server(game::net::netadr_t addr);
 void remove_favorite_server(game::net::netadr_t addr);
-using server_list = std::unordered_set<game::net::netadr_t>;
 utils::concurrency::container<server_list> &get_favorite_servers();
 
 void add_recent_server(game::net::netadr_t addr);

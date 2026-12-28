@@ -2,8 +2,6 @@
 
 #include "matchmaking_servers.hpp"
 
-#include "component/friends.hpp"
-#include "component/nat.hpp"
 #include "component/network.hpp"
 #include "component/party.hpp"
 #include "component/server_list.hpp"
@@ -22,28 +20,16 @@ struct server {
 void *const internet_request = reinterpret_cast<void *>(1);
 void *const favorites_request = reinterpret_cast<void *>(4);
 void *const history_request = reinterpret_cast<void *>(5);
-void *const friends_request = reinterpret_cast<void *>(3);
 
 using servers = std::vector<server>;
 
 ::utils::concurrency::container<servers> internet_servers{};
 ::utils::concurrency::container<servers> favorites_servers{};
 ::utils::concurrency::container<servers> history_servers{};
-::utils::concurrency::container<servers> friends_servers{};
 std::atomic<matchmaking_server_list_response *> internet_response{};
 std::atomic<matchmaking_server_list_response *> favorites_response{};
 std::atomic<matchmaking_server_list_response *> history_response{};
-std::atomic<matchmaking_server_list_response *> friends_response{};
 std::atomic<bool> internet_refreshing{false};
-std::atomic<bool> friends_refreshing{false};
-
-struct friend_scan_result {
-  game::net::netadr_t address{};
-  gameserveritem_t item{};
-};
-std::mutex friend_scan_mutex;
-uint64_t friend_scan_generation{};
-std::unordered_map<uint64_t, friend_scan_result> friend_scan_results;
 
 template <typename T> void copy_safe(T &dest, const char *in) {
   ::utils::string::copy(dest, in);
@@ -137,8 +123,17 @@ void handle_server_respone(
     all_handled = true;
   });
 
+  if (!index) {
+    return;
+  }
+
+  // Also when the list was closed meanwhile, or it would refresh for ever
+  if (all_handled && request == internet_request) {
+    internet_refreshing = false;
+  }
+
   const auto res = response.load();
-  if (!index || !res) {
+  if (!res) {
     return;
   }
 
@@ -149,9 +144,6 @@ void handle_server_respone(
   }
 
   if (all_handled) {
-    if (request == internet_request) {
-      internet_refreshing = false;
-    }
     res->RefreshComplete(request, eServerResponded);
   }
 }
@@ -185,108 +177,38 @@ void ping_server(const game::net::netadr_t &server,
   party::query_server(server, callback);
 }
 
-void finish_friend_scan(const uint64_t generation) {
-  std::unordered_map<uint64_t, friend_scan_result> discovered;
-  {
-    std::lock_guard lock(friend_scan_mutex);
-    if (generation != friend_scan_generation)
-      return;
-    discovered = friend_scan_results;
-  }
-
-  const auto entries = ::friends::get_friend_server_addresses();
-  ::friends::clear_browser_routes();
-  friends_servers.access([&](servers &output) {
-    output.clear();
-    output.reserve(entries.size());
-    for (size_t i = 0; i < entries.size(); ++i) {
-      const auto &entry = entries[i];
-      server row{};
-      const auto live = discovered.find(entry.steam_id);
-      if (live != discovered.end()) {
-        row.address = live->second.address;
-        row.server_item = live->second.item;
-        copy_safe(row.server_item.m_szServerName, entry.player_name.c_str());
-        copy_safe(row.server_item.m_szGameDescription, "Friend match");
-      } else {
-        // RFC 5737 TEST-NET-1 is deliberately non-routable. party::connect_stub
-        // maps it back to the SteamID before any connection is attempted.
-        const auto placeholder = ::utils::string::va(
-            "192.0.2.%u:%u", static_cast<unsigned>((i % 250) + 1),
-            static_cast<unsigned>(40000 + (i % 20000)));
-        row.address = network::address_from_string(placeholder);
-        row.server_item = create_server_item(row.address, {}, 0, true);
-        row.server_item.m_nAppID = 311210;
-        row.server_item.m_steamID.bits = entry.steam_id;
-        copy_safe(row.server_item.m_szServerName, entry.player_name.c_str());
-        copy_safe(row.server_item.m_szGameDescription,
-                  entry.description.c_str());
-      }
-      row.handled = true;
-      const auto route = network::address_to_string(row.address);
-      ::friends::remember_browser_route(entry.steam_id, route);
-      output.push_back(row);
-    }
-  });
-
-  const auto response = friends_response.load();
-  friends_refreshing = false;
-  ::friends::notify_presence_changed();
-  if (!response)
-    return;
-  for (int i = 0; i < static_cast<int>(entries.size()); ++i)
-    response->ServerResponded(friends_request, i);
-  response->RefreshComplete(friends_request,
-                            entries.empty() ? eNoServersListedOnMasterServer
-                                            : eServerResponded);
-}
-
 } // namespace
 
 void *matchmaking_servers::RequestInternetServerList(
     unsigned int iApp, void **ppchFilters, unsigned int nFilters,
     matchmaking_server_list_response *pRequestServersResponse) {
   internet_response = pRequestServersResponse;
-  internet_refreshing = true;
 
-  server_list::request_servers(
-      [](const bool success, const std::unordered_set<game::net::netadr_t> &s) {
-        const auto res = internet_response.load();
-        if (!res) {
-          internet_refreshing = false;
-          return;
-        }
+  // No server lists games outside this network, so this shows the ones the
+  // player added with lan_add
+  const server_list::server_list s = server_list::get_lan_servers();
+  internet_refreshing = !s.empty();
+  internet_servers.access([&s](servers &srvs) {
+    srvs = {};
+    srvs.reserve(s.size());
 
-        if (!success) {
-          internet_refreshing = false;
-          res->RefreshComplete(internet_request, eServerFailedToRespond);
-          return;
-        }
+    for (auto &address : s) {
+      server new_server{};
+      new_server.address = address;
+      new_server.server_item = create_server_item(address, {}, 0, false);
 
-        if (s.empty()) {
-          internet_refreshing = false;
-          res->RefreshComplete(internet_request,
-                               eNoServersListedOnMasterServer);
-          return;
-        }
+      srvs.push_back(new_server);
+    }
+  });
 
-        internet_servers.access([&s](servers &srvs) {
-          srvs = {};
-          srvs.reserve(s.size());
+  if (s.empty() && pRequestServersResponse) {
+    pRequestServersResponse->RefreshComplete(internet_request,
+                                             eNoServersListedOnMasterServer);
+  }
 
-          for (auto &address : s) {
-            server new_server{};
-            new_server.address = address;
-            new_server.server_item = create_server_item(address, {}, 0, false);
-
-            srvs.push_back(new_server);
-          }
-        });
-
-        for (auto &srv : s) {
-          ping_server(srv, handle_internet_server_response);
-        }
-      });
+  for (auto &srv : s) {
+    ping_server(srv, handle_internet_server_response);
+  }
 
   return internet_request;
 }
@@ -300,49 +222,12 @@ void *matchmaking_servers::RequestLANServerList(
 void *matchmaking_servers::RequestFriendsServerList(
     unsigned int iApp, void **ppchFilters, unsigned int nFilters,
     matchmaking_server_list_response *pRequestServersResponse) {
-  friends_response = pRequestServersResponse;
-  friends_refreshing = true;
-
-  ::friends::reload_from_disk();
-  ::friends::reset_master_presence();
-  uint64_t generation{};
-  {
-    std::lock_guard lock(friend_scan_mutex);
-    generation = ++friend_scan_generation;
-    friend_scan_results.clear();
+  void *const request = reinterpret_cast<void *>(3);
+  if (pRequestServersResponse) {
+    pRequestServersResponse->RefreshComplete(request,
+                                             eNoServersListedOnMasterServer);
   }
-
-  const auto saved = ::friends::get_friends();
-  std::vector<uint64_t> ids;
-  ids.reserve(saved.size());
-  for (const auto &entry : saved)
-    ids.push_back(entry.steam_id);
-
-  nat::refresh_friends(ids, [generation](
-                                std::vector<nat::friend_presence> live) {
-    {
-      std::lock_guard lock(friend_scan_mutex);
-      if (generation != friend_scan_generation)
-        return;
-      for (const auto &presence : live) {
-        const auto address = network::address_from_string(presence.endpoint);
-        if (presence.token.empty()) {
-          ::friends::set_closed_presence(presence.steam_id);
-          continue;
-        }
-        if (!network::is_connectable_address(address))
-          continue;
-        ::friends::set_master_presence(presence.steam_id, presence.endpoint,
-                                       presence.token);
-        auto item = create_server_item(address, {}, 0, true);
-        item.m_nAppID = 311210;
-        item.m_steamID.bits = presence.steam_id;
-        friend_scan_results[presence.steam_id] = {address, item};
-      }
-    }
-    finish_friend_scan(generation);
-  });
-  return friends_request;
+  return request;
 }
 
 void *matchmaking_servers::RequestFavoritesServerList(
@@ -430,6 +315,7 @@ void *matchmaking_servers::RequestSpectatorServerList(
 void matchmaking_servers::ReleaseRequest(void *hServerListRequest) {
   if (internet_request == hServerListRequest) {
     internet_response = nullptr;
+    internet_refreshing = false;
   }
   if (favorites_request == hServerListRequest) {
     favorites_response = nullptr;
@@ -437,21 +323,17 @@ void matchmaking_servers::ReleaseRequest(void *hServerListRequest) {
   if (history_request == hServerListRequest) {
     history_response = nullptr;
   }
-  if (friends_request == hServerListRequest) {
-    friends_response = nullptr;
-  }
 }
 
 gameserveritem_t *matchmaking_servers::GetServerDetails(void *hRequest,
                                                         int iServer) {
   if (internet_request != hRequest && favorites_request != hRequest &&
-      history_request != hRequest && friends_request != hRequest) {
+      history_request != hRequest) {
     return nullptr;
   }
 
   auto &servers_list = hRequest == favorites_request ? favorites_servers
                        : hRequest == history_request ? history_servers
-                       : hRequest == friends_request ? friends_servers
                                                      : internet_servers;
 
   thread_local gameserveritem_t server_item{};
@@ -468,31 +350,20 @@ gameserveritem_t *matchmaking_servers::GetServerDetails(void *hRequest,
 
 void matchmaking_servers::CancelQuery(void *hRequest) {}
 
-void matchmaking_servers::RefreshQuery(void *hRequest) {
-  if (hRequest == friends_request) {
-    const auto response = friends_response.load();
-    if (response)
-      RequestFriendsServerList(311210, nullptr, 0, response);
-  }
-}
+void matchmaking_servers::RefreshQuery(void *hRequest) {}
 
 bool matchmaking_servers::IsRefreshing(void *hRequest) {
-  if (hRequest == friends_request)
-    return friends_refreshing;
-  if (hRequest == internet_request)
-    return internet_refreshing;
-  return false;
+  return hRequest == internet_request && internet_refreshing;
 }
 
 int matchmaking_servers::GetServerCount(void *hRequest) {
   if (internet_request != hRequest && favorites_request != hRequest &&
-      history_request != hRequest && friends_request != hRequest) {
+      history_request != hRequest) {
     return 0;
   }
 
   auto &servers_list = hRequest == favorites_request ? favorites_servers
                        : hRequest == history_request ? history_servers
-                       : hRequest == friends_request ? friends_servers
                                                      : internet_servers;
   return servers_list.access<int>(
       [](const servers &s) { return static_cast<int>(s.size()); });
@@ -500,126 +371,7 @@ int matchmaking_servers::GetServerCount(void *hRequest) {
 
 void matchmaking_servers::RefreshServer(void *hRequest, const int iServer) {
   if (internet_request != hRequest && favorites_request != hRequest &&
-      history_request != hRequest && friends_request != hRequest) {
-    return;
-  }
-
-  if (hRequest == friends_request) {
-    if (friends_refreshing)
-      return;
-
-    uint64_t steam_id{};
-    friends_servers.access([&](const servers &items) {
-      if (iServer >= 0 && static_cast<size_t>(iServer) < items.size())
-        steam_id = items[iServer].server_item.m_steamID.bits;
-    });
-    if (!steam_id)
-      return;
-
-    uint64_t generation{};
-    matchmaking_server_list_response *expected_response{};
-    {
-      std::lock_guard lock(friend_scan_mutex);
-      generation = friend_scan_generation;
-      expected_response = friends_response.load();
-    }
-    nat::refresh_friends(
-        {steam_id}, [steam_id, generation, expected_response](
-                        std::vector<nat::friend_presence> live) {
-          {
-            std::lock_guard lock(friend_scan_mutex);
-            if (generation != friend_scan_generation ||
-                expected_response != friends_response.load()) {
-              return;
-            }
-          }
-          const auto presence = std::ranges::find(
-              live, steam_id, &nat::friend_presence::steam_id);
-          const bool online =
-              presence != live.end() && !presence->token.empty();
-          if (online)
-            ::friends::set_master_presence(steam_id, presence->endpoint,
-                                           presence->token);
-          else if (presence != live.end())
-            ::friends::set_closed_presence(steam_id);
-          else
-            ::friends::clear_master_presence(steam_id);
-
-          const auto saved = ::friends::get_friend_server_addresses();
-          const auto entry = std::ranges::find(
-              saved, steam_id, &::friends::friend_server_info::steam_id);
-          if (entry == saved.end())
-            return;
-
-          std::optional<int> row_index;
-          int item_count{};
-          friends_servers.access([&](servers &items) {
-            for (size_t i = 0; i < items.size(); ++i) {
-              if (items[i].server_item.m_steamID.bits != steam_id)
-                continue;
-
-              server row{};
-              if (online) {
-                row.address = network::address_from_string(presence->endpoint);
-                row.server_item = create_server_item(row.address, {}, 0, true);
-                row.server_item.m_nAppID = 311210;
-                row.server_item.m_steamID.bits = steam_id;
-                copy_safe(row.server_item.m_szGameDescription, "Friend match");
-              } else {
-                const auto placeholder = ::utils::string::va(
-                    "192.0.2.%u:%u", static_cast<unsigned>((i % 250) + 1),
-                    static_cast<unsigned>(40000 + (i % 20000)));
-                row.address = network::address_from_string(placeholder);
-                row.server_item = create_server_item(row.address, {}, 0, true);
-                row.server_item.m_nAppID = 311210;
-                row.server_item.m_steamID.bits = steam_id;
-                copy_safe(row.server_item.m_szGameDescription,
-                          entry->description.c_str());
-              }
-              copy_safe(row.server_item.m_szServerName,
-                        entry->player_name.c_str());
-              row.handled = true;
-              items[i] = row;
-              row_index = static_cast<int>(i);
-              break;
-            }
-            std::stable_sort(items.begin(), items.end(),
-                             [](const server &left, const server &right) {
-                               const auto rank = [](const server &row) {
-                                 const std::string_view description =
-                                     row.server_item.m_szGameDescription;
-                                 return description == "Friend match" ? 0
-                                        : description == "Online, party closed"
-                                            ? 1
-                                            : 2;
-                               };
-                               return rank(left) < rank(right);
-                             });
-            for (size_t i = 0; i < items.size(); ++i) {
-              if (items[i].server_item.m_steamID.bits == steam_id) {
-                row_index = static_cast<int>(i);
-                break;
-              }
-            }
-            item_count = static_cast<int>(items.size());
-          });
-
-          if (!row_index)
-            return;
-          ::friends::clear_browser_routes();
-          friends_servers.access([&](const servers &items) {
-            for (const auto &item : items) {
-              ::friends::remember_browser_route(
-                  item.server_item.m_steamID.bits,
-                  network::address_to_string(item.address));
-            }
-          });
-          ::friends::notify_presence_changed();
-          if (const auto response = friends_response.load()) {
-            for (int i = 0; i < item_count; ++i)
-              response->ServerResponded(friends_request, i);
-          }
-        });
+      history_request != hRequest) {
     return;
   }
 

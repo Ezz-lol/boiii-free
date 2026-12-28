@@ -422,13 +422,6 @@ DataSources.ServerBrowserCategories = ListHelper_SetupDataSource("ServerBrowserC
 
   table.insert(tabs, {
     models = {
-      tabName = "MENU_FRIENDS_CAPS",
-      serverType = Enum.SteamServerRequestType.STEAM_SERVER_REQUEST_TYPE_FRIENDS,
-    },
-  })
-
-  table.insert(tabs, {
-    models = {
       tabName = "MENU_FAVORITES_CAPS",
       serverType = Enum.SteamServerRequestType.STEAM_SERVER_REQUEST_TYPE_FAVORITES,
     },
@@ -1072,7 +1065,7 @@ if SB.CreateLobbyBrowser then
     end
     pcall(function()
       if self.Tabs and self.Tabs.Tabs and self.Tabs.Tabs.grid then
-        self.Tabs.Tabs.grid:setHorizontalCount(10)
+        self.Tabs.Tabs.grid:setHorizontalCount(9)
       end
     end)
     addSearch(self, ...)

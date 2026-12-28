@@ -86,8 +86,8 @@ New-NetFirewallRule -DisplayName "BOIII block internet out" -Direction Outbound 
 ```
 
 It only covers `boiii.exe`. Steam is a separate program and keeps its own
-access. Windows also looks up host names on the game's behalf, so join by IP
-address if no lookups should leave your PC.
+access. The engine looks up no host names, see
+[Host names](technical/protocol/lobby.md#host-names).
 
 ### Checking and removing the rules
 
@@ -98,8 +98,8 @@ Remove-NetFirewallRule -DisplayName "BOIII LAN in"
 Remove-NetFirewallRule -DisplayName "BOIII block internet out"
 ```
 
-You need no port forwarding. If your router forwards a port to this PC for the
-game, or UPnP added one, remove it.
+The game no longer asks the router to open a port. If yours still forwards one
+to this PC for the game, by hand or through UPnP, remove it.
 
 ## Network password
 

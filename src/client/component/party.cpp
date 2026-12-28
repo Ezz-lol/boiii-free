@@ -5,7 +5,6 @@
 
 #include "auth.hpp"
 #include "command.hpp"
-#include "friends.hpp"
 #include "game/impl/ugc/ugc.hpp"
 #include "nat.hpp"
 #include "network.hpp"
@@ -603,9 +602,9 @@ void join_queried_server(const game::net::netadr_t &target,
           : info.get("lobby");
   if (mapname == "core_frontend" && lobby.empty()) {
     printf("Connect failed: The host is in the menus, not in a match.\n");
-    toast::show("Friend in menus",
+    toast::show("Host in menus",
                 "They are not in a match. Ask them to open their party, then "
-                "join from your friends list.",
+                "connect again.",
                 "t7_icon_connect_overlays");
     return;
   }
@@ -682,45 +681,18 @@ void connect_stub(const char *address) {
   if (address != nullptr) {
     const std::string address_copy = normalize_connect_address(address);
 
-    const auto friend_unavailable = [](const char *reason) {
-      printf("Connect failed: %s\n", reason);
-      toast::show("Friend unavailable", reason, "t7_icon_connect_overlays");
-    };
-
-    const bool is_loopback = address_copy.starts_with("127.");
-    if (const auto friend_id =
-            is_loopback ? 0 : friends::find_browser_route(address_copy)) {
-      if (!friends::connect_to_friend(friend_id)) {
-        friend_unavailable("No joinable match was found");
-      }
-      return;
-    }
-
-    if (address_copy == "0.0.0.0" || address_copy.starts_with("0.0.0.0:")) {
-      friend_unavailable("Friend is offline or their party is closed");
-      return;
-    }
-
     toast::show("Connecting", address_copy, "t7_icon_connect_overlays");
 
     const network::resolvedAddrCallback_t resolve_cb =
         [address_copy](game::net::netadr_t target) -> void {
       scheduler::once(
           [address_copy, target] {
-            if (target.type == game::net::netadrtype_t::BAD) {
+            if (target.type == game::net::netadrtype_t::BAD ||
+                (network::is_ip_address(target) &&
+                 (target.addr == 0 || target.port == 0))) {
               printf("Connect failed: invalid address \"%s\"\n",
                      address_copy.c_str());
               toast::show("Connect failed", "Invalid address",
-                          "t7_icon_connect_overlays");
-              return;
-            }
-
-            if (network::is_ip_address(target) &&
-                (target.addr == 0 || target.port == 0)) {
-              printf("Connect failed: Friend is offline or their party is "
-                     "closed\n");
-              toast::show("Friend unavailable",
-                          "Friend is offline or their party is closed",
                           "t7_icon_connect_overlays");
               return;
             }
@@ -852,11 +824,6 @@ bool is_dedi_server(const game::net::netadr_t &addr) {
 bool is_host(const game::net::netadr_t &addr) {
   return network::are_addresses_equal(get_connected_server(), addr) ||
          network::are_addresses_equal(connect_host, addr);
-}
-
-uint16_t get_local_port() {
-  const uint16_t port = network::get_bound_port();
-  return port == 0 ? game::port() : port;
 }
 
 std::string get_server_hostname() {

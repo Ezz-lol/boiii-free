@@ -738,37 +738,6 @@ void ui_cod_lobbyui_init_stub() {
       scheduler::pipeline::main, 500ms);
 }
 
-void inject_discord_score_subscriptions() {
-  // FIXME: this should be in a separate Lua script file - not inserted inline
-  // within C++ source code.
-  const std::string lua_code =
-      "LUI.roots.UIRoot0:subscribeToGlobalModel(0, 'GameScore', 'playerScore', "
-      "function(model) "
-      "local score = Engine.GetModelValue(model); "
-      "if score and not Engine.IsVisibilityBitSet( 0, "
-      "Enum.UIVisibilityBit.BIT_IN_KILLCAM ) then "
-      "game.setDiscordPlayerScore(score); "
-      "end; "
-      "end); "
-      "LUI.roots.UIRoot0:subscribeToGlobalModel(0, 'GameScore', 'enemyScore', "
-      "function(model) "
-      "local score = Engine.GetModelValue(model); "
-      "if score and not Engine.IsVisibilityBitSet( 0, "
-      "Enum.UIVisibilityBit.BIT_IN_KILLCAM ) then "
-      "game.setDiscordEnemyScore(score); "
-      "end; "
-      "end); "
-      "LUI.roots.UIRoot0:subscribeToGlobalModel(0, 'GameScore', "
-      "'roundsPlayed', function(model) "
-      "local roundsPlayed = Engine.GetModelValue(model); "
-      "if roundsPlayed then "
-      "game.setDiscordRoundsPlayed(roundsPlayed - 1); "
-      "end; "
-      "end); ";
-
-  execute_raw_lua(lua_code, "discord_score_hooks");
-}
-
 void cl_first_snapshot_stub(game::LocalClientNum_t localClientNum) {
   cl_first_snapshot_hook.invoke(localClientNum);
   if (game::com::Com_IsRunningUILevel()) {
@@ -789,11 +758,6 @@ void cl_first_snapshot_stub(game::LocalClientNum_t localClientNum) {
   hot_reload_in_game.store(true, std::memory_order_release);
   try_start();
   toast::patch_hud();
-
-  try {
-    inject_discord_score_subscriptions();
-  } catch (...) {
-  }
 }
 
 void ui_shutdown_stub() {

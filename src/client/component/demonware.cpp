@@ -5,7 +5,9 @@
 
 #include <utils/concurrency.hpp>
 #include <utils/hook.hpp>
+#include <utils/host_name.hpp>
 #include <utils/memory.hpp>
+#include <utils/printable.hpp>
 #include <utils/thread.hpp>
 
 #include <game/demonware/server_registry.hpp>
@@ -91,20 +93,80 @@ void server_main() {
   }
 }
 
+base_server *find_server(const char *name) {
+  if (!name) {
+    return nullptr;
+  }
+
+  if (base_server *server = tcp_servers.find(name)) {
+    return server;
+  }
+  return udp_servers.find(name);
+}
+
+// Names Windows answers without asking a DNS server. Joining by IP and finding
+// our own LAN address need them.
+bool is_local_name(const char *name) {
+  if (!name || utils::host_name::is_ipv4(name)) {
+    return true;
+  }
+
+  char own_name[256]{};
+  if (gethostname(own_name, sizeof(own_name) - 1) != 0) {
+    own_name[0] = '\0';
+  }
+  return utils::host_name::is_this_pc(name, own_name);
+}
+
+// Every other name is answered with "host not found", so no lookup leaves this
+// PC
+void refuse_lookup(const std::string &name) {
+  static utils::concurrency::container<utils::host_name::refused_names> logged;
+
+  const std::string printable = utils::printable::text(name, 128);
+  using report = utils::host_name::refused_names::report;
+  switch (logged.access<report>([&](utils::host_name::refused_names &names) {
+    return names.add(printable);
+  })) {
+  case report::NAME:
+    printf("[ network ]: Refused to look up \"%s\"\n", printable.c_str());
+    break;
+  case report::LIMIT_REACHED:
+    printf("[ network ]: Further refused names are not logged\n");
+    break;
+  case report::NOTHING:
+    break;
+  }
+  WSASetLastError(WSAHOST_NOT_FOUND);
+}
+
+// Anything but ASCII becomes a question mark, so a wide name can't turn into
+// one of the local names on the way
+std::string narrow(const wchar_t *name) {
+  std::string result;
+  for (; name && *name; ++name) {
+    result += *name < 0x80 ? static_cast<char>(*name) : '?';
+  }
+  return result;
+}
+
 namespace io {
 int getaddrinfo_stub(const char *name, const char *service,
                      const addrinfo *hints, addrinfo **res) {
 #ifndef NDEBUG
-  printf("[ network ]: [getaddrinfo]: \"%s\" \"%s\"\n", name, service);
+  printf("[ network ]: [getaddrinfo]: \"%s\" \"%s\"\n", name ? name : "",
+         service ? service : "");
 #endif
 
-  base_server *server = tcp_servers.find(name);
+  const base_server *server = find_server(name);
   if (!server) {
-    server = udp_servers.find(name);
-  }
+    if (is_local_name(name)) {
+      return getaddrinfo(name, service, hints, res);
+    }
 
-  if (!server) {
-    return getaddrinfo(name, service, hints, res);
+    refuse_lookup(name);
+    *res = nullptr;
+    return EAI_NONAME;
   }
 
   const auto address = utils::memory::get_allocator()->allocate<sockaddr>();
@@ -174,12 +236,13 @@ hostent *gethostbyname_stub(const char *name) {
   }
 #endif
 
-  base_server *server = tcp_servers.find(name);
+  const base_server *server = find_server(name);
   if (!server) {
-    server = udp_servers.find(name);
-  }
+    if (!is_local_name(name)) {
+      refuse_lookup(name);
+      return nullptr;
+    }
 
-  if (!server) {
 #pragma warning(push)
 #pragma warning(disable : 4996)
     return gethostbyname(name);
@@ -201,6 +264,103 @@ hostent *gethostbyname_stub(const char *name) {
   host.h_addr_list = reinterpret_cast<char **>(addr_list);
 
   return &host;
+}
+
+// The emulated services are only looked up through the two functions above. The
+// rest of the ways to resolve a name know no more than this PC itself.
+int WSAAPI get_addr_info_w_stub(const wchar_t *name, const wchar_t *service,
+                                const ADDRINFOW *hints, ADDRINFOW **res) {
+  const std::string narrow_name = narrow(name);
+  if (is_local_name(name ? narrow_name.c_str() : nullptr)) {
+    return GetAddrInfoW(name, service, hints, res);
+  }
+
+  refuse_lookup(narrow_name);
+  *res = nullptr;
+  return EAI_NONAME;
+}
+
+int WSAAPI get_addr_info_ex_a_stub(const char *name, const char *, DWORD,
+                                   GUID *, const void *, void **res, timeval *,
+                                   OVERLAPPED *, void *, HANDLE *) {
+  refuse_lookup(name ? name : "");
+  *res = nullptr;
+  return EAI_NONAME;
+}
+
+int WSAAPI get_addr_info_ex_w_stub(const wchar_t *name, const wchar_t *, DWORD,
+                                   GUID *, const void *, void **res, timeval *,
+                                   OVERLAPPED *, void *, HANDLE *) {
+  refuse_lookup(narrow(name));
+  *res = nullptr;
+  return EAI_NONAME;
+}
+
+// Turns an address into text, which only asks a DNS server for the host name
+int WSAAPI getnameinfo_stub(const sockaddr *addr, const socklen_t addrlen,
+                            char *host, const DWORD host_size, char *service,
+                            const DWORD service_size, const int flags) {
+  return getnameinfo(addr, addrlen, host, host_size, service, service_size,
+                     flags | NI_NUMERICHOST);
+}
+
+hostent *WSAAPI gethostbyaddr_stub(const char *, int, int) {
+  refuse_lookup("(host name of an address)");
+  return nullptr;
+}
+
+HANDLE WSAAPI wsa_async_get_host_by_name_stub(HWND, unsigned int,
+                                              const char *name, char *, int) {
+  refuse_lookup(name ? name : "");
+  return nullptr;
+}
+
+HANDLE WSAAPI wsa_async_get_host_by_addr_stub(HWND, unsigned int, const char *,
+                                              int, int, char *, int) {
+  refuse_lookup("(host name of an address)");
+  return nullptr;
+}
+
+BOOL WSAAPI wsa_connect_by_name_a_stub(SOCKET, char *name, char *, DWORD *,
+                                       sockaddr *, DWORD *, sockaddr *,
+                                       const timeval *, OVERLAPPED *) {
+  refuse_lookup(name ? name : "");
+  return FALSE;
+}
+
+BOOL WSAAPI wsa_connect_by_name_w_stub(SOCKET, wchar_t *name, wchar_t *,
+                                       DWORD *, sockaddr *, DWORD *, sockaddr *,
+                                       const timeval *, OVERLAPPED *) {
+  refuse_lookup(narrow(name));
+  return FALSE;
+}
+
+int WSAAPI wsa_lookup_service_begin_stub(void *, DWORD, HANDLE *) {
+  refuse_lookup("(Winsock service lookup)");
+  return SOCKET_ERROR;
+}
+
+DWORD WINAPI dns_query_a_stub(const char *name, WORD, DWORD, void *,
+                              void **results, void **) {
+  refuse_lookup(name ? name : "");
+  if (results) {
+    *results = nullptr;
+  }
+  return DNS_ERROR_RCODE_NAME_ERROR;
+}
+
+DWORD WINAPI dns_query_w_stub(const wchar_t *name, WORD, DWORD, void *,
+                              void **results, void **) {
+  refuse_lookup(narrow(name));
+  if (results) {
+    *results = nullptr;
+  }
+  return DNS_ERROR_RCODE_NAME_ERROR;
+}
+
+DWORD WINAPI dns_query_ex_stub(void *, void *, void *) {
+  refuse_lookup("(DnsQueryEx)");
+  return DNS_ERROR_RCODE_NAME_ERROR;
 }
 
 int connect_stub(const SOCKET s, const struct sockaddr *addr, const int len) {
@@ -352,19 +512,13 @@ int ioctlsocket_stub(const SOCKET s, const long cmd, u_long *argp) {
 }
 } // namespace io
 
-void register_hook(const std::string &process, void *stub) {
+bool try_register_hook(const std::string &library, const std::string &process,
+                       void *stub) {
   const utils::nt::library game_module{};
-
-  std::optional<std::pair<void *, void *>> result{};
+  const std::optional<std::pair<void *, void *>> result =
+      utils::hook::iat(game_module, library, process, stub);
   if (!result) {
-    result = utils::hook::iat(game_module, "wsock32.dll", process, stub);
-  }
-  if (!result) {
-    result = utils::hook::iat(game_module, "WS2_32.dll", process, stub);
-  }
-
-  if (!result) {
-    throw std::runtime_error("Failed to hook: " + process);
+    return false;
   }
 
 #ifndef NDEBUG
@@ -372,6 +526,40 @@ void register_hook(const std::string &process, void *stub) {
               result->first, result->second);
 #endif
   original_imports[result->first] = result->second;
+  return true;
+}
+
+void register_hook(const std::string &process, void *stub) {
+  if (!try_register_hook("wsock32.dll", process, stub) &&
+      !try_register_hook("WS2_32.dll", process, stub)) {
+    throw std::runtime_error("Failed to hook: " + process);
+  }
+}
+
+// The game may import none of these. They are here so that no way to look up a
+// name is left open.
+void register_lookup_hooks() {
+  const auto winsock = [](const char *process, void *stub) {
+    if (!try_register_hook("wsock32.dll", process, stub)) {
+      try_register_hook("WS2_32.dll", process, stub);
+    }
+  };
+  winsock("GetAddrInfoW", io::get_addr_info_w_stub);
+  winsock("GetAddrInfoExA", io::get_addr_info_ex_a_stub);
+  winsock("GetAddrInfoExW", io::get_addr_info_ex_w_stub);
+  winsock("getnameinfo", io::getnameinfo_stub);
+  winsock("gethostbyaddr", io::gethostbyaddr_stub);
+  winsock("WSAAsyncGetHostByName", io::wsa_async_get_host_by_name_stub);
+  winsock("WSAAsyncGetHostByAddr", io::wsa_async_get_host_by_addr_stub);
+  winsock("WSAConnectByNameA", io::wsa_connect_by_name_a_stub);
+  winsock("WSAConnectByNameW", io::wsa_connect_by_name_w_stub);
+  winsock("WSALookupServiceBeginA", io::wsa_lookup_service_begin_stub);
+  winsock("WSALookupServiceBeginW", io::wsa_lookup_service_begin_stub);
+
+  try_register_hook("dnsapi.dll", "DnsQuery_A", io::dns_query_a_stub);
+  try_register_hook("dnsapi.dll", "DnsQuery_UTF8", io::dns_query_a_stub);
+  try_register_hook("dnsapi.dll", "DnsQuery_W", io::dns_query_w_stub);
+  try_register_hook("dnsapi.dll", "DnsQueryEx", io::dns_query_ex_stub);
 }
 
 const char *get_ffotd_name() { return "core_ffotd_tu32_593"; }
@@ -405,6 +593,7 @@ struct component final : generic_component {
     register_hook("freeaddrinfo", io::freeaddrinfo_stub);
     register_hook("getpeername", io::getpeername_stub);
     register_hook("getsockname", io::getsockname_stub);
+    register_lookup_hooks();
   }
 
   void post_unpack() override {
@@ -421,11 +610,6 @@ struct component final : generic_component {
                              "http://prod.umbrella.demonware.net");
 
     if (game::is_client()) {
-
-      // HTTPS -> HTTP
-      utils::hook::copy_string(game::select(0x143039AA0, 0x0),
-                               "http://prod.uno.demonware.net/v1.0");
-
       // HTTPS -> HTTP
       utils::hook::set<uint8_t>(game::select(0x1430396CC, 0x0), 0x0);
       // HTTPS -> HTTP

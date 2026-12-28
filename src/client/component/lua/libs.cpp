@@ -29,6 +29,21 @@ public:
     };
     lua_state::register_library("HotReload", HotReloadLibrary);
 
+    static constexpr const luaL_Reg DiscordRPCLibrary[] = {
+        lua_state::luaL_LoggedReg<"DiscordRPC", "ClearPresence",
+                                  lua_return_true>(),
+        lua_state::luaL_LoggedReg<"DiscordRPC", "Enable", lua_return_true>(),
+        lua_state::luaL_LoggedReg<"DiscordRPC", "GetJoinSecret",
+                                  lua_return_true>(),
+        lua_state::luaL_LoggedReg<"DiscordRPC", "IsAvailable",
+                                  lua_return_true>(),
+        lua_state::luaL_LoggedReg<"DiscordRPC", "OpenInvitePlayers",
+                                  lua_return_true>(),
+        lua_state::luaL_LoggedReg<"DiscordRPC", "Shutdown", lua_return_true>(),
+        {nullptr, nullptr},
+    };
+    lua_state::register_library("DiscordRPC", DiscordRPCLibrary);
+
     static constexpr const luaL_Reg UIErrorHashLibrary[] = {
         lua_state::luaL_LoggedReg<"UIErrorHash", "Remove", lua_stub_func>(),
         {nullptr, nullptr},
