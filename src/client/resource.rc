@@ -82,7 +82,7 @@ TLS_DLL               RCDATA "../../build/bin/x64/Release/tlsdll.dll"
 #endif
 
 // Launcher window
-LAUNCHER_DIALOG DIALOGEX 0, 0, 420, 318
+LAUNCHER_DIALOG DIALOGEX 0, 0, 420, 296
 STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
 EXSTYLE WS_EX_APPWINDOW
 CAPTION "BOIII"
@@ -91,45 +91,25 @@ BEGIN
     LTEXT           "&Player name:", IDC_STATIC, 7, 10, 50, 9
     EDITTEXT        LAUNCHER_PLAYER_NAME, 60, 7, 147, 13, ES_AUTOHSCROLL
 
-    GROUPBOX        "Launch options", IDC_STATIC, 7, 26, 200, 140
-    LTEXT           "&Window mode:", IDC_STATIC, 15, 41, 55, 9
-    COMBOBOX        LAUNCHER_WINDOW_MODE, 72, 38, 127, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    AUTOCHECKBOX    "Skip &intro videos", LAUNCHER_NOINTRO, 15, 57, 90, 10
-    AUTOCHECKBOX    "Skip &all cinematics", LAUNCHER_NOCINEMATICS, 107, 57, 92, 10
-    AUTOCHECKBOX    "Skip &forest video", LAUNCHER_NOFORESTCINEMATIC, 15, 73, 90, 10
-    AUTOCHECKBOX    "&Ultrawide menus", LAUNCHER_ULTRAWIDE, 107, 73, 92, 10
-    AUTOCHECKBOX    "Game's &own menus", LAUNCHER_NOUISCRIPTS, 15, 89, 90, 10
-    AUTOCHECKBOX    "Safe mode", LAUNCHER_SAFE, 107, 89, 92, 10
-    AUTOCHECKBOX    "&Bypass Steam", LAUNCHER_NOSTEAM, 15, 105, 90, 10
-    AUTOCHECKBOX    "&No console window", LAUNCHER_NOCONSOLE, 107, 105, 92, 10
-    AUTOCHECKBOX    "&Developer console", LAUNCHER_CONSOLE, 15, 121, 90, 10
-    AUTOCHECKBOX    "Unlimited console lo&g", LAUNCHER_FULLLOGS, 107, 121, 92, 10
-    AUTOCHECKBOX    "Allow &cheats, also for other players in matches you host", LAUNCHER_CHEATS, 15, 137, 188, 10
-    AUTOCHECKBOX    "&Keep this window open after launching", LAUNCHER_KEEP_LAUNCHER, 15, 151, 188, 10
+    GROUPBOX        "Launch options", IDC_STATIC, 7, 26, 406, 118
+    AUTOCHECKBOX    "Skip &intro videos", LAUNCHER_NOINTRO, 15, 39, 190, 10
+    AUTOCHECKBOX    "Skip &all cinematics", LAUNCHER_NOCINEMATICS, 213, 39, 190, 10
+    AUTOCHECKBOX    "Skip &forest video", LAUNCHER_NOFORESTCINEMATIC, 15, 53, 190, 10
+    AUTOCHECKBOX    "&Ultrawide menus", LAUNCHER_ULTRAWIDE, 213, 53, 190, 10
+    AUTOCHECKBOX    "Game's &own menus", LAUNCHER_NOUISCRIPTS, 15, 67, 190, 10
+    AUTOCHECKBOX    "Safe mode", LAUNCHER_SAFE, 213, 67, 190, 10
+    AUTOCHECKBOX    "&Bypass Steam", LAUNCHER_NOSTEAM, 15, 81, 190, 10
+    AUTOCHECKBOX    "&No console window", LAUNCHER_NOCONSOLE, 213, 81, 190, 10
+    AUTOCHECKBOX    "&Developer console", LAUNCHER_CONSOLE, 15, 95, 190, 10
+    AUTOCHECKBOX    "Unlimited console lo&g", LAUNCHER_FULLLOGS, 213, 95, 190, 10
+    AUTOCHECKBOX    "Allow &cheats, also for other players in matches you host", LAUNCHER_CHEATS, 15, 113, 388, 10
+    AUTOCHECKBOX    "&Keep this window open after launching", LAUNCHER_KEEP_LAUNCHER, 15, 127, 388, 10
 
-    GROUPBOX        "Game settings", IDC_STATIC, 213, 7, 200, 159
-    LTEXT           "Display &mode:", IDC_STATIC, 221, 24, 70, 9
-    COMBOBOX        LAUNCHER_DISPLAY_MODE, 293, 21, 112, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "&Resolution:", IDC_STATIC, 221, 41, 70, 9
-    COMBOBOX        LAUNCHER_RESOLUTION, 293, 38, 112, 120, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "R&efresh rate (Hz):", IDC_STATIC, 221, 58, 70, 9
-    EDITTEXT        LAUNCHER_REFRESH_RATE, 293, 55, 40, 13, ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT           "Frame rate limi&t:", IDC_STATIC, 221, 75, 70, 9
-    EDITTEXT        LAUNCHER_FRAME_RATE_LIMIT, 293, 72, 40, 13, ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT           "0 = unlimited", IDC_STATIC, 338, 75, 67, 9
-    LTEXT           "Field of &view:", IDC_STATIC, 221, 92, 70, 9
-    EDITTEXT        LAUNCHER_FIELD_OF_VIEW, 293, 89, 40, 13, ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT           "65 to 120", IDC_STATIC, 338, 92, 67, 9
-    AUTOCHECKBOX    "V-S&ync", LAUNCHER_VSYNC, 221, 108, 184, 10
-    AUTOCHECKBOX    "&Show frame rate", LAUNCHER_DRAW_FRAME_RATE, 221, 121, 184, 10
-    AUTOCHECKBOX    "Smoot&h frame rate", LAUNCHER_SMOOTH_FRAME_RATE, 221, 134, 184, 10
-    LTEXT           "To change these, start the game once first so it creates its settings file.", LAUNCHER_SETTINGS_NOTE, 221, 146, 184, 18, NOT WS_VISIBLE
+    LTEXT           "Installed maps and mods:", IDC_STATIC, 7, 150, 406, 9
+    CONTROL         "", LAUNCHER_CONTENT_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 161, 406, 107
 
-    LTEXT           "Installed maps and mods:", IDC_STATIC, 7, 172, 406, 9
-    CONTROL         "", LAUNCHER_CONTENT_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 183, 406, 107
-
-    DEFPUSHBUTTON   "&Launch", IDOK, 307, 297, 50, 14
-    PUSHBUTTON      "E&xit", IDCANCEL, 363, 297, 50, 14
+    DEFPUSHBUTTON   "&Launch", IDOK, 307, 275, 50, 14
+    PUSHBUTTON      "E&xit", IDCANCEL, 363, 275, 50, 14
 END
 
 #endif    // English (United States) resources

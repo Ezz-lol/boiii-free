@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
-#include <charconv>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -23,8 +22,6 @@ namespace launcher {
 // Launch options
 
 enum class option : uint8_t {
-  windowed,
-  borderless,
   nointro,
   nocinematics,
   noforestcinematic,
@@ -52,8 +49,6 @@ struct option_info {
 // can't be chosen, stored or loaded, so a changed settings file can't add one.
 inline constexpr std::array<option_info, static_cast<size_t>(option::count)>
     LAUNCH_OPTIONS = {{
-        {option::windowed, "windowed", {}},
-        {option::borderless, "borderless", {}},
         {option::nointro, "nointro", {}},
         {option::nocinematics, "nocinematics", "nc"},
         {option::noforestcinematic, "noforestcinematic", {}},
@@ -95,11 +90,6 @@ inline option_set parse_options(std::string_view text) {
       set_option(result, *id, true);
     }
     text.remove_prefix(std::min(end + 1, text.size()));
-  }
-
-  // The game ignores -windowed when both are given
-  if (has_option(result, option::borderless)) {
-    set_option(result, option::windowed, false);
   }
   return result;
 }
@@ -307,159 +297,6 @@ inline std::string sanitize_display_text(std::string_view text,
     ++characters;
   }
   return trim_spaces(result);
-}
-
-// Game settings, stored in boiii_players/config.ini as: Key = "value"
-
-struct setting_info {
-  std::string_view key;
-  std::string_view label;
-  int32_t minimum;
-  int32_t maximum;
-};
-
-enum class setting : uint8_t {
-  display_mode,
-  resolution,
-  refresh_rate,
-  frame_rate_limit,
-  field_of_view,
-  vsync,
-  draw_frame_rate,
-  smooth_frame_rate,
-  count,
-};
-
-inline constexpr std::array<setting_info, static_cast<size_t>(setting::count)>
-    GAME_SETTINGS = {{
-        {"FullScreenMode", "Display mode", 0, 2},
-        {"WindowSize", "Resolution", 0, 0}, // see parse_resolution
-        {"RefreshRate", "Refresh rate", 24, 500},
-        {"MaxFPS", "Frame rate limit", 0, 1000},
-        {"FOV", "Field of view", 65, 120},
-        {"Vsync", "V-Sync", 0, 1},
-        {"DrawFPS", "Show frame rate", 0, 1},
-        {"SmoothFramerate", "Smooth frame rate", 0, 1},
-    }};
-
-inline const setting_info &get_setting_info(const setting id) {
-  return GAME_SETTINGS[static_cast<size_t>(id)];
-}
-
-inline std::optional<int32_t> parse_integer(const std::string_view text,
-                                            const int32_t minimum,
-                                            const int32_t maximum) {
-  int32_t value{};
-  const char *const end = text.data() + text.size();
-  const auto [last, error] = std::from_chars(text.data(), end, value);
-  if (error != std::errc{} || last != end || value < minimum ||
-      value > maximum) {
-    return std::nullopt;
-  }
-  return value;
-}
-
-inline std::optional<std::string>
-parse_resolution(const std::string_view text) {
-  constexpr int32_t MAX_SIZE = 16384; // Direct3D 11's largest texture
-  const size_t separator = text.find_first_of("xX");
-  if (separator == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const std::optional<int32_t> width =
-      parse_integer(trim_spaces(text.substr(0, separator)), 640, MAX_SIZE);
-  const std::optional<int32_t> height =
-      parse_integer(trim_spaces(text.substr(separator + 1)), 480, MAX_SIZE);
-  if (!width || !height) {
-    return std::nullopt;
-  }
-  return std::to_string(*width) + "x" + std::to_string(*height);
-}
-
-// Returns the value to write, or nothing if the text isn't allowed. The result
-// is always built from parsed numbers, so it can't contain a quote or newline.
-inline std::optional<std::string>
-validate_setting(const setting id, const std::string_view text) {
-  const std::string trimmed = trim_spaces(text);
-  if (id == setting::resolution) {
-    return parse_resolution(trimmed);
-  }
-  const setting_info &info = get_setting_info(id);
-  const std::optional<int32_t> value =
-      parse_integer(trimmed, info.minimum, info.maximum);
-  return value ? std::optional(std::to_string(*value)) : std::nullopt;
-}
-
-struct config_span {
-  size_t start;
-  size_t length;
-};
-
-// Finds the text between the quotes of the first line at or after `from` that
-// sets `key`. Comments and other keys never match.
-inline std::optional<config_span>
-find_config_value(const std::string_view content, const std::string_view key,
-                  const size_t from = 0) {
-  constexpr std::string_view BLANKS = " \t";
-  for (size_t line = from; line < content.size();) {
-    const size_t end = std::min(content.find('\n', line), content.size());
-    size_t position =
-        std::min(content.find_first_not_of(BLANKS, line), content.size());
-    if (content.substr(position, key.size()) == key) {
-      position =
-          std::min(content.find_first_not_of(BLANKS, position + key.size()),
-                   content.size());
-      if (position < end && content[position] == '=') {
-        position = std::min(content.find_first_not_of(BLANKS, position + 1),
-                            content.size());
-        if (position < end && content[position] == '"') {
-          const size_t start = position + 1;
-          const size_t close = content.find('"', start);
-          if (close < end) {
-            return config_span{start, close - start};
-          }
-        }
-      }
-    }
-    line = end + 1;
-  }
-  return std::nullopt;
-}
-
-inline std::optional<std::string>
-get_config_value(const std::string_view content, const std::string_view key) {
-  const std::optional<config_span> span = find_config_value(content, key);
-  return span ? std::optional(
-                    std::string{content.substr(span->start, span->length)})
-              : std::nullopt;
-}
-
-// Changes only the text between the quotes. Comments, unknown keys and line
-// endings stay as they are. A missing key is added at the end.
-inline std::string set_config_value(std::string content,
-                                    const std::string_view key,
-                                    const std::string_view value) {
-  std::optional<config_span> span = find_config_value(content, key);
-  if (!span) {
-    const std::string_view newline =
-        content.find("\r\n") != std::string::npos ? "\r\n" : "\n";
-    if (!content.empty() && content.back() != '\n') {
-      content += newline;
-    }
-    return content.append(key)
-        .append(" = \"")
-        .append(value)
-        .append("\"")
-        .append(newline);
-  }
-
-  while (span) {
-    content.replace(span->start, span->length, value);
-    const size_t next =
-        std::min(content.find('\n', span->start), content.size());
-    span = find_config_value(content, key, next);
-  }
-  return content;
 }
 
 // Installed maps and mods

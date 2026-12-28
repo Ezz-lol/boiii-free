@@ -113,14 +113,11 @@ downloads nothing. You can:
 - Choose launch options from a fixed list. For any other option, use a shortcut
   with [command line arguments](#command-line-arguments); the launcher passes
   them on.
-- Change the main game settings: display mode, resolution, refresh rate, frame
-  rate limit, field of view, V-Sync, frame rate display and smoothing. They are
-  in `boiii_players/config.ini`, which the game creates the first time it runs.
-  The launcher changes only the values you edit.
 - See which maps and mods are installed. Load them from the game's menu.
 
 Press **Launch** to start the game or **Exit** to close the window. `-launch`
-skips the window. All other settings, such as key binds, are in the game itself.
+skips the window. All game settings, such as graphics and key binds, are in the
+game itself. The launcher does not read or change them.
 
 ---
 

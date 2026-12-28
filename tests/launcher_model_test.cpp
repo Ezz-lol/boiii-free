@@ -28,7 +28,8 @@ void test_options() {
   assert(parse_options("").none());
   assert(parse_options("nointro  cheats") ==
          options({option::nointro, option::cheats}));
-  assert(parse_options("windowed borderless") == options({option::borderless}));
+  // Window modes are no longer launcher options, so saved ones are dropped
+  assert(parse_options("windowed borderless").none());
 
   // Anything outside the list is dropped, however it is written
   assert(parse_options("unsafe-lua noplugins plugins update noupdate beta "
@@ -39,7 +40,6 @@ void test_options() {
 
   option_set all;
   all.set();
-  set_option(all, option::windowed, false);
   assert(parse_options(format_options(all)) == all);
 }
 
@@ -59,6 +59,8 @@ void test_command_line() {
   assert(!is_launcher_argument(L"--"));
   assert(!is_launcher_argument(L"-alias"));
   assert(!is_launcher_argument(L"-nointr\u014D"));
+  assert(!is_launcher_argument(L"-windowed"));
+  assert(!is_launcher_argument(L"-borderless"));
 
   // An option that was on the command line but is now off must not come back,
   // and one that is still on must appear once: argparse rejects duplicates
@@ -66,7 +68,8 @@ void test_command_line() {
                             {L"+set", L"fs_game", L"my mod", L"-windowed",
                              L"--cheats", L"-launch", L"-alias"},
                             options({option::cheats, option::keep_launcher})) ==
-         L"\"C:\\Black Ops III\\boiii.exe\" +set fs_game \"my mod\" -alias "
+         L"\"C:\\Black Ops III\\boiii.exe\" +set fs_game \"my mod\" -windowed "
+         L"-alias "
          L"-launch -cheats");
 }
 
@@ -105,61 +108,6 @@ void test_text() {
       assert(next_code_point(rest) == 0xFFFD);
     }
   }
-}
-
-void test_setting_values() {
-  assert(validate_setting(setting::resolution, " 1920x1080 ") == "1920x1080");
-  assert(validate_setting(setting::resolution, "2560 X 1440") == "2560x1440");
-  for (const char *invalid :
-       {"", "1920", "x1080", "1920x", "1920x1080x2", "639x480", "640x479",
-        "16385x1080", "-1920x1080", "1920x1080\"", "99999999999x1080"}) {
-    assert(!validate_setting(setting::resolution, invalid));
-  }
-
-  assert(validate_setting(setting::field_of_view, "65") == "65");
-  assert(validate_setting(setting::field_of_view, "120") == "120");
-  assert(!validate_setting(setting::field_of_view, "64"));
-  assert(!validate_setting(setting::field_of_view, "121"));
-  assert(validate_setting(setting::frame_rate_limit, "0") == "0");
-  assert(validate_setting(setting::frame_rate_limit, "0144") == "144");
-  for (const char *invalid : {"", "1001", "-1", "+60", "60.5", "60\"\nX = \"1",
-                              "4294967356", "0x3C"}) {
-    assert(!validate_setting(setting::frame_rate_limit, invalid));
-  }
-  assert(!validate_setting(setting::display_mode, "3"));
-  assert(!validate_setting(setting::vsync, "2"));
-}
-
-void test_config_editing() {
-  const std::string config = "// FOV = \"1\" is a comment\r\n"
-                             "OtherFOV = \"70\"\r\n"
-                             "FOV = \"80\" // 65 to 120\r\n"
-                             "FOVScale=\"1\"\r\n"
-                             "\r\n"
-                             "  Vsync\t=\t\"1\"\r\n"
-                             "Broken = \"no end\r\n"
-                             "Last = \"x\"";
-  assert(get_config_value(config, "FOV") == "80");
-  assert(get_config_value(config, "FOVScale") == "1");
-  assert(get_config_value(config, "Vsync") == "1");
-  assert(get_config_value(config, "Last") == "x");
-  assert(!get_config_value(config, "Broken"));
-  assert(!get_config_value(config, "Missing"));
-  assert(!get_config_value("", "FOV"));
-  assert(!get_config_value("FOV", "FOV"));
-  assert(!get_config_value("FOV =", "FOV"));
-  assert(!get_config_value("FOV\n= \"80\"", "FOV"));
-
-  std::string expected = config;
-  expected.replace(expected.find("\"80\""), 4, "\"100\"");
-  assert(set_config_value(config, "FOV", "100") == expected);
-
-  // Unknown lines survive, and a new key gets the file's own line endings
-  assert(set_config_value(config, "MaxFPS", "144") ==
-         config + "\r\nMaxFPS = \"144\"\r\n");
-  assert(set_config_value("", "FOV", "90") == "FOV = \"90\"\n");
-  assert(set_config_value("FOV = \"1\"\nFOV = \"22\"\n", "FOV", "90") ==
-         "FOV = \"90\"\nFOV = \"90\"\n");
 }
 
 void write(const std::filesystem::path &file, const std::string &data) {
@@ -209,8 +157,6 @@ int main() {
   test_options();
   test_command_line();
   test_text();
-  test_setting_values();
-  test_config_editing();
   test_installed_items();
   std::puts("All launcher model tests passed");
 }
