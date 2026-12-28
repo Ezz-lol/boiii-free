@@ -25,10 +25,6 @@
 [submodule "deps/stb"]
 	path = deps/stb
 	url = https://github.com/nothings/stb.git
-[submodule "deps/curl"]
-	path = deps/curl
-	url = https://github.com/curl/curl.git
-	branch = curl-8_4_0
 [submodule "deps/imgui"]
 	path = deps/imgui
 	url = https://github.com/ocornut/imgui.git
@@ -38,12 +34,6 @@
 [submodule "deps/argparse"]
 	path = deps/argparse
 	url = https://github.com/p-ranav/argparse.git
-[submodule "deps/zstd"]
-	path = deps/zstd
-	url = https://github.com/facebook/zstd
-[submodule "deps/brotli"]
-	path = deps/brotli
-	url = https://github.com/google/brotli
 [submodule "deps/frozen"]
 	path = deps/frozen
 	url = https://github.com/serge-sans-paille/frozen

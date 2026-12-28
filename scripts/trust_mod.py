@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Choose which mods and maps may use the game's restricted Lua functions.
 
-The game blocks file access, web requests, programs and DLLs for every mod and
+The game blocks file access, programs and DLLs for every mod and
 map whose files do not match an entry in the trust file, by default
 ``%LOCALAPPDATA%\\boiii\\trusted_mods.txt``. This tool fingerprints a folder and
 edits that file. It only ever *reads* the folder: nothing in it is run or

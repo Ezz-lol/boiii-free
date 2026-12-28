@@ -182,8 +182,8 @@ void block(const content &target, const std::string &reason) {
   game::com::Com_Printf(
       game::consoleChannel_e::CHANNEL_DONT_FILTER,
       game::consoleLabel_e::DEFAULT,
-      "[Lua] '%s' is not trusted: %s. File access, web requests, programs and "
-      "DLLs stay blocked for all mods and maps until the game restarts.\n",
+      "[Lua] '%s' is not trusted: %s. File access, programs and DLLs "
+      "stay blocked for all mods and maps until the game restarts.\n",
       target.id.c_str(), reason.c_str());
 }
 

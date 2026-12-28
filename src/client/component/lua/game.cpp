@@ -19,7 +19,6 @@
 #include <steam/steam.hpp>
 #include <steam/voice.hpp>
 
-#include <utils/http.hpp>
 #include <utils/string.hpp>
 
 namespace game_lua {
@@ -232,21 +231,11 @@ luaReturnCount_e savestats(lua_State *luaVM) {
       });
 }
 
-luaReturnCount_e httpget(lua_State *luaVM) {
-  return call(luaVM, [](const std::string &url) -> std::string {
-    const std::optional<std::string> result = utils::http::get_data(url);
-    return result.value_or("");
-  });
-}
-
-luaReturnCount_e httppost(lua_State *luaVM) {
-  return call(
-      luaVM,
-      [](const std::string &url, const std::string &body) -> std::string {
-        const std::optional<std::string> result =
-            utils::http::post_data(url, body);
-        return result.value_or("");
-      });
+// Mods call these, so they stay, but the game makes no web requests. An empty
+// answer is what they always gave when a request failed.
+luaReturnCount_e no_web_request(lua_State *luaVM) {
+  lua_pushstring(luaVM, "");
+  return luaReturnCount_e::ONE;
 }
 
 luaReturnCount_e offercustommap(lua_State *luaVM) {
@@ -420,10 +409,8 @@ public:
         lua_state::luaL_LoggedReg<"game", "setcurrencymaxed",
                                   setcurrencymaxed>(),
         lua_state::luaL_LoggedReg<"game", "savestats", savestats>(),
-        lua_state::luaL_LoggedReg<"game", "httpget",
-                                  lua_state::unsafe_function<httpget>>(),
-        lua_state::luaL_LoggedReg<"game", "httppost",
-                                  lua_state::unsafe_function<httppost>>(),
+        lua_state::luaL_LoggedReg<"game", "httpget", no_web_request>(),
+        lua_state::luaL_LoggedReg<"game", "httppost", no_web_request>(),
         lua_state::luaL_LoggedReg<"game", "offercustommap", offercustommap>(),
         lua_state::luaL_LoggedReg<"game", "getworkshopinstalled",
                                   getworkshopinstalled>(),

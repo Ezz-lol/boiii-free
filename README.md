@@ -170,8 +170,8 @@ skips the window. All other settings, such as key binds, are in the game itself.
 
 **Troubleshooting:**
 
-- If parts of a mod don't work, it may need file access, web requests or DLLs.
-  These are blocked unless you trust the mod: see
+- If parts of a mod don't work, it may need file access or DLLs. These are
+  blocked unless you trust the mod: see
   [docs/trusting-mods.md](docs/trusting-mods.md)
 - If a map doesn't load, verify the folder structure matches
   `[type]/[name]/zone/`

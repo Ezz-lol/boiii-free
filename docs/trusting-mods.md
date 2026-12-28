@@ -23,8 +23,8 @@ If something is missing, open the console. A line such as this shows that the
 mod is untrusted:
 
 ```
-[Lua] '1234567890' is not trusted: there is no trust file. File access, web
-requests, programs and DLLs stay blocked for all mods and maps until the game
+[Lua] '1234567890' is not trusted: there is no trust file. File access,
+programs and DLLs stay blocked for all mods and maps until the game
 restarts.
 ```
 
@@ -36,8 +36,8 @@ Then look at what you would be trusting:
    and DLL inside, even one with a harmless-looking name. A mod that needs a DLL
    should say what it is for.
 3. **What do the scripts do?** Search any `.lua` files for `loadlib`, `popen`,
-   `execute`, `FileIO`, `Axios`, `httpget` and `http`. Many mods keep their
-   scripts inside `.ff` files, which you can't read this way.
+   `execute`, `FileIO` and `http`. Many mods keep their scripts inside `.ff`
+   files, which you can't read this way.
 
 You often can't check everything, so the first question matters most.
 

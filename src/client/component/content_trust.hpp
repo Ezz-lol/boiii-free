@@ -4,7 +4,7 @@
 
 #include <utils/folder_hash.hpp>
 
-// Decides whether Lua may use files, web requests, programs and DLLs. Only
+// Decides whether Lua may use files, programs and DLLs. Only
 // content listed in %LOCALAPPDATA%\boiii\trusted_mods.txt may, and only the
 // owner edits that file: see docs/trusting-mods.md.
 namespace content_trust {
