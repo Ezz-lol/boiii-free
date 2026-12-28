@@ -87,8 +87,10 @@ jobs:
 
           mkdir llvm bin
           tar -xf llvm.tar.xz -C llvm --strip-components=1 "$llvm/bin" "$llvm/lib/clang"
-          unzip -q premake.zip premake5.exe -d bin
-          unzip -q ninja.zip ninja.exe -d bin
+          # Git Bash has no unzip, and its tar can't read zip files. Windows' can.
+          windows_tar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+          "$windows_tar" -xf premake.zip -C bin premake5.exe
+          "$windows_tar" -xf ninja.zip -C bin ninja.exe
           rm llvm.tar.xz premake.zip ninja.zip
 
           # Entries added here come before the older LLVM and Ninja in the image.
