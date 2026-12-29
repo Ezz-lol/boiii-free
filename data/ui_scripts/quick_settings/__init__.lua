@@ -389,7 +389,7 @@ DataSources.BoiiiQuickSettingsGame = DataSourceHelpers.ListSetup("BoiiiQuickSett
       controller,
       "boiii_allowCheats",
       "Allow Cheats",
-      "Allow cheat commands like noclip and god mode. Only this setting can turn cheats on, maps and scripts can't."
+      "Allow cheat commands like noclip and god mode until you close the game. Only this setting can turn cheats on, maps and scripts can't."
     )
   )
 

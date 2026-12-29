@@ -68,6 +68,28 @@ void apply_cheats_setting(EngineDependentDvarMut) {
   }
 }
 
+// Without cheats these can't be changed anymore, so don't leave a match
+// running with the changed values
+void reset_gameplay_dvars() {
+  constexpr std::pair<const char *, const char *> DEFAULTS[] = {
+      {"g_speed", "190"},
+      {"bg_gravity", "800"},
+      {"player_sustainAmmo", "0"},
+      {"timescale", "1"},
+  };
+  for (const auto &[name, value] : DEFAULTS) {
+    Dvar_SetFromStringByName(name, value, false);
+  }
+}
+
+void handle_allow_cheats_change(EngineDependentDvarMut dvar) {
+  // First, while the engine still accepts changes to cheat dvars
+  if (!game::cheats()) {
+    reset_gameplay_dvars();
+  }
+  apply_cheats_setting(dvar);
+}
+
 #ifndef NDEBUG
 inline bool enable_debug_dvars() {
 
@@ -143,14 +165,12 @@ void patch_flags() {
   scheduler::execute(scheduler::pipeline::dvars_flags_patched);
 }
 
+// Only for dvars that change how the game looks. Ones that change how it plays,
+// such as g_speed or player_sustainAmmo, need "Allow cheats".
 void strip_cheat_flags() {
   if (is_client()) {
     dvar_remove_flags("cg_drawGun", game::dvarFlags_e::CHEAT);
-    dvar_remove_flags("g_speed", game::dvarFlags_e::CHEAT);
-    dvar_remove_flags("bg_gravity", game::dvarFlags_e::CHEAT);
-    dvar_remove_flags("player_sustainAmmo", game::dvarFlags_e::CHEAT);
     dvar_remove_flags("r_fog", game::dvarFlags_e::CHEAT);
-    dvar_remove_flags("timescale", game::dvarFlags_e::CHEAT);
     dvar_remove_flags("r_lodbiasrigid", game::dvarFlags_e::CHEAT);
     dvar_remove_flags("r_modellodbias", game::dvarFlags_e::CHEAT);
   }
@@ -401,7 +421,7 @@ public:
           if (*sv_cheats && *dvar_cheats) {
             apply_cheats_setting({});
             Dvar_SetModifiedCallback(Dvar_FindVar("boiii_allowCheats"),
-                                     apply_cheats_setting);
+                                     handle_allow_cheats_change);
             return scheduler::COND_END;
           }
           return scheduler::COND_CONTINUE;

@@ -112,7 +112,8 @@ int32_t parse_flags(int argc, char *argv[]) {
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-console", "--console")
-      .help("Enable developer console")
+      .help("Allow typing commands in the in-game console and the console "
+            "window")
       .default_value(false)
       .implicit_value(true);
   program.add_argument("-port", "--port")

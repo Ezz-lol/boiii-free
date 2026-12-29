@@ -140,6 +140,11 @@ effects as soon as you change them. `-launch` skips the window, which also helps
 if Direct3D 11 doesn't work. All game settings, such as graphics and key binds,
 are in the game itself. The launcher does not read or change them.
 
+**Developer console** and **Allow cheats** are off unless you turn them on here
+or with `-console` and `-cheats`. You can also allow cheats in the game's
+settings, but only until you close the game. While cheats are off, the speed,
+gravity, game speed and infinite ammo settings are locked too.
+
 ---
 
 ## Loading Mods & Custom Maps
@@ -212,7 +217,7 @@ Launch BOIII with these arguments for extra features:
 | `-borderless`         | Launch in borderless fullscreen mode.                                                                                                                                                                                                        |
 | `-noflipmodel`        | Keep the game's original presentation in windowed and borderless mode.                                                                                                                                                                       |
 | `-safe`               | Launch in safe mode (disable mods).                                                                                                                                                                                                          |
-| `-console`            | Enable developer console.                                                                                                                                                                                                                    |
+| `-console`            | Allow typing commands, in the in-game console (`~`) and in the console window. Without it the in-game console stays closed and the window only shows messages. A dedicated server always takes commands.                                     |
 | `-nologs`             | Disable all patches to developer console.                                                                                                                                                                                                    |
 | `-fulllogs`           | Disable console buffer size limit.                                                                                                                                                                                                           |
 | `-port XXXX`          | Set server port (default: 27017).                                                                                                                                                                                                            |
@@ -318,6 +323,7 @@ network adapters, join it by IP address or add it with `lan_add`.
 
 Or join by IP address:
 
+- Turn on **Developer console** in the launcher, or start with `-console`
 - Open console (press `~`)
 - Type: `/connect IP:PORT`
 
@@ -330,9 +336,9 @@ server, put `set sv_lanDiscoverable 0` in its config file. Players can still
 join by IP address.
 
 To let others join you before a match starts, open your party with the **PARTY
-IS CLOSED** button in the lobby, or type `/party_open` in the console. Your
-party is closed until you do. A match you host can always be joined by IP
-address.
+IS CLOSED** button in the lobby, or type `/party_open` in the console (needs
+**Developer console**). Your party is closed until you do. A match you host can
+always be joined by IP address.
 
 Only games on the local network can be joined. Internet and VPN addresses are
 refused, see [docs/firewall.md](docs/firewall.md).

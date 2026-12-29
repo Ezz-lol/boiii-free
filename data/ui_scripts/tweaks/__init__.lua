@@ -82,30 +82,29 @@ if isPrivateGame then
     }
   end
 
-  DataSources.BoiiiGameTweaks = DataSourceHelpers.ListSetup("BoiiiGameTweaks", function(controller)
-    local t = {}
-
-    table.insert(
-      t,
-      CoD.OptionsUtility.CreateDvarSettings(
-        controller,
-        "Allow Cheats",
-        "Allow cheat commands like noclip and god mode.",
-        "GameTweaks_allowcheats",
-        "boiii_allowCheats",
-        onOffOptions("boiii_allowCheats"),
-        nil,
-        function(controller, optionModel, optionsList, dvarName, extraParam)
-          UpdateInfoModels(optionModel)
-          if Engine.DvarInt(nil, dvarName) ~= optionModel.value then
-            Engine.SetDvar(dvarName, optionModel.value)
-            if tweaksMenu then
-              tweaksMenu.Options:updateDataSource()
-            end
+  local function allowCheatsSetting(controller)
+    return CoD.OptionsUtility.CreateDvarSettings(
+      controller,
+      "Allow Cheats",
+      "Allow cheat commands like noclip and god mode until you close the game.",
+      "GameTweaks_allowcheats",
+      "boiii_allowCheats",
+      onOffOptions("boiii_allowCheats"),
+      nil,
+      function(controller, optionModel, optionsList, dvarName, extraParam)
+        UpdateInfoModels(optionModel)
+        if Engine.DvarInt(nil, dvarName) ~= optionModel.value then
+          Engine.SetDvar(dvarName, optionModel.value)
+          if tweaksMenu then
+            tweaksMenu.Options:updateDataSource()
           end
         end
-      )
+      end
     )
+  end
+
+  DataSources.BoiiiGameTweaks = DataSourceHelpers.ListSetup("BoiiiGameTweaks", function(controller)
+    local t = { allowCheatsSetting(controller) }
 
     if Engine.DvarBool(nil, "boiii_allowCheats") then
       table.insert(
@@ -134,29 +133,33 @@ if isPrivateGame then
           toggleCheat("noclip")
         )
       )
-    end
 
-    table.insert(
-      t,
-      CoD.OptionsUtility.CreateDvarSettings(
-        controller,
-        "Infinite Ammo",
-        "Never run out of ammo.",
-        "GameTweaks_infiniteammo",
-        "player_sustainAmmo",
-        {
-          { option = "MENU_DISABLED", value = 0, default = true },
-          { option = "MENU_ENABLED", value = 1 },
-        },
-        nil,
-        updateDvar
+      table.insert(
+        t,
+        CoD.OptionsUtility.CreateDvarSettings(
+          controller,
+          "Infinite Ammo",
+          "Never run out of ammo.",
+          "GameTweaks_infiniteammo",
+          "player_sustainAmmo",
+          {
+            { option = "MENU_DISABLED", value = 0, default = true },
+            { option = "MENU_ENABLED", value = 1 },
+          },
+          nil,
+          updateDvar
+        )
       )
-    )
+    end
 
     return t
   end)
 
   DataSources.BoiiiGameTweaksMovement = DataSourceHelpers.ListSetup("BoiiiGameTweaksMovement", function(controller)
+    if not Engine.DvarBool(nil, "boiii_allowCheats") then
+      return { allowCheatsSetting(controller) }
+    end
+
     local t = {}
 
     local speedOptions = {}

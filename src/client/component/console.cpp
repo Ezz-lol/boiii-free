@@ -84,6 +84,14 @@ size_t tab_cycle_index{0};
 
 bool hide_external_console() { return utils::flags::has_flag("noconsole"); }
 
+// Whether the player may type commands. A dedicated server is managed from its
+// console, so there it is always allowed.
+bool accepts_commands() {
+  static const bool result =
+      game::is_server() || utils::flags::has_flag("console");
+  return result;
+}
+
 std::vector<std::string> command_history{};
 size_t history_index{0};
 std::string history_draft{};
@@ -1233,6 +1241,12 @@ LRESULT con_wnd_proc(const HWND hwnd, const UINT msg, const WPARAM wparam,
 
 LRESULT input_line_wnd_proc(const HWND hwnd, const UINT msg,
                             const WPARAM wparam, const LPARAM lparam) {
+  // The line is disabled too, but a program can still send it messages
+  if (!accepts_commands() &&
+      (msg == WM_KEYDOWN || msg == WM_CHAR || msg == WM_PASTE)) {
+    return 0;
+  }
+
   if ((msg == WM_KEYDOWN && wparam == VK_TAB) ||
       (msg == WM_CHAR && wparam == '\t')) {
     try_autocomplete_dvar(hwnd);
@@ -1341,6 +1355,32 @@ void sys_show_console_stub() {
     update_completion_hint("");
     restore_input_caret();
   }
+}
+
+utils::hook::detour cl_key_event_hook;
+
+// The engine opens its console with this key
+void cl_key_event_stub(const game::LocalClientNum_t local_client_num,
+                       const int32_t key, const int32_t down,
+                       const uint32_t time) {
+  if (key == '`' || key == '~') {
+    return;
+  }
+  cl_key_event_hook.invoke<void>(local_client_num, key, down, time);
+}
+
+// In case something other than that key opens it
+void close_ingame_console() {
+  constexpr int32_t KEYCATCH_CONSOLE = 1;
+  for (game::cg::clientUIActive_t &active :
+       game::cg::clientUIActives->actives) {
+    active.keyCatchers &= ~KEYCATCH_CONSOLE;
+  }
+}
+
+void block_ingame_console() {
+  cl_key_event_hook.create(game::cl::CL_KeyEvent.get(), cl_key_event_stub);
+  scheduler::loop(close_ingame_console, scheduler::pipeline::main);
 }
 
 void sys_create_console_stub(const HINSTANCE h_instance) {
@@ -1467,6 +1507,13 @@ void sys_create_console_stub(const HINSTANCE h_instance) {
                             reinterpret_cast<LONG_PTR>(input_line_wnd_proc))));
   SendMessageA(*game::s_wcd::hwndInputLine, WM_SETFONT,
                reinterpret_cast<WPARAM>(*game::s_wcd::hfBufferFont), 0);
+  if (!accepts_commands()) {
+    SetWindowTextA(
+        *game::s_wcd::hwndInputLine,
+        "Read-only. Turn on \"Developer console\" in the launcher to "
+        "type commands.");
+    EnableWindow(*game::s_wcd::hwndInputLine, FALSE);
+  }
 
   SetFocus(*game::s_wcd::hwndInputLine);
   restore_input_caret();
@@ -1575,7 +1622,11 @@ luaReturnCount_e print_warning(lua_State *s) {
 }
 
 luaReturnCount_e show_external_console(lua_State *s) {
-  game::sys::Sys_ShowConsole();
+  // Without our own window (-nologs, Wine) this would open the game's, which
+  // takes commands
+  if (accepts_commands() || is_ready()) {
+    game::sys::Sys_ShowConsole();
+  }
   lua_pushboolean(s, htrue);
   return luaReturnCount_e::ONE;
 }
@@ -1632,21 +1683,25 @@ struct component final : generic_component {
       utils::hook::nop(Playlist_ParsePlaylists.offset(0x2209), 5);
     }
 
+    if (!accepts_commands()) {
+      block_ingame_console();
+    }
+
     if (utils::flags::has_flag("nologs")) {
       return;
     }
 
-    if (game::is_client()) {
+    if (game::is_client() && accepts_commands()) {
       // `Con_ToggleConsole`: skip block executed if `UGC_ActiveMod_Loaded`
       // returns `true`
       utils::hook::set<uint8_t>(game::select(0x14133D31E, 0x0),
                                 0xEB); // Always enable ingame console
       utils::hook::jump(game::select(0x141344E64, 0x0),
                         game::select(0x141344E4E, 0x0));
+    }
 
-      if (utils::nt::is_wine() && !utils::flags::has_flag("console")) {
-        return;
-      }
+    if (utils::nt::is_wine() && !accepts_commands()) {
+      return;
     }
 
     utils::hook::jump(printf, print_stub);

@@ -21,6 +21,14 @@ void apply_flags() {
   }
 }
 
+// Cheats also apply to everyone in a match you host, so they are never
+// remembered: every start begins with what the launcher or -cheats says.
+// Configs saved by older versions can still turn them on, so this has to run
+// after those are loaded.
+void reset_allow_cheats() {
+  allow_cheats_flag.dvar.set(utils::flags::has_flag(allow_cheats_flag.flag));
+}
+
 // The engine's XP scale dvars aren't saved, so these keep the player's choice
 EngineDependentDvarMut boiii_xpScale;
 EngineDependentDvarMut boiii_gunXpScale;
@@ -58,7 +66,9 @@ public:
   void post_unpack() override {
     for (flag_setting *setting : ALL_SETTINGS) {
       setting->dvar = game::register_dvar_bool(setting->dvar_name, false,
-                                               game::dvarFlags_e::ARCHIVE,
+                                               setting == &allow_cheats_flag
+                                                   ? game::dvarFlags_e::NONE
+                                                   : game::dvarFlags_e::ARCHIVE,
                                                setting->description);
     }
 
@@ -92,6 +102,7 @@ public:
     scheduler::once(
         [] {
           apply_flags();
+          reset_allow_cheats();
           apply_xp_scales();
           game::Dvar_SetModifiedCallback(boiii_xpScale, handle_xp_scale_change);
           game::Dvar_SetModifiedCallback(boiii_gunXpScale,

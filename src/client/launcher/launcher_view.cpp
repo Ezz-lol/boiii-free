@@ -127,8 +127,7 @@ constexpr option_row ADVANCED_ROWS[] = {
     {option::noconsole, "No console window",
      "Hides the separate console window. Messages are still logged."},
     {option::console, "Developer console",
-     "Opens the console window under Wine or Proton. On Windows it opens "
-     "anyway."},
+     "Lets you type commands, in the game (~ key) and in the console window."},
     {option::fulllogs, "Full console log",
      "Removes the size limit of the console log."},
     {option::cheats, "Allow cheats",

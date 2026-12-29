@@ -62,6 +62,18 @@ means a crash at startup.
       use the same drawing library in one process.
 - [ ] The Social, Mods, Workshop and server browser menus open without a Lua
       error.
+- [ ] With **No console window**, **Developer console**, **Full console log**
+      and **Allow cheats** all off, the `~` key does nothing in the menu and in
+      a match, also with a mod loaded and with another keyboard layout. The
+      console window shows messages but takes no text.
+- [ ] In that same match, `god`, `noclip`, `give all`, `g_speed 500` and
+      `player_sustainAmmo 1` can't be used. To try them, start once with only
+      **Developer console** on: each is refused.
+- [ ] Turn on **Allow Cheats** in the game's settings and restart the game from
+      the launcher with it off. It is off again.
+- [ ] With **Developer console** on, `~` opens the console and the console
+      window takes commands. With **Allow cheats** on, `god` works. Turning it
+      off during a match puts speed, gravity and ammo back to normal.
 
 ## 3. Does it stay on the local network
 
