@@ -441,6 +441,26 @@ void fix_mapswitch_crashes() {
 
 utils::hook::detour SV_MapRestart_f_hook;
 
+// The Zombies lobby can leave com_maxclients marked modified even when the
+// server already allocated that many slots. Ignore the stale flag only here
+// so fast_restart can reuse the map without changing the dvar for other users.
+bool restart_requires_client_resize(const game::encryptedDvar_t *dvar) {
+  if (!dvar) {
+    return false;
+  }
+
+  const auto *limit = dvar->resolve();
+  const bool modified = limit->modified();
+  if (!modified || !game::com::Com_SessionMode_IsMode(game::eModes::ZOMBIES)) {
+    return modified;
+  }
+
+  const auto allocated = game::sv::svs->clientCount;
+  return !game::validate_count(allocated) || allocated == 0 ||
+         limit->current().integer() != allocated ||
+         limit->latched().integer() != allocated;
+}
+
 inline constexpr std::string_view TDM_GAMETYPE = "tdm";
 inline constexpr std::string_view ZCLASSIC_GAMETYPE = "zclassic";
 inline constexpr std::string_view CAMPAIGN_GAMETYPE = "cp";
@@ -848,6 +868,8 @@ public:
                       game::sv::SV_GetUniqueClientMachineCount_Impl);
     SV_MapRestart_f_hook.create(game::sv::SV_MapRestart_f.get(),
                                 SV_MapRestart_f_RotateOrDefault);
+    utils::hook::call(game::sv::SV_MapRestart.offset(0xA4),
+                      restart_requires_client_resize);
     // Remove hard-coded FPS limiting - always defer to `com_maxfps` dvar value
     Com_FPSLimit_hook.create(
         game::com::Com_FPSLimit.get(),
