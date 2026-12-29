@@ -584,6 +584,29 @@ void draw_preview(const painter &paint, const rectangle &area,
   }
 }
 
+std::string_view source_name(const item_source source) {
+  switch (source) {
+  case item_source::official:
+    return "Base game or DLC";
+  case item_source::steam:
+    return "Steam";
+  default:
+    return "Game folder";
+  }
+}
+
+std::string_view empty_list_text(const view_state &state) {
+  if (state.filter == item_filter::mods) {
+    return "No mods in the game folder or from Steam.";
+  }
+  if (state.added_only) {
+    return state.filter == item_filter::maps
+               ? "No added maps in the game folder or from Steam."
+               : "No added maps or mods in the game folder or from Steam.";
+  }
+  return "Nothing in the game folder or from Steam.";
+}
+
 void draw_card(const painter &paint, const rectangle &area,
                const installed_item &item, const preview &image,
                const bool focused) {
@@ -624,8 +647,8 @@ void draw_card(const painter &paint, const rectangle &area,
   });
   const float source_top = name_top + name_height + 6;
   clipped(source_top, area.bottom - source_top - 4, [&] {
-    paint.text(left, source_top, item.from_steam ? "Steam" : "Game folder",
-               SMALL_TEXT, colors.dim, false, width);
+    paint.text(left, source_top, source_name(item.source), SMALL_TEXT,
+               colors.dim, false, width);
     paint.text(left, source_top + 16, item.folder, SMALL_TEXT, colors.dim,
                false, width);
   });
@@ -716,23 +739,35 @@ void draw_library(const painter &paint, view_state &state,
     std::string label;
     float width;
   };
-  const auto maps = static_cast<size_t>(
-      std::ranges::count_if(state.items, &installed_item::is_map));
-  const auto make_button = [&](const item_filter filter, const char *name,
-                               const size_t count) {
+  const auto make_button = [&](const item_filter filter, const char *name) {
+    const size_t count =
+        filter_items(state.items, filter, state.added_only).size();
     std::string label = name + (" " + std::to_string(count));
     const float width = std::ceil(paint.text_width(label, NORMAL_TEXT)) + 20;
     return filter_button{filter, name, std::move(label), width};
   };
-  const std::array buttons{
-      make_button(item_filter::all, "ALL", state.items.size()),
-      make_button(item_filter::maps, "MAPS", maps),
-      make_button(item_filter::mods, "MODS", state.items.size() - maps)};
+  const std::array buttons{make_button(item_filter::all, "ALL"),
+                           make_button(item_filter::maps, "MAPS"),
+                           make_button(item_filter::mods, "MODS")};
   float x = GRID.right + BUTTON_GAP;
   for (const filter_button &button : buttons) {
     x -= button.width + BUTTON_GAP;
   }
   bool filter_changed = false;
+  // Works together with the other three, which count what it leaves
+  constexpr std::string_view ADDED_LABEL = "ADDED ONLY";
+  // Fixed, so it stays under the mouse when the counts change. Leaves room for
+  // counts of four digits.
+  constexpr float ADDED_RIGHT = 760;
+  const float added_width =
+      std::ceil(paint.text_width(ADDED_LABEL, NORMAL_TEXT)) + 20;
+  if (draw_choice(
+          paint, "added",
+          {ADDED_RIGHT - added_width, TOP, ADDED_RIGHT, TOP + BUTTON_HEIGHT},
+          ADDED_LABEL, state.added_only)) {
+    state.added_only = !state.added_only;
+    filter_changed = true;
+  }
   for (const filter_button &button : buttons) {
     if (draw_choice(paint, button.id,
                     {x, TOP, x + button.width, TOP + BUTTON_HEIGHT},
@@ -744,7 +779,8 @@ void draw_library(const painter &paint, view_state &state,
     x += button.width + BUTTON_GAP;
   }
   if (filter_changed || state.first_frame) {
-    state.shown_items = filter_items(state.items, state.filter);
+    state.shown_items =
+        filter_items(state.items, state.filter, state.added_only);
     state.focused_card = 0;
   }
 
@@ -764,8 +800,7 @@ void draw_library(const painter &paint, view_state &state,
   }
   ImGui::EndChild();
   if (state.shown_items.empty()) {
-    paint.text(GRID.left, GRID.top + 14,
-               "Nothing in the game folder or from Steam.", NORMAL_TEXT,
+    paint.text(GRID.left, GRID.top + 14, empty_list_text(state), NORMAL_TEXT,
                colors.dim);
   }
 }

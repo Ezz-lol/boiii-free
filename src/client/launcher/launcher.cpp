@@ -146,7 +146,8 @@ bool run() {
   state.items =
       list_installed_items(game_path / "usermaps", game_path / "mods",
                            game_path.parent_path().parent_path() / "workshop" /
-                               "content" / game::APP_ID_STR);
+                               "content" / game::APP_ID_STR,
+                           game_path / "zone");
 
   return show_window(state, {
                                 [&](const HWND window) {

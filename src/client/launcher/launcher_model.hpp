@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,6 +21,8 @@
 #include <rapidjson/document.h>
 
 #include <utils/content_id.hpp>
+
+#include "official_maps.hpp"
 
 namespace launcher {
 // Launch options
@@ -349,6 +352,9 @@ constexpr size_t MAX_LISTED_ITEMS = 2000;
 constexpr size_t MAX_TITLE_LENGTH = 100;
 constexpr uintmax_t MAX_WORKSHOP_JSON_SIZE = 256 * 1024;
 
+// Everything but `official` was added by the user
+enum class item_source : uint8_t { official, game_folder, steam };
+
 struct installed_item {
   std::string name;
   std::string folder;
@@ -356,7 +362,7 @@ struct installed_item {
   // texts above it is not cleaned up for display, so never show it.
   std::string preview_id;
   bool is_map{};
-  bool from_steam{};
+  item_source source = item_source::game_folder;
 };
 
 inline std::string to_lower_ascii(std::string text) {
@@ -596,8 +602,8 @@ read_installed_item(const std::filesystem::path &folder,
   item.folder =
       sanitize_display_text(to_utf8(folder.filename()), MAX_TITLE_LENGTH);
   item.is_map = known_is_map.value_or(detected.value_or(false));
-  item.from_steam = !known_is_map;
-  item.preview_id = find_preview_id(folder, item.from_steam);
+  item.source = known_is_map ? item_source::game_folder : item_source::steam;
+  item.preview_id = find_preview_id(folder, !known_is_map);
   if (json) {
     item.name =
         sanitize_display_text(json_string(*json, "Title"), MAX_TITLE_LENGTH);
@@ -612,12 +618,31 @@ read_installed_item(const std::filesystem::path &folder,
   return item;
 }
 
-// Only reads. `steam` holds items subscribed to in the Steam client; unlike
-// the other two folders it mixes maps and mods.
+// The maps of the game and its DLC that are on the disk. Only checks whether
+// the files exist and never opens them.
 inline std::vector<installed_item>
-list_installed_items(const std::filesystem::path &usermaps,
-                     const std::filesystem::path &mods,
-                     const std::filesystem::path &steam) {
+list_official_maps(const std::filesystem::path &zone) {
+  std::vector<installed_item> items;
+  for (const official_map &map : OFFICIAL_MAPS) {
+    const std::string file{map.file};
+    std::error_code error;
+    if (std::filesystem::is_regular_file(zone / (file + ".ff"), error)) {
+      installed_item item{};
+      item.name = map.title.empty() ? file : std::string{map.title};
+      item.folder = file;
+      item.is_map = true;
+      item.source = item_source::official;
+      items.push_back(std::move(item));
+    }
+  }
+  return items;
+}
+
+// Only reads. `steam` holds items subscribed to in the Steam client; unlike
+// `usermaps` and `mods` it mixes maps and mods. `zone` is the game's own.
+inline std::vector<installed_item> list_installed_items(
+    const std::filesystem::path &usermaps, const std::filesystem::path &mods,
+    const std::filesystem::path &steam, const std::filesystem::path &zone) {
   std::vector<installed_item> items;
   const auto scan = [&items](const std::filesystem::path &root,
                              const std::optional<bool> is_map) {
@@ -640,22 +665,33 @@ list_installed_items(const std::filesystem::path &usermaps,
   scan(mods, false);
   scan(steam, std::nullopt);
 
+  // After the limit above, so official maps never push out added items
+  std::ranges::move(list_official_maps(zone), std::back_inserter(items));
+
+  // Added items first, or they would be hard to find between the game's maps
   std::ranges::stable_sort(items, {}, [](const installed_item &item) {
-    return to_lower_ascii(item.name);
+    return std::pair(item.source == item_source::official,
+                     to_lower_ascii(item.name));
   });
   return items;
 }
 
 enum class item_filter : uint8_t { all, maps, mods };
 
-// Positions in `items` of what the filter shows
+constexpr bool matches_filter(const installed_item &item,
+                              const item_filter filter, const bool added_only) {
+  return (!added_only || item.source != item_source::official) &&
+         (filter == item_filter::all ||
+          item.is_map == (filter == item_filter::maps));
+}
+
+// Positions in `items` of what the filters show
 inline std::vector<size_t>
-filter_items(const std::vector<installed_item> &items,
-             const item_filter filter) {
+filter_items(const std::vector<installed_item> &items, const item_filter filter,
+             const bool added_only) {
   std::vector<size_t> result;
   for (size_t i = 0; i < items.size(); ++i) {
-    if (filter == item_filter::all ||
-        items[i].is_map == (filter == item_filter::maps)) {
+    if (matches_filter(items[i], filter, added_only)) {
       result.push_back(i);
     }
   }

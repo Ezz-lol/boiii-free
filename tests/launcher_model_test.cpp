@@ -178,6 +178,7 @@ void test_installed_items() {
   const std::filesystem::path usermaps = root / "usermaps";
   const std::filesystem::path mods = root / "mods";
   const std::filesystem::path steam = root / "steam";
+  const std::filesystem::path zone = root / "zone";
 
   write(usermaps / "zm_titled" / "zone" / "workshop.json",
         R"({"Title":"^2beta\u202E\u0000 map","Type":"mod"})");
@@ -194,17 +195,35 @@ void test_installed_items() {
   write(steam / "200" / "zm_extra.ff", "x");
   write(steam / "300" / "workshop.json", R"({"Title":"Alpha","Type":"Map"})");
 
+  write(zone / "zm_zod.ff", "x");
+  write(zone / "zm_asylum.ff", "x");
+  write(zone / "mp_array.ff", "x");
+  // Not maps of their own, unknown, or not a file
+  write(zone / "zm_zod_patch.ff", "x");
+  write(zone / "en_zm_castle.ff", "x");
+  write(zone / "zm_unknown.ff", "x");
+  write(zone / "zm_moon.ff" / "x", "x");
+
   const std::vector<installed_item> items =
-      list_installed_items(usermaps, mods, steam);
+      list_installed_items(usermaps, mods, steam, zone);
   std::string summary;
   for (const installed_item &item : items) {
     summary += item.name + (item.is_map ? " map" : " mod") +
-               (item.from_steam ? " steam" : "") + ";";
+               (item.source == item_source::steam      ? " steam"
+                : item.source == item_source::official ? " official"
+                                                       : "") +
+               ";";
   }
-  assert(summary == "100 map steam;200 mod steam;Alpha map steam;beta map map;"
-                    "nested mod;wrong_types mod;zm_plain map;");
+  assert(summary ==
+         "100 map steam;200 mod steam;Alpha map steam;beta map map;"
+         "nested mod;wrong_types mod;zm_plain map;mp_array map official;"
+         "Shadows of Evil map official;"
+         "Verr\xC3\xBC"
+         "ckt map official;");
+  assert(items.back().folder == "zm_asylum");
+  assert(items.back().preview_id.empty());
 
-  assert(list_installed_items(root / "none", {}, {}).empty());
+  assert(list_installed_items(root / "none", {}, {}, {}).empty());
   std::filesystem::remove_all(root);
 }
 void test_preview_ids() {
@@ -305,13 +324,19 @@ void test_recent_cache() {
 }
 
 void test_filter() {
-  std::vector<installed_item> items(3);
+  std::vector<installed_item> items(4);
   items[1].is_map = true;
+  items[3].is_map = true;
+  items[3].source = item_source::official;
   using positions = std::vector<size_t>;
-  assert(filter_items(items, item_filter::all) == (positions{0, 1, 2}));
-  assert(filter_items(items, item_filter::maps) == (positions{1}));
-  assert(filter_items(items, item_filter::mods) == (positions{0, 2}));
-  assert(filter_items({}, item_filter::all).empty());
+  assert(filter_items(items, item_filter::all, false) ==
+         (positions{0, 1, 2, 3}));
+  assert(filter_items(items, item_filter::maps, false) == (positions{1, 3}));
+  assert(filter_items(items, item_filter::mods, false) == (positions{0, 2}));
+  assert(filter_items(items, item_filter::all, true) == (positions{0, 1, 2}));
+  assert(filter_items(items, item_filter::maps, true) == (positions{1}));
+  assert(filter_items(items, item_filter::mods, true) == (positions{0, 2}));
+  assert(filter_items({}, item_filter::all, false).empty());
 }
 
 void test_layout() {

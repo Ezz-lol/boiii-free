@@ -36,6 +36,9 @@ means a crash at startup.
       **Launch**, the other two as soon as they change.
 - [ ] The list of installed mods and maps shows what is on the disk, including
       an item subscribed to in Steam.
+- [ ] The maps of the game and the installed DLC are in that list too, with the
+      right titles, and maps of DLC that isn't installed are not. **ADDED ONLY**
+      hides them, also together with MAPS or MODS.
 - [ ] Using only the keyboard, Tab and the arrow keys reach every control and it
       is always clear which one is selected. Space switches an option on or off,
       and the line at the bottom explains it. Enter launches and Esc exits.
