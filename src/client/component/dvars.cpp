@@ -151,29 +151,27 @@ int32_t hosted_zombies_lobby_limit() {
 
 void dvar_set_variant_stub(game::EngineDependentDvar dvar,
                            game::DvarValue *value, game::DvarSetSource source) {
-  int32_t raise_to = 0;
-  if (dvar.type() == game::dvarType_t::INT && dvar.debugName() &&
-      (std::string_view(dvar.debugName()) == "com_maxclients" ||
-       std::string_view(dvar.debugName()) == "party_maxplayers")) {
-    const int32_t limit = hosted_zombies_lobby_limit();
-    if (value->integer() < limit) {
-      raise_to = limit;
+  game::DvarValue adjusted;
+  if (dvar.type() == game::dvarType_t::INT && dvar.debugName()) {
+    const std::string_view name = dvar.debugName();
+    if ((name == "sv_maxclients" || name == "com_maxclients") &&
+        !dvar.domain().contains(value->integer())) {
+      return;
+    }
+
+    if (name == "com_maxclients" || name == "party_maxplayers") {
+      const int32_t limit = hosted_zombies_lobby_limit();
+      // A temporary drop to 4 can mark com_maxclients as modified and
+      // force fast_restart to reload the map. Apply the lobby limit once.
+      if (limit > 0 && value->integer() < limit &&
+          dvar.domain().contains(limit)) {
+        adjusted = {._integer = limit};
+        value = &adjusted;
+      }
     }
   }
 
-  if (dvar.type() == game::dvarType_t::INT && dvar.debugName() &&
-      !dvar.domain().contains(value->integer()) &&
-      (std::string_view(dvar.debugName()) == "sv_maxclients" ||
-       std::string_view(dvar.debugName()) == "com_maxclients")) {
-    return;
-  }
-
   dvar_set_variant_hook.invoke(dvar, value, source);
-
-  if (raise_to > 0) {
-    game::Dvar_SetFromStringByName(dvar.debugName(),
-                                   std::to_string(raise_to).c_str(), false);
-  }
 
   if (initial_config_read && is_archive_dvar(dvar)) {
     schedule_dvar_write();
