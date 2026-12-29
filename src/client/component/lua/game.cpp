@@ -4,6 +4,7 @@
 #include <game/ui_scripting/execution.hpp>
 #include <game/utils.hpp>
 
+#include <component/bots.hpp>
 #include <component/currency.hpp>
 #include <component/discord.hpp>
 #include <component/error_help.hpp>
@@ -684,6 +685,18 @@ luaReturnCount_e getclientoverridetag(lua_State *luaVM) {
   });
 }
 
+luaReturnCount_e getscoreboardbotname(lua_State *luaVM) {
+  return call(luaVM, [](const game::ClientNum_t client_num) -> std::string {
+    return bots::get_scoreboard_name(client_num);
+  });
+}
+
+luaReturnCount_e getscoreboardbottag(lua_State *luaVM) {
+  return call(luaVM, [](const game::ClientNum_t client_num) -> std::string {
+    return bots::get_scoreboard_tag(client_num);
+  });
+}
+
 luaReturnCount_e getrawservercount(lua_State *luaVM) {
   return call(luaVM, []() -> int32_t {
     return steam::get_raw_internet_server_count();
@@ -869,6 +882,10 @@ public:
                                   getclientoverridename>(),
         lua_state::luaL_LoggedReg<"game", "getclientoverridetag",
                                   getclientoverridetag>(),
+        lua_state::luaL_LoggedReg<"game", "getscoreboardbotname",
+                                  getscoreboardbotname>(),
+        lua_state::luaL_LoggedReg<"game", "getscoreboardbottag",
+                                  getscoreboardbottag>(),
         lua_state::luaL_LoggedReg<"game", "getrawservercount",
                                   getrawservercount>(),
         lua_state::luaL_LoggedReg<"game", "isserverlistrefreshing",
