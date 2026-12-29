@@ -123,13 +123,15 @@ It has no web page, opens no links and downloads nothing. You can:
   point at. For any other option, use a shortcut with
   [command line arguments](#command-line-arguments); the launcher passes them
   on.
-- See which maps and mods are installed. Load them from the game's menu.
+- See which maps and mods are installed, including the maps of the game and its
+  DLC. **ADDED ONLY** hides those and shows only what you added. Load them from
+  the game's menu.
 - Choose green or amber, and turn the screen effects off.
 
 The pictures are copies that the game saved in
 `%LOCALAPPDATA%\boiii\cache\mod_previews`. The launcher never opens a picture
 that came with a map or mod, so a new one shows `[ NO SIGNAL ]` until the game
-has started once with it installed.
+has started once with it installed. The game's own maps always show it.
 
 Press **Launch** or Enter to start the game, and **Exit** or Esc to close the
 window. Tab and the arrow keys move between the controls, and Space presses the

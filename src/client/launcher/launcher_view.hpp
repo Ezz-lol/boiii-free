@@ -40,6 +40,8 @@ struct view_state {
 
   // Used by draw_view only
   item_filter filter = item_filter::all;
+  // Hides the maps of the game and its DLC
+  bool added_only = false;
   std::vector<size_t> shown_items;
   size_t focused_card = 0;
   int32_t name_cursor = 0;
