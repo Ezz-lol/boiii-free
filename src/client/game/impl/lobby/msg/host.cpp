@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include "component/party.hpp"
 #include "host.hpp"
 #include "msg.hpp"
 
@@ -13,7 +14,13 @@ bool LobbyHostMsg_SendAgreementRequest_Impl(
     uint64_t reservationKey, int nonce, LobbyType srcLobbyType,
     LobbyType targetLobbyType, LobbyParams params) {
 
-  Msg_JoinAgreementRequest msgData{};
+  JoinAgreement msgData{};
+  if (srcLobbyType == LobbyType::PRIVATE &&
+      targetLobbyType == LobbyType::GAME &&
+      party::is_arena_waiting_room(hostInfo->netAdr)) {
+    msgData.arenaIp = hostInfo->netAdr.addr;
+    msgData.arenaPort = hostInfo->netAdr.port;
+  }
   msgData.hostXuid = hostInfo->xuid;
   strscpy(msgData.hostName, hostInfo->name);
   msgData.secKey = hostInfo->secKey;
@@ -28,8 +35,7 @@ bool LobbyHostMsg_SendAgreementRequest_Impl(
   const net::NetChanMsgType_e msgType =
       lobby::netchan::LobbyNetChan_GetGlobalChannel(LobbyGlobalChannel::JOIN);
   session::LobbySession *const session = LobbyHostData_GetSession(srcLobbyType);
-  return LobbyMsg_SendToClient<Msg_JoinAgreementRequest>(
-      controllerIndex, session, msgData, msgType);
+  return LobbyMsg_SendToClient(controllerIndex, session, msgData, msgType);
 }
 } // namespace host
 } // namespace msg
