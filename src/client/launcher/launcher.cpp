@@ -1645,7 +1645,7 @@ bool handle_version_launch(const std::string &exe_name,
     const std::optional<std::string> data = utils::http::get_data(exe_url);
     if (data) {
       utils::io::write_file(executable_path, *data);
-    } else {
+    } else if (!utils::io::file_exists(executable_path)) {
       game::show_error(utils::string::va("Failed to download version: %s",
                                          exe_name.c_str()));
       return false;
