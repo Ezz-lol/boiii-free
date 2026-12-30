@@ -449,8 +449,9 @@ void show_join_failure(const join_failure reason, const uint16_t port,
         "Found your friend's game, but no connection got through between "
         "your PCs{}.\n\nThis is usually the host's router: the host can "
         "enable UPnP or forward UDP port {} to their PC. Both of you should "
-        "allow BOIII through Windows Firewall. Swapping who hosts might work "
-        "as well.",
+        "allow BOIII through Windows Firewall. If one of you uses a VPN "
+        "(Tailscale, Radmin, ...), turn it off and try again. Swapping who "
+        "hosts might work as well.",
         tried ? std::format(" ({} addresses tried)", tried) : std::string{},
         port ? port : local_port());
     break;
