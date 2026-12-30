@@ -75,7 +75,7 @@ CoD.FileshareUtility.LoadTheaterFile = function(...)
 end
 
 local function autoRecordLabel()
-  if Engine.DvarBool(nil, "theater_autoRecord") then
+  if Engine.DvarBool(nil, "demo_enabled") then
     return "^2AUTO RECORD: ON"
   end
   return "^1AUTO RECORD: OFF"
@@ -99,7 +99,7 @@ CoD.LobbyMenus.AddButtonsForTarget = function(controller, id)
       disabled = false,
       selected = false,
       action = function(self, element, controller)
-        Engine.SetDvar("theater_autoRecord", Engine.DvarBool(nil, "theater_autoRecord") and 0 or 1)
+        Engine.SetDvar("demo_enabled", Engine.DvarBool(nil, "demo_enabled") and 0 or 1)
         Engine.SetModelValue(Engine.GetModel(element:getModel(), "displayText"), autoRecordLabel())
       end,
     })

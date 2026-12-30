@@ -331,7 +331,7 @@ struct component final : generic_component {
 
   void post_unpack() override {
     auto_record = game::register_dvar_bool(
-        "theater_autoRecord", false, game::dvarFlags_e::ARCHIVE,
+        "demo_enabled", false, game::dvarFlags_e::ARCHIVE,
         "Record theater films of the games you host");
     max_films = game::register_dvar_int(
         "theater_maxFilms", 20, 1, 1000, game::dvarFlags_e::ARCHIVE,
