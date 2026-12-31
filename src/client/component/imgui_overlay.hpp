@@ -3,6 +3,8 @@
 #include <functional>
 #include <string>
 
+struct IDXGISwapChain;
+
 namespace imgui_overlay {
 struct download_state {
   bool active{false};
@@ -15,6 +17,8 @@ struct download_state {
   std::string status_line;    // secondary info, e.g. "File 3/12: map.xpak"
   std::function<void()> on_cancel{nullptr}; // nullptr = hide Stop button
 };
+
+void render_frame(IDXGISwapChain *swap_chain);
 
 void update(const download_state &state);
 void clear();

@@ -2,6 +2,7 @@
 
 #include <loader/component_loader.hpp>
 
+#include "../mod_stack.hpp"
 #include "../scheduler.hpp"
 #include "../workshop/workshop.hpp"
 
@@ -26,7 +27,7 @@ bool contains(const auto &list, const std::string_view value) {
 }
 
 void warn(const std::string &message) {
-  printf("[WARNING] %s\n", message.c_str());
+  game::println("[WARNING] {}", message);
 }
 
 bool path_exists(const std::filesystem::path &path) {
@@ -167,10 +168,14 @@ void check_mod() {
     return;
   }
 
-  const std::filesystem::path folder = workshop::find_installed(mod);
-  if (folder.empty()) {
-    warn(std::format("Mod '{}' (fs_game) was not found. Put it in {}", mod,
-                     (game::get_game_path() / "mods" / mod).string()));
+  std::vector<std::string> mods = mod_stack::get(mod);
+  mods.insert(mods.begin(), mod);
+  for (const std::string &id : mods) {
+    if (workshop::find_installed(id).empty()) {
+      warn(std::format("Mod '{}' ({}) was not found. Put it in {}", id,
+                       id == mod ? "fs_game" : "fs_extramods",
+                       (game::get_game_path() / "mods" / id).string()));
+    }
   }
 }
 

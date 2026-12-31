@@ -37,6 +37,8 @@ WEAK symbol<bool(const broad_phase_base *bpi1, const broad_phase_base *bpi2)>
     Phys_ShouldCollideCallback{0x0, 0x1405E5680};
 WEAK symbol<void(PhysObjUserData *userData, double deltaT)> Phys_UpdateUserData{
     0x142386220, 0x1405E5760};
+WEAK symbol<void(void *system, void *allocator)> Phys_SolverPrioritySort{
+    0x14000EA30, 0x14000E8A0};
 WEAK symbol<void()> PhysicsSystem_Update{0x1423862B0, 0x1405E57F0};
 WEAK symbol<void(float delta_t)> UpdateRigidBody{0x0, 0x1405E58B0};
 WEAK symbol<void(rigid_body *body, int colflag_mask)> create_broad_phase_info{

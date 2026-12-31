@@ -9,6 +9,10 @@ public:
   T *m_data;
   int32_t m_size;
   int32_t m_capacityAndFlags;
+
+  [[nodiscard]] inline std::string serialize() const noexcept {
+    return ::serialize(m_data, m_size);
+  }
 };
 
 template <typename T, typename Allocator = void>
@@ -33,7 +37,7 @@ public:
 class hkReferencedObject : public hkBaseObject {
 public:
   hkUint32 m_memSizeAndRefCount;
-  uint8_t _padding0C[4];
+  DEF_PAD(0C, 4);
 };
 
 template <typename T, typename Storage = hkUint8> struct hkFlags {

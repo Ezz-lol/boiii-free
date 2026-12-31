@@ -77,7 +77,7 @@ progress_ui::progress_ui(progress_ui &&other) noexcept
     : headless_(other.headless_) {
   other.destroy_ui_thread();
 
-  std::lock_guard<std::recursive_mutex> lock(other.state_mutex_);
+  std::scoped_lock<std::recursive_mutex> lock(other.state_mutex_);
   state_ = other.state_;
   cancelled_.store(other.cancelled_.load());
   other.headless_ = true;
@@ -88,7 +88,7 @@ progress_ui &progress_ui::operator=(progress_ui &&other) noexcept {
     destroy_ui_thread();
     other.destroy_ui_thread();
 
-    std::lock_guard<std::recursive_mutex> lock(other.state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(other.state_mutex_);
     headless_ = other.headless_;
     state_ = other.state_;
     cancelled_.store(other.cancelled_.load());
@@ -102,7 +102,7 @@ void progress_ui::show(const bool marquee, HWND /*parent*/) const {
     return;
 
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     state_.marquee = marquee;
     state_.visible = true;
   }
@@ -115,7 +115,7 @@ void progress_ui::set_marquee(const bool marquee) const {
     return;
 
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     state_.marquee = marquee;
   }
 
@@ -128,7 +128,7 @@ void progress_ui::set_progress(const size_t current, const size_t max) const {
     return;
 
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     state_.progress_current = current;
     state_.progress_max = max;
   }
@@ -142,7 +142,7 @@ void progress_ui::set_line(const int line, const std::string &text) const {
     return;
 
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     if (line == 1)
       state_.line1 = text;
     else if (line == 2)
@@ -158,7 +158,7 @@ void progress_ui::set_title(const std::string &title) const {
     return;
 
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     state_.title = title;
   }
 
@@ -426,7 +426,7 @@ void progress_ui::paint(HDC hdc, const RECT &rc) const {
 
   std::string title;
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     title = state_.title;
   }
 
@@ -460,10 +460,12 @@ void progress_ui::paint(HDC hdc, const RECT &rc) const {
   std::string line1, line2;
   size_t cur = 0, max_val = 0;
   bool marquee = false;
+  bool wrap_line2 = false;
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     line1 = state_.line1;
     line2 = state_.line2;
+    wrap_line2 = state_.wrap_line2;
     cur = state_.progress_current;
     max_val = state_.progress_max;
     marquee = state_.marquee;
@@ -537,7 +539,24 @@ void progress_ui::paint(HDC hdc, const RECT &rc) const {
 
   y += BAR_H + 14;
 
-  if (!line2.empty()) {
+  if (!line2.empty() && wrap_line2) {
+    SetTextColor(hdc, COL_TEXT);
+    RECT measure_rc = {PADDING, y, rc.right - PADDING, y};
+    DrawTextA(hdc, line2.c_str(), -1, &measure_rc,
+              DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+    const int needed = measure_rc.bottom + 16 + BTN_H + PADDING - 4;
+    if (needed > rc.bottom && hwnd_) {
+      RECT wr;
+      GetWindowRect(hwnd_, &wr);
+      const int grow = needed - rc.bottom;
+      SetWindowPos(hwnd_, nullptr, wr.left, wr.top - grow / 2,
+                   wr.right - wr.left, wr.bottom - wr.top + grow,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    RECT l2_rc = {PADDING, y, rc.right - PADDING, rc.bottom};
+    DrawTextA(hdc, line2.c_str(), -1, &l2_rc,
+              DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+  } else if (!line2.empty()) {
     SetTextColor(hdc, COL_TEXT_DIM);
     RECT l2_rc = {PADDING, y, rc.right - PADDING, y + 18};
     DrawTextA(hdc, line2.c_str(), -1, &l2_rc,
@@ -569,7 +588,7 @@ void progress_ui::paint(HDC hdc, const RECT &rc) const {
   SetTextColor(hdc, COL_TEXT);
   std::string btn_text;
   {
-    std::lock_guard<std::recursive_mutex> lock(state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(state_mutex_);
     btn_text = state_.btn_text;
   }
   DrawTextA(hdc, btn_text.c_str(), -1, &cancel_rc,
@@ -579,14 +598,17 @@ void progress_ui::paint(HDC hdc, const RECT &rc) const {
 }
 
 void progress_ui::show_error(const std::string &title,
-                             const std::string &message) {
+                             const std::string &message,
+                             const std::string &headline) {
   progress_ui ui(false);
   ui.set_title(title);
-  ui.set_line(1, message);
+  ui.set_line(1, headline);
+  ui.set_line(2, message);
   ui.set_progress(1, 1);
   {
-    std::lock_guard<std::recursive_mutex> lock(ui.state_mutex_);
+    std::scoped_lock<std::recursive_mutex> lock(ui.state_mutex_);
     ui.state_.btn_text = "OK";
+    ui.state_.wrap_line2 = true;
   }
   ui.show(false);
 

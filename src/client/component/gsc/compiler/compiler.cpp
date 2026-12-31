@@ -4,7 +4,6 @@
 #include "emitter.hpp"
 #include "lexer.hpp"
 #include "parser.hpp"
-#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -159,6 +158,7 @@ std::string preprocess_impl(const std::string &source,
       }
       continuation_count++;
     }
+    line_number += continuation_count;
 
     size_t first_nonws = line.find_first_not_of(" \t");
     if (first_nonws != std::string::npos && line[first_nonws] == '#') {
@@ -350,25 +350,25 @@ std::string preprocess_impl(const std::string &source,
           if (!inserted.empty() && inserted.back() != '\n') {
             output += '\n';
           }
+          output += std::format("#line {}\n", line_number);
         } else {
           try {
             std::string normalized_path = insert_path;
-            std::replace(normalized_path.begin(), normalized_path.end(), '\\',
-                         '/');
+            std::ranges::replace(normalized_path.begin(), normalized_path.end(),
+                                 '\\', '/');
             const std::filesystem::path manual_path =
                 game::get_data_path() / normalized_path;
-            fprintf(stderr,
-                    "^3[GSC] Missing #insert file '%s'. Download or create the "
-                    ".gsh file and place it manually at:\n^3  %s\n",
-                    insert_path.c_str(), manual_path.string().c_str());
-            fflush(stderr);
+            game::println(
+                game::PrintOutput::STDERR,
+                "[GSC] Missing #insert file '{}'. Download or create the "
+                ".gsh file and place it manually at:\n^3  {}",
+                insert_path, manual_path.string());
           } catch (...) {
-            fprintf(stderr,
-                    "^3[GSC] Missing #insert file '%s'. Place the .gsh file "
-                    "under '%%LOCALAPPDATA%%/boiii/data' using the same "
-                    "relative path.\n",
-                    insert_path.c_str());
-            fflush(stderr);
+            game::println(
+                game::PrintOutput::STDERR,
+                "[GSC] Missing #insert file '{}'. Place the .gsh file under "
+                "'%LOCALAPPDATA%/boiii/data' using the same relative path.",
+                insert_path);
           }
           output += '\n';
         }

@@ -1,127 +1,4 @@
 (function () {
-  try {
-    var emberCanvas = document.getElementById("emberCanvas");
-    if (emberCanvas && emberCanvas.getContext) {
-      var emberContext = emberCanvas.getContext("2d", { alpha: true });
-      var embers = [];
-      var nextEmber = 0;
-
-      function createEmberSprite(gold) {
-        var sprite = document.createElement("canvas");
-        sprite.width = 18;
-        sprite.height = 32;
-        var context = sprite.getContext("2d", { alpha: true });
-        var glow = context.createRadialGradient(9, 17, 0, 9, 17, 9);
-        glow.addColorStop(
-          0,
-          gold ? "rgba(255,194,92,.3)" : "rgba(249,94,18,.26)"
-        );
-        glow.addColorStop(0.48, "rgba(249,115,22,.1)");
-        glow.addColorStop(1, "rgba(249,115,22,0)");
-        context.fillStyle = glow;
-        context.beginPath();
-        if (context.ellipse) {
-          context.ellipse(9, 17, 8, 13, 0, 0, Math.PI * 2);
-        } else {
-          context.save();
-          context.translate(9, 17);
-          context.scale(1, 1.625);
-          context.arc(0, 0, 8, 0, Math.PI * 2);
-          context.restore();
-        }
-        context.fill();
-
-        var flame = context.createLinearGradient(9, 5, 9, 27);
-        flame.addColorStop(0, "rgba(255,230,170,0)");
-        flame.addColorStop(
-          0.34,
-          gold ? "rgba(255,213,128,.96)" : "rgba(255,151,57,.92)"
-        );
-        flame.addColorStop(
-          0.72,
-          gold ? "rgba(255,161,47,.72)" : "rgba(240,69,12,.7)"
-        );
-        flame.addColorStop(1, "rgba(210,38,5,0)");
-        context.fillStyle = flame;
-        context.beginPath();
-        context.moveTo(9, 4);
-        context.bezierCurveTo(13, 11, 12, 20, 9, 28);
-        context.bezierCurveTo(6, 21, 5, 12, 9, 4);
-        context.fill();
-        return sprite;
-      }
-
-      var orangeEmber = createEmberSprite(false);
-      var goldEmber = createEmberSprite(true);
-
-      function addEmber(initial) {
-        var life = 105 + Math.random() * 70;
-        embers.push({
-          x: Math.random() * emberCanvas.width,
-          y:
-            emberCanvas.height *
-            (initial
-              ? 0.18 + Math.random() * 0.76
-              : 0.55 + Math.random() * 0.45),
-          vx: (Math.random() - 0.5) * 0.34,
-          vy: 0.32 + Math.random() * 0.44,
-          scale: 0.48 + Math.random() * 0.34,
-          life: life,
-          maxLife: life,
-          gold: Math.random() > 0.72,
-        });
-      }
-
-      function resizeEmbers() {
-        emberCanvas.width = window.innerWidth;
-        emberCanvas.height = window.innerHeight;
-      }
-
-      function animateEmbers() {
-        if (document.body.classList.contains("reduced-motion")) {
-          embers.length = 0;
-          emberContext.clearRect(0, 0, emberCanvas.width, emberCanvas.height);
-          setTimeout(animateEmbers, 500);
-          return;
-        }
-
-        var now = Date.now();
-        if (now >= nextEmber && embers.length < 26) {
-          addEmber(false);
-          nextEmber = now + 260 + Math.random() * 280;
-        }
-
-        emberContext.clearRect(0, 0, emberCanvas.width, emberCanvas.height);
-        for (var i = embers.length - 1; i >= 0; i--) {
-          var ember = embers[i];
-          ember.x += ember.vx;
-          ember.y -= ember.vy;
-          ember.life--;
-          if (ember.life <= 0) {
-            embers.splice(i, 1);
-            continue;
-          }
-          var alpha = Math.min(0.76, (ember.life / ember.maxLife) * 0.76);
-          emberContext.save();
-          emberContext.globalAlpha = alpha;
-          emberContext.translate(ember.x, ember.y);
-          emberContext.rotate(ember.vx * 0.7);
-          emberContext.scale(ember.scale, ember.scale);
-          emberContext.drawImage(ember.gold ? goldEmber : orangeEmber, -9, -16);
-          emberContext.restore();
-        }
-        setTimeout(animateEmbers, 50);
-      }
-
-      resizeEmbers();
-      for (var ei = 0; ei < 16; ei++) addEmber(true);
-      window.addEventListener("resize", resizeEmbers);
-      animateEmbers();
-    }
-  } catch (e) {
-    if (emberCanvas) emberCanvas.style.display = "none";
-  }
-
   var playerName = document.getElementById("playerName");
   var workshopId = document.getElementById("workshopId");
   var workshopStatus = document.getElementById("workshopStatus");
@@ -457,6 +334,42 @@
   }
   window.getExternal = getExternal;
 
+  function callBridgeAsync(name, arg, done) {
+    var ex = getExternal();
+    var hasArg = arg !== undefined && arg !== null;
+    var id = -1;
+    try {
+      if (ex && ex.callAsync)
+        id = hasArg ? ex.callAsync(name, arg) : ex.callAsync(name);
+    } catch (e) {
+      id = -1;
+    }
+    if (typeof id !== "number" || id < 0) {
+      var value = null;
+      try {
+        value = hasArg ? ex[name](arg) : ex[name]();
+      } catch (e2) {
+        value = null;
+      }
+      setTimeout(function () {
+        done(value);
+      }, 0);
+      return;
+    }
+    var timer = setInterval(function () {
+      var result;
+      try {
+        result = ex.asyncResult(id);
+      } catch (e3) {
+        result = "__gone";
+      }
+      if (result === "__pending") return;
+      clearInterval(timer);
+      done(result === "__gone" ? null : result);
+    }, 50);
+  }
+  window.callBridgeAsync = callBridgeAsync;
+
   var gearBtn = document.getElementById("gearBtn");
   var launchDropdown = document.getElementById("launchDropdown");
 
@@ -512,6 +425,80 @@
       getExternal().readPlayerName();
     if (stored && playerName) playerName.value = stored;
   } catch (e) {}
+
+  var LAUNCH_OPTION_DVARS = {
+    nointro: "boiii_skipIntro",
+    nocinematics: "boiii_skipCinematics",
+    noforestcinematic: "boiii_skipForestCinematic",
+    fulllogs: "boiii_fullLogs",
+    cheats: "boiii_allowCheats",
+    ultrawide: "boiii_ultrawide",
+  };
+  var SETTING_DVARS = {
+    skipIntro: "boiii_skipIntro",
+    skipAllIntros: "boiii_skipCinematics",
+  };
+
+  function saveLaunchOptions() {
+    var selected = window.getSelectedLaunchOption();
+    try {
+      localStorage.setItem("boiii_launch_options", selected);
+    } catch (e) {}
+    try {
+      var ex = getExternal();
+      if (ex && ex.saveLaunchOptions) ex.saveLaunchOptions(selected);
+    } catch (e) {}
+  }
+
+  function showGameDvar(dvar, enabled) {
+    for (var i = 0; i < launchOptionCards.length; i++) {
+      var opt = (
+        launchOptionCards[i].getAttribute("data-option") || ""
+      ).toLowerCase();
+      if (LAUNCH_OPTION_DVARS[opt] !== dvar) continue;
+      if (enabled) launchOptionCards[i].classList.add("active");
+      else launchOptionCards[i].classList.remove("active");
+    }
+    for (var key in SETTING_DVARS) {
+      if (SETTING_DVARS[key] !== dvar) continue;
+      setSetting(key, enabled);
+      var toggle = document.querySelector(
+        '.settings-toggle[data-setting="' + key + '"]'
+      );
+      if (!toggle) continue;
+      if (enabled) toggle.classList.add("active");
+      else toggle.classList.remove("active");
+    }
+  }
+
+  function applyGameDvars(settings) {
+    for (var opt in LAUNCH_OPTION_DVARS) {
+      var value = settings[LAUNCH_OPTION_DVARS[opt]];
+      if (value !== undefined)
+        showGameDvar(LAUNCH_OPTION_DVARS[opt], value === "1");
+    }
+    updateLaunchOptionCount();
+    saveLaunchOptions();
+  }
+
+  function refreshGameDvars() {
+    try {
+      var ex = getExternal();
+      var json = ex && ex.getGameSettings && ex.getGameSettings();
+      if (json)
+        applyGameDvars(typeof json === "string" ? JSON.parse(json) : json);
+    } catch (e) {}
+  }
+
+  function setGameDvar(dvar, enabled) {
+    try {
+      var ex = getExternal();
+      if (ex && ex.setGameSetting) ex.setGameSetting(dvar, enabled ? "1" : "0");
+    } catch (e) {}
+    showGameDvar(dvar, enabled);
+    updateLaunchOptionCount();
+    saveLaunchOptions();
+  }
 
   try {
     var storedOpts = null;
@@ -594,6 +581,17 @@
     }
   })();
 
+  var launchOptionCount = document.getElementById("launchOptionCount");
+  function updateLaunchOptionCount() {
+    if (!launchOptionCount) return;
+    var n = 0;
+    for (var i = 0; i < launchOptionCards.length; i++) {
+      if (launchOptionCards[i].classList.contains("active")) n++;
+    }
+    launchOptionCount.textContent = n > 0 ? String(n) : "";
+    launchOptionCount.className = "gear-btn-count" + (n > 0 ? " visible" : "");
+  }
+
   window.getSelectedLaunchOption = function () {
     var selected = [];
     for (var i = 0; i < launchOptionCards.length; i++) {
@@ -610,24 +608,26 @@
       card.onclick = function (e) {
         e.stopPropagation();
         card.classList.toggle("active");
-        try {
-          localStorage.setItem(
-            "boiii_launch_options",
-            window.getSelectedLaunchOption()
-          );
-          var ex = getExternal();
-          if (ex && ex.saveLaunchOptions)
-            ex.saveLaunchOptions(window.getSelectedLaunchOption());
-        } catch (e2) {}
+        var dvar =
+          LAUNCH_OPTION_DVARS[
+            (card.getAttribute("data-option") || "").toLowerCase()
+          ];
+        if (dvar) setGameDvar(dvar, card.classList.contains("active"));
+        updateLaunchOptionCount();
+        saveLaunchOptions();
       };
     })(launchOptionCards[oi]);
   }
+
+  updateLaunchOptionCount();
 
   var navBtns = document.querySelectorAll(".nav-btn");
   var pages = document.querySelectorAll(".page");
   var activePage = "main";
   function setPage(targetPage) {
     activePage = targetPage;
+    document.body.setAttribute("data-page", targetPage);
+    if (window.launcherEmbers) window.launcherEmbers.wake();
     for (var j = 0; j < navBtns.length; j++) {
       navBtns[j].classList.remove("active");
       if (navBtns[j].getAttribute("data-page") === targetPage)
@@ -641,6 +641,7 @@
 
     if (targetPage === "library") {
       if (!modsInitialized) refreshModsGrid();
+      loadUnfinishedDownloads();
     }
 
     if (
@@ -725,6 +726,26 @@
     if (pending.length > 0) poll();
   }
 
+  var toastHost = null;
+  function showToast(text) {
+    if (!toastHost) {
+      toastHost = document.createElement("div");
+      toastHost.className = "toast-host";
+      document.body.appendChild(toastHost);
+    }
+    var toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = text;
+    toastHost.appendChild(toast);
+    setTimeout(function () {
+      toast.className = "toast leaving";
+      setTimeout(function () {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 300);
+    }, 2600);
+  }
+  window.showToast = showToast;
+
   function showMessage(title, body) {
     var pop = document.getElementById("messagePopup");
     if (!pop) return;
@@ -778,10 +799,37 @@
   var msgClose = document.querySelector("#messagePopup .popup-close");
   if (msgClose) msgClose.onclick = hideMessagePopup;
 
+  var PAUSE_ICON =
+    '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></svg>';
+  var RESUME_ICON =
+    '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" /></svg>';
+  var progressDetails = document.getElementById("progressDetails");
+  var progressHideTimer = null;
+
+  function scheduleProgressHide(ms) {
+    if (progressHideTimer) clearTimeout(progressHideTimer);
+    progressHideTimer = setTimeout(function () {
+      progressHideTimer = null;
+      hideProgress();
+    }, ms);
+  }
+
+  function cancelProgressHide() {
+    if (progressHideTimer) {
+      clearTimeout(progressHideTimer);
+      progressHideTimer = null;
+    }
+  }
+
+  function setProgressState(state) {
+    progressFooter.className =
+      "progress-footer active" + (state ? " is-" + state : "");
+  }
+
   function showProgress(message, percent, details) {
-    var text = message || "";
-    if (details) text += " \u2014 " + details;
-    progressInfo.textContent = text;
+    cancelProgressHide();
+    progressInfo.textContent = message || "";
+    if (progressDetails) progressDetails.textContent = details || "";
     var pf = document.getElementById("progressFill");
     if (percent <= 0) {
       if (pf && !pf.classList.contains("indeterminate"))
@@ -795,11 +843,12 @@
       progressFill.style.width = percent + "%";
       progressPercent.textContent = percent.toFixed(1) + "%";
     }
-    progressFooter.classList.add("active");
+    if (!progressFooter.classList.contains("active")) setProgressState("");
   }
 
   function hideProgress() {
-    progressFooter.classList.remove("active");
+    cancelProgressHide();
+    progressFooter.className = "progress-footer";
   }
 
   function cancelWorkshopPoll() {
@@ -1096,16 +1145,10 @@
         var starStr = "";
         for (var s = 0; s < sr; s++) starStr += "\u2605";
         for (var s = sr; s < 5; s++) starStr += "\u2606";
-        var rColor =
-          sr >= 4
-            ? "rgba(34,197,94,0.8)"
-            : sr >= 3
-              ? "rgba(250,204,21,0.8)"
-              : "rgba(239,68,68,0.8)";
         ratingHtml =
-          '<span style="font-size:0.72rem;color:' +
-          rColor +
-          ';margin-left:7px;">' +
+          '<span class="ws-stars ' +
+          (sr >= 4 ? "high" : sr >= 3 ? "mid" : "low") +
+          '">' +
           starStr +
           "</span>";
       }
@@ -1658,11 +1701,11 @@
     var pauseBtn = document.getElementById("workshopProgressPause");
     var pauseFooter = document.getElementById("progressPause");
     if (pauseBtn) {
-      pauseBtn.innerHTML = "&#9208;";
+      pauseBtn.innerHTML = PAUSE_ICON;
       pauseBtn.title = "Pause";
     }
     if (pauseFooter) {
-      pauseFooter.innerHTML = "&#9208;";
+      pauseFooter.innerHTML = PAUSE_ICON;
       pauseFooter.title = "Pause";
     }
     workshopDownloadBtn.disabled = false;
@@ -1735,46 +1778,250 @@
         update && ex.workshopUpdate
           ? ex.workshopUpdate(String(id))
           : ex.workshopDownload(String(id));
+      if (String(result) === "Error: busy") {
+        attachRunningWorkshopDownload();
+        var runningName = runningWorkshopName();
+        showConfirm(
+          "Download in progress",
+          "<strong>" +
+            escapeHtml(runningName) +
+            "</strong> is still downloading. Stop it and download <strong>" +
+            name +
+            "</strong> instead?",
+          function () {
+            stopWorkshopDownloadCompletely();
+            setTimeout(function () {
+              doStartWorkshopDownload(id, displayName, update);
+            }, 300);
+          },
+          "Switch"
+        );
+        return;
+      }
       if (result && String(result).indexOf("Error:") === 0) {
         showMessage("Workshop", String(result).replace(/^Error:\s*/, ""));
         return;
       }
-      var msgEl = document.getElementById("workshopStatusMessage");
-      var detEl = document.getElementById("workshopStatusDetails");
-      var pctEl = document.getElementById("workshopProgressPercent");
-      if (msgEl) {
-        msgEl.textContent = "Initializing...";
-        msgEl.style.color = "rgba(249,115,22,0.9)";
-      }
-      if (detEl) detEl.textContent = "Workshop ID: " + id;
-      if (pctEl) pctEl.textContent = "";
-      window._lastWorkshopTerminalState = "";
-      window._wsMaxProgress = 0;
-      window._wsIndeterminate = true;
-      workshopProgress.style.display = "block";
-      workshopProgressFill.style.width = "0%";
-      workshopProgressFill.classList.add("indeterminate");
-      workshopDownloadBtn.disabled = true;
-      showProgress(
+      trackWorkshopDownload(
         (update ? "Starting update for " : "Starting download for ") +
           (displayName || id) +
           "...",
-        -1
+        id
       );
-      if (window._workshopPollInterval) {
-        clearInterval(window._workshopPollInterval);
-      }
-      window._workshopPollInterval = setInterval(pollWorkshopStatus, 500);
     } catch (e) {}
+  }
+
+  function trackWorkshopDownload(label, id) {
+    var msgEl = document.getElementById("workshopStatusMessage");
+    var detEl = document.getElementById("workshopStatusDetails");
+    var pctEl = document.getElementById("workshopProgressPercent");
+    if (msgEl) {
+      msgEl.textContent = "Initializing...";
+      msgEl.style.color = "rgba(249,115,22,0.9)";
+    }
+    if (detEl) detEl.textContent = id ? "Workshop ID: " + id : "";
+    if (pctEl) pctEl.textContent = "";
+    window._lastWorkshopTerminalState = "";
+    window._wsMaxProgress = 0;
+    window._wsIndeterminate = true;
+    workshopProgressFill.style.width = "0%";
+    workshopProgressFill.classList.add("indeterminate");
+    workshopDownloadBtn.disabled = true;
+    showProgress(label, -1);
+    if (window._workshopPollInterval) {
+      clearInterval(window._workshopPollInterval);
+    }
+    window._workshopPollInterval = setInterval(pollWorkshopStatus, 500);
+  }
+
+  function readWorkshopStatus() {
+    try {
+      var ex = getExternal();
+      var raw = ex && ex.workshopGetStatus ? ex.workshopGetStatus() : "";
+      if (!raw) return null;
+      return typeof raw === "string" ? JSON.parse(raw) : raw;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function isTerminalWorkshopMessage(message) {
+    return /^(Done|Canceled|Error|Already installed)/.test(message || "");
+  }
+
+  function attachRunningWorkshopDownload() {
+    if (window._workshopPollInterval) return;
+    var st = readWorkshopStatus();
+    if (
+      st &&
+      st.active &&
+      st.message &&
+      !isTerminalWorkshopMessage(st.message)
+    ) {
+      trackWorkshopDownload(st.message, st.id || "");
+    }
+  }
+
+  setInterval(attachRunningWorkshopDownload, 2000);
+
+  var libraryDownloadsEl = document.getElementById("libraryDownloads");
+  var libraryDownloadsList = document.getElementById("libraryDownloadsList");
+  var libraryDownloadsSub = document.getElementById("libraryDownloadsSub");
+  var unfinishedDownloads = [];
+  var unfinishedLoading = false;
+  var DL_ICON =
+    '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>';
+  var DL_WARN_ICON =
+    '<svg viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01" /></svg>';
+
+  function loadUnfinishedDownloads() {
+    if (unfinishedLoading) return;
+    unfinishedLoading = true;
+    callBridgeAsync("workshopListUnfinished", null, function (raw) {
+      unfinishedLoading = false;
+      try {
+        var list = JSON.parse(raw || "[]");
+        unfinishedDownloads = Array.isArray(list) ? list : [];
+      } catch (e) {
+        unfinishedDownloads = [];
+      }
+      renderLibraryDownloads();
+    });
+  }
+
+  function renderLibraryDownloads() {
+    if (!libraryDownloadsEl || !libraryDownloadsList) return;
+    var st = readWorkshopStatus();
+    var active =
+      st && st.active && st.message && !isTerminalWorkshopMessage(st.message);
+    var html = "";
+    if (active) {
+      var pct = st.progress > 0 ? Math.min(st.progress, 99) : -1;
+      html +=
+        '<div class="dl-row is-active"><div class="dl-icon">' +
+        DL_ICON +
+        '</div><div class="dl-main"><div class="dl-name">' +
+        escapeHtml(st.message) +
+        '</div><div class="dl-bar' +
+        (pct < 0 ? " indeterminate" : "") +
+        '"><div class="dl-bar-fill" style="width:' +
+        (pct < 0 ? 30 : pct) +
+        '%"></div></div><div class="dl-meta">' +
+        escapeHtml(st.details || "") +
+        '</div></div><div class="dl-actions">' +
+        '<button type="button" class="btn btn-sm" data-dl-action="' +
+        (st.paused ? "resume" : "pause") +
+        '">' +
+        (st.paused ? "Resume" : "Pause") +
+        '</button><button type="button" class="btn btn-sm btn-danger" data-dl-action="cancel">Cancel</button></div></div>';
+    }
+    var shown = 0;
+    var total = 0;
+    for (var i = 0; i < unfinishedDownloads.length; i++) {
+      var u = unfinishedDownloads[i];
+      if (active && st.id && String(st.id) === String(u.id)) continue;
+      shown++;
+      total += u.size || 0;
+      html +=
+        '<div class="dl-row is-unfinished"><div class="dl-icon">' +
+        DL_WARN_ICON +
+        '</div><div class="dl-main"><div class="dl-name">' +
+        escapeHtml(u.title || "Workshop item " + u.id) +
+        '</div><div class="dl-meta">Unfinished download &middot; ' +
+        escapeHtml(formatSize(u.size || 0)) +
+        " downloaded so far &middot; ID " +
+        escapeHtml(u.id) +
+        '</div></div><div class="dl-actions">' +
+        '<button type="button" class="btn btn-sm btn-primary" data-dl-action="retry" data-dl-id="' +
+        escapeHtml(u.id) +
+        '" data-dl-title="' +
+        escapeHtml(u.title || "") +
+        '"' +
+        (u.busy ? " disabled" : "") +
+        '>Resume</button><button type="button" class="btn btn-sm btn-danger" data-dl-action="discard" data-dl-id="' +
+        escapeHtml(u.id) +
+        '"' +
+        (u.busy ? " disabled" : "") +
+        ">Delete</button></div></div>";
+    }
+    libraryDownloadsEl.style.display = html ? "" : "none";
+    libraryDownloadsList.innerHTML = html;
+    if (libraryDownloadsSub) {
+      var parts = [];
+      if (active) parts.push("1 running");
+      if (shown)
+        parts.push(shown + " unfinished (" + formatSize(total) + " on disk)");
+      libraryDownloadsSub.textContent = parts.join(" \u00b7 ");
+    }
+  }
+
+  if (libraryDownloadsList) {
+    libraryDownloadsList.onclick = function (e) {
+      var t = e.target;
+      while (
+        t &&
+        t !== libraryDownloadsList &&
+        !t.getAttribute("data-dl-action")
+      )
+        t = t.parentNode;
+      if (!t || t === libraryDownloadsList || t.disabled) return;
+      var action = t.getAttribute("data-dl-action");
+      var id = t.getAttribute("data-dl-id");
+      var ex = getExternal();
+      if (action === "pause" && ex.workshopPauseDownload) {
+        ex.workshopPauseDownload();
+      } else if (action === "resume" && ex.workshopResumeDownload) {
+        ex.workshopResumeDownload();
+      } else if (action === "cancel") {
+        stopWorkshopDownloadCompletely();
+        hideProgress();
+        setTimeout(loadUnfinishedDownloads, 1500);
+      } else if (action === "retry") {
+        startWorkshopDownload(id, t.getAttribute("data-dl-title") || id);
+      } else if (action === "discard") {
+        showConfirm(
+          "Delete partial files",
+          "Delete the unfinished download for <strong>" +
+            escapeHtml(id) +
+            "</strong>? This frees the space it uses and cannot be undone.",
+          function () {
+            callBridgeAsync("workshopDiscardUnfinished", id, function (r) {
+              if (String(r) !== "ok") showToast("Couldn't delete those files");
+              loadUnfinishedDownloads();
+            });
+          },
+          "Delete"
+        );
+        return;
+      }
+      setTimeout(renderLibraryDownloads, 150);
+    };
+  }
+
+  setInterval(function () {
+    if (activePage === "library") renderLibraryDownloads();
+  }, 1000);
+
+  function runningWorkshopName() {
+    var st = readWorkshopStatus();
+    var text = st && st.message ? st.message : "";
+    text = text
+      .replace(/^(Paused - |Downloading\s+)/, "")
+      .replace(/\.\.\.$/, "");
+    if (!text || /^(Initializing|Starting|Preparing)/.test(text))
+      text = st && st.id ? "Workshop item " + st.id : "Another item";
+    return text;
   }
 
   function startWorkshopDownload(id, displayName, update) {
     if (window._workshopPollInterval) {
       showConfirm(
         "Download in progress",
-        'A download is already in progress. Stop it and download "' +
-          (displayName || id) +
-          '" instead?',
+        "<strong>" +
+          escapeHtml(runningWorkshopName()) +
+          "</strong> is still downloading. Stop it and download <strong>" +
+          escapeHtml(displayName || id) +
+          "</strong> instead?",
         function () {
           stopWorkshopDownloadCompletely();
           setTimeout(function () {
@@ -1807,21 +2054,21 @@
         if (status.paused && !window._workshopIsPaused) {
           window._workshopIsPaused = true;
           if (pauseBtn) {
-            pauseBtn.innerHTML = "&#9654;";
+            pauseBtn.innerHTML = RESUME_ICON;
             pauseBtn.title = "Resume";
           }
           if (pauseFooter) {
-            pauseFooter.innerHTML = "&#9654;";
+            pauseFooter.innerHTML = RESUME_ICON;
             pauseFooter.title = "Resume";
           }
         } else if (!status.paused && window._workshopIsPaused) {
           window._workshopIsPaused = false;
           if (pauseBtn) {
-            pauseBtn.innerHTML = "&#9208;";
+            pauseBtn.innerHTML = PAUSE_ICON;
             pauseBtn.title = "Pause";
           }
           if (pauseFooter) {
-            pauseFooter.innerHTML = "&#9208;";
+            pauseFooter.innerHTML = PAUSE_ICON;
             pauseFooter.title = "Pause";
           }
         }
@@ -1832,7 +2079,6 @@
       var pctEl = document.getElementById("workshopProgressPercent");
 
       if (status.message && status.message.length > 0) {
-        workshopProgress.style.display = "block";
         if (msgEl) msgEl.textContent = status.message;
         if (detEl) detEl.textContent = status.details || "";
 
@@ -1868,6 +2114,7 @@
         var isAlready = status.message.indexOf("Already installed") !== -1;
 
         if (isDone || isError || isCanceled || isAlready) {
+          setProgressState(isDone ? "done" : isError ? "error" : "");
           if (window._workshopPollInterval) {
             clearInterval(window._workshopPollInterval);
             window._workshopPollInterval = null;
@@ -1878,8 +2125,7 @@
             window._lastWorkshopTerminalState = status.message;
             if (isDone) {
               if (msgEl) msgEl.style.color = "rgba(34,197,94,0.9)";
-              showMessage(
-                "Download Complete",
+              showToast(
                 status.details || "Workshop item installed successfully."
               );
             } else if (isCanceled) {
@@ -1913,13 +2159,13 @@
               workshopProgress.style.display = "none";
               if (msgEl) msgEl.style.color = "rgba(249,115,22,0.9)";
             }, 4000);
-            setTimeout(hideProgress, 4000);
+            scheduleProgressHide(4000);
           } else if (isError) {
             setTimeout(function () {
               workshopProgress.style.display = "none";
               if (msgEl) msgEl.style.color = "rgba(249,115,22,0.9)";
             }, 5000);
-            setTimeout(hideProgress, 5000);
+            scheduleProgressHide(5000);
           }
         }
       }
@@ -1954,21 +2200,21 @@
         if (window._workshopIsPaused) {
           if (ex.workshopResumeDownload) ex.workshopResumeDownload();
           window._workshopIsPaused = false;
-          workshopProgressPause.innerHTML = "&#9208;";
+          workshopProgressPause.innerHTML = PAUSE_ICON;
           workshopProgressPause.title = "Pause";
           var pf = document.getElementById("progressPause");
           if (pf) {
-            pf.innerHTML = "&#9208;";
+            pf.innerHTML = PAUSE_ICON;
             pf.title = "Pause";
           }
         } else {
           if (ex.workshopPauseDownload) ex.workshopPauseDownload();
           window._workshopIsPaused = true;
-          workshopProgressPause.innerHTML = "&#9654;";
+          workshopProgressPause.innerHTML = RESUME_ICON;
           workshopProgressPause.title = "Resume";
           var pf2 = document.getElementById("progressPause");
           if (pf2) {
-            pf2.innerHTML = "&#9654;";
+            pf2.innerHTML = RESUME_ICON;
             pf2.title = "Resume";
           }
         }
@@ -1998,43 +2244,113 @@
   var _modsListPollInterval = null;
   var _removeProgressPollInterval = null;
 
+  var libraryFilter = "all";
+  var librarySort = "default";
+  try {
+    librarySort = localStorage.getItem("librarySort") || "default";
+  } catch (e) {}
+  var librarySortSelect = document.getElementById("librarySortSelect");
+  var libraryFilters = document.getElementById("libraryFilters");
+  var libraryUpdateBadge = document.getElementById("libraryUpdateBadge");
+
+  function libraryItemKind(item) {
+    var type = String((item && item.type) || "").toLowerCase();
+    return type.indexOf("map") !== -1 ? "map" : "mod";
+  }
+
+  function libraryItemSize(item) {
+    return parseInt(item.localSize, 10) || parseInt(item.file_size, 10) || 0;
+  }
+
   function getFilteredModsItems() {
     var items = modsItemsCache || [];
     var query = librarySearchInput
       ? (librarySearchInput.value || "").replace(/^\s+|\s+$/g, "").toLowerCase()
       : "";
-    if (!query) return items.slice(0);
     var filtered = [];
     for (var i = 0; i < items.length; i++) {
       var item = items[i] || {};
-      var searchable = [
-        item.name,
-        item.folder,
-        item.type,
-        item.description,
-        item.id,
-        item.source,
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (searchable.indexOf(query) !== -1) filtered.push(item);
+      if (libraryFilter === "update" && !item.needsUpdate) continue;
+      if (
+        (libraryFilter === "map" || libraryFilter === "mod") &&
+        libraryItemKind(item) !== libraryFilter
+      )
+        continue;
+      if (query) {
+        var searchable = [
+          item.name,
+          item.folder,
+          item.type,
+          item.description,
+          item.id,
+          item.source,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (searchable.indexOf(query) === -1) continue;
+      }
+      filtered.push(item);
+    }
+    if (librarySort === "name") {
+      filtered.sort(function (a, b) {
+        var na = String(a.name || a.folder || "").toLowerCase();
+        var nb = String(b.name || b.folder || "").toLowerCase();
+        return na < nb ? -1 : na > nb ? 1 : 0;
+      });
+    } else if (librarySort === "size") {
+      filtered.sort(function (a, b) {
+        return libraryItemSize(b) - libraryItemSize(a);
+      });
+    } else if (librarySort === "updates") {
+      filtered.sort(function (a, b) {
+        return (b.needsUpdate ? 1 : 0) - (a.needsUpdate ? 1 : 0);
+      });
     }
     return filtered;
   }
 
+  function setChipCount(id, count) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = count > 0 ? String(count) : "";
+  }
+
   function updateLibraryCount(visibleCount) {
-    if (!libraryItemCount) return;
-    var total = (modsItemsCache || []).length;
-    libraryItemCount.textContent =
-      visibleCount === total ? String(total) : visibleCount + " / " + total;
+    var items = modsItemsCache || [];
+    var maps = 0;
+    var updates = 0;
+    for (var i = 0; i < items.length; i++) {
+      if (libraryItemKind(items[i]) === "map") maps++;
+      if (items[i].needsUpdate) updates++;
+    }
+    if (libraryItemCount) libraryItemCount.textContent = String(items.length);
+    setChipCount("libraryMapCount", maps);
+    setChipCount("libraryModCount", items.length - maps);
+    setChipCount("libraryUpdateCount", updates);
+    var updateAllBtn = document.getElementById("libraryUpdateAllBtn");
+    if (updateAllBtn) {
+      updateAllBtn.style.display = updates > 0 ? "" : "none";
+      updateAllBtn.textContent = "Update all (" + updates + ")";
+    }
+    if (libraryUpdateBadge) {
+      libraryUpdateBadge.textContent = updates > 99 ? "99+" : String(updates);
+      libraryUpdateBadge.className =
+        "nav-badge" + (updates > 0 ? " visible" : "");
+      libraryUpdateBadge.title =
+        updates + " update" + (updates === 1 ? "" : "s") + " available";
+    }
   }
 
   function setLibraryRefreshing(refreshing) {
     modsRefreshInFlight = refreshing;
     if (!workshopRefreshBtn) return;
     workshopRefreshBtn.disabled = refreshing;
-    workshopRefreshBtn.textContent = refreshing ? "Refreshing..." : "Refresh";
+    workshopRefreshBtn.title = refreshing ? "Refreshing..." : "Refresh";
   }
+
+  var LIST_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>';
+  var GRID_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4" /></svg>';
 
   function applyLibraryViewMode() {
     var listMode = libraryViewMode === "list";
@@ -2044,13 +2360,61 @@
       else modsGrid.classList.remove("list-view");
     }
     if (libraryViewToggleBtn) {
-      libraryViewToggleBtn.textContent = listMode ? "Grid View" : "List View";
+      libraryViewToggleBtn.innerHTML = listMode ? GRID_ICON : LIST_ICON;
+      libraryViewToggleBtn.title = listMode ? "Grid view" : "List view";
       libraryViewToggleBtn.setAttribute(
         "aria-pressed",
         listMode ? "true" : "false"
       );
     }
   }
+
+  function applyLibraryFilterUI() {
+    if (!libraryFilters) return;
+    var chips = libraryFilters.querySelectorAll(".chip");
+    for (var i = 0; i < chips.length; i++) {
+      if (chips[i].getAttribute("data-filter") === libraryFilter)
+        chips[i].classList.add("active");
+      else chips[i].classList.remove("active");
+    }
+  }
+
+  if (libraryFilters) {
+    libraryFilters.onclick = function (e) {
+      var t = e.target;
+      while (t && t !== libraryFilters && !t.getAttribute("data-filter"))
+        t = t.parentNode;
+      if (!t || t === libraryFilters) return;
+      libraryFilter = t.getAttribute("data-filter") || "all";
+      modsPage = 1;
+      applyLibraryFilterUI();
+      renderModsPage();
+    };
+  }
+
+  if (librarySortSelect) {
+    librarySortSelect.value = librarySort;
+    if (librarySortSelect.value !== librarySort) {
+      librarySort = "default";
+      librarySortSelect.value = "default";
+    }
+    librarySortSelect.onchange = function () {
+      librarySort = librarySortSelect.value || "default";
+      try {
+        localStorage.setItem("librarySort", librarySort);
+      } catch (e) {}
+      modsPage = 1;
+      renderModsPage();
+    };
+  }
+
+  window.showLibraryUpdates = function () {
+    libraryFilter = "update";
+    modsPage = 1;
+    applyLibraryFilterUI();
+    setPage("library");
+    renderModsPage();
+  };
 
   function removeLibraryItemFromCache(folderName, itemPath) {
     var folder = String(folderName || "").toLowerCase();
@@ -2247,6 +2611,200 @@
     }
   }
 
+  var STEAM_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" /></svg>';
+  var TRASH_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l.9 12.1a1.5 1.5 0 0 0 1.5 1.4h7.2a1.5 1.5 0 0 0 1.5-1.4L18 7" /></svg>';
+
+  function itemInitials(name) {
+    var words = String(name || "?")
+      .replace(/[^A-Za-z0-9 ]+/g, " ")
+      .replace(/^\s+|\s+$/g, "")
+      .split(/\s+/);
+    var out = "";
+    for (var i = 0; i < words.length && out.length < 2; i++) {
+      if (words[i]) out += words[i].charAt(0).toUpperCase();
+    }
+    return out || "?";
+  }
+
+  function confirmRemoveLibraryItem(folderName, itemName, itemPath) {
+    if (!folderName && !itemPath) {
+      showMessage("Remove", "Cannot remove: folder name is missing.");
+      return;
+    }
+    var rb =
+      "Remove <strong>" +
+      (itemName || folderName).replace(/</g, "&lt;") +
+      "</strong> from your game folder?";
+    showConfirm("Remove workshop item", rb, function () {
+      var ex = getExternal();
+      if (!ex) {
+        showMessage("Remove", "Workshop remove is not available.");
+        return;
+      }
+      var done = false;
+      var removeResult = "";
+      if (itemPath) {
+        try {
+          removeResult = ex.workshopRemoveByPath(itemPath);
+          done = removeResult === "started";
+        } catch (e1) {}
+        if (!done)
+          try {
+            removeResult = ex.invoke("workshopRemoveByPath", itemPath);
+            done = removeResult === "started";
+          } catch (e2) {}
+      } else {
+        try {
+          removeResult = ex.workshopRemove(folderName);
+          done = removeResult === "started";
+        } catch (e1) {}
+        if (!done)
+          try {
+            removeResult = ex.invoke("workshopRemove", folderName);
+            done = removeResult === "started";
+          } catch (e2) {}
+      }
+      if (done) {
+        removeLibraryItemFromCache(folderName, itemPath);
+        startRemoveProgressPoll();
+      } else if (removeResult === "already_running") {
+        showMessage("Remove", "Another removal is already running.");
+      } else {
+        showMessage("Remove", "Workshop remove is not available.");
+      }
+    });
+  }
+
+  function buildModCard(item) {
+    var displayName = item.name || item.folder || "Unknown";
+    var card = document.createElement("div");
+    card.className = "mod-card" + (item.needsUpdate ? " has-update" : "");
+
+    var imgWrap = document.createElement("div");
+    imgWrap.className = "mod-card-image-wrap";
+    var placeholder = document.createElement("div");
+    placeholder.className = "mod-card-noimg";
+    placeholder.textContent = itemInitials(displayName);
+    imgWrap.appendChild(placeholder);
+    if (item.image && String(item.image).length > 0) {
+      var img = document.createElement("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.onerror = function () {
+        if (this.parentNode) this.parentNode.removeChild(this);
+      };
+      img.src = item.image;
+      imgWrap.appendChild(img);
+    }
+    var typeBadge = document.createElement("span");
+    typeBadge.className = "mod-card-type";
+    typeBadge.textContent =
+      (item.type || "mod") + (item.source === "steam" ? " · Steam" : "");
+    imgWrap.appendChild(typeBadge);
+    if (item.needsUpdate) {
+      var flag = document.createElement("span");
+      flag.className = "mod-card-flag";
+      flag.textContent = "Update";
+      imgWrap.appendChild(flag);
+    }
+    card.appendChild(imgWrap);
+
+    var body = document.createElement("div");
+    body.className = "mod-card-body";
+
+    var header = document.createElement("div");
+    header.className = "mod-card-header";
+    var nameDiv = document.createElement("div");
+    nameDiv.className = "mod-card-name";
+    nameDiv.textContent = displayName;
+    nameDiv.title = displayName;
+    header.appendChild(nameDiv);
+
+    var descText = item.description || "";
+    if (descText.length > 0) {
+      var descDiv = document.createElement("div");
+      descDiv.className = "mod-card-description";
+      descDiv.textContent = stripBBCode(descText.replace(/[\r\n]+/g, " "));
+      header.appendChild(descDiv);
+    }
+
+    var metaDiv = document.createElement("div");
+    metaDiv.className = "mod-card-meta";
+    var sz = libraryItemSize(item);
+    if (sz > 0) {
+      var sizeSpan = document.createElement("span");
+      sizeSpan.textContent = formatSize(sz);
+      metaDiv.appendChild(sizeSpan);
+    }
+    var folderSpan = document.createElement("span");
+    folderSpan.textContent = item.folder || "";
+    if (item.folder) metaDiv.appendChild(folderSpan);
+    header.appendChild(metaDiv);
+    body.appendChild(header);
+
+    var actions = document.createElement("div");
+    actions.className = "mod-card-actions";
+    if (item.id && String(item.id).length > 0) {
+      if (item.needsUpdate) {
+        var updateBtn = document.createElement("button");
+        updateBtn.type = "button";
+        updateBtn.className = "btn is-update";
+        updateBtn.textContent = "Update now";
+        (function (itemId, itemName) {
+          updateBtn.onclick = function (e) {
+            e.stopPropagation();
+            startWorkshopDownload(itemId, itemName, true);
+          };
+        })(item.id, displayName);
+        actions.appendChild(updateBtn);
+      }
+
+      var viewBtn = document.createElement("button");
+      viewBtn.type = "button";
+      viewBtn.className = "btn btn-icon";
+      viewBtn.title = "View on Steam Workshop";
+      viewBtn.innerHTML = STEAM_ICON;
+      viewBtn.setAttribute(
+        "data-open-url",
+        "https://steamcommunity.com/sharedfiles/filedetails/?id=" +
+          String(item.id)
+      );
+      actions.appendChild(viewBtn);
+    }
+
+    var removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn btn-icon btn-remove";
+    removeBtn.title = "Remove";
+    removeBtn.innerHTML = TRASH_ICON;
+    (function (folderName, itemName, itemPath) {
+      removeBtn.onclick = function (e) {
+        e.stopPropagation();
+        confirmRemoveLibraryItem(folderName, itemName, itemPath);
+      };
+    })(item.folder || "", displayName, item.path || "");
+    actions.appendChild(removeBtn);
+    body.appendChild(actions);
+    card.appendChild(body);
+
+    card.onclick = function (e) {
+      var t = e.target;
+      while (t && t !== card) {
+        if (
+          t.className &&
+          String(t.className).indexOf("mod-card-actions") !== -1
+        )
+          return;
+        t = t.parentNode;
+      }
+      showLibraryModModal(item);
+    };
+    return card;
+  }
+
   function renderModsPage() {
     modsGrid.innerHTML = "";
     var visibleItems = getFilteredModsItems();
@@ -2259,7 +2817,12 @@
     }
     if (visibleItems.length === 0) {
       modsGrid.innerHTML =
-        '<div class="empty-state"><div class="empty-state-icon">&#128269;</div><div class="empty-state-text">No installed items match your search</div></div>';
+        '<div class="empty-state"><div class="empty-state-icon">&#128269;</div><div class="empty-state-text">' +
+        (libraryFilter === "update" &&
+        !(librarySearchInput && librarySearchInput.value)
+          ? "Everything is up to date"
+          : "No installed items match your filters") +
+        "</div></div>";
       if (modsPagination) modsPagination.style.display = "none";
       return;
     }
@@ -2270,209 +2833,7 @@
     var end = Math.min(start + modsPageSize, visibleItems.length);
     var fragment = document.createDocumentFragment();
     for (var i = start; i < end; i++) {
-      var item = visibleItems[i];
-      var card = document.createElement("div");
-      card.className = "mod-card";
-
-      var header = document.createElement("div");
-      header.className = "mod-card-header";
-
-      var nameDiv = document.createElement("div");
-      nameDiv.className = "mod-card-name";
-      nameDiv.textContent = item.name || item.folder;
-      nameDiv.title = item.name || item.folder;
-
-      var typeDiv = document.createElement("div");
-      typeDiv.className = "mod-card-type";
-      var typeText =
-        (item.type || "mod") + (item.source === "steam" ? " (Steam)" : "");
-      if (item.needsUpdate) {
-        typeDiv.innerHTML =
-          typeText +
-          ' <span style="color:#ff7a2f;font-weight:bold;margin-left:4px;">&#x21bb; Update</span>';
-      } else {
-        typeDiv.textContent = typeText;
-      }
-      header.appendChild(nameDiv);
-      header.appendChild(typeDiv);
-
-      var descDiv = null;
-      var descText = item.description || "";
-      if (descText.length > 0) {
-        descDiv = document.createElement("div");
-        descDiv.className = "mod-card-description";
-        var rawDesc = stripBBCode(descText.replace(/[\r\n]+/g, " "));
-        var shortDesc = rawDesc.substring(0, 90);
-        if (rawDesc.length > 90) shortDesc += "...";
-        descDiv.textContent = shortDesc;
-      }
-
-      var metaDiv = document.createElement("div");
-      metaDiv.className = "mod-card-meta";
-      var hasMeta = false;
-
-      var lSz = parseInt(item.localSize, 10) || 0;
-      var aSz = parseInt(item.file_size, 10) || 0;
-      var sz = lSz > 0 ? lSz : aSz;
-      if (sz > 0) {
-        var szStr = formatSize(sz);
-        var sizeSpan = document.createElement("span");
-        sizeSpan.innerHTML =
-          '<span class="meta-icon">&#128190;</span> ' + szStr;
-        metaDiv.appendChild(sizeSpan);
-        hasMeta = true;
-      }
-
-      var sr = parseInt(item.starRating, 10) || 0;
-      if (sr > 0) {
-        var sStr2 = "";
-        for (var s = 0; s < sr; s++) sStr2 += "\u2605";
-        for (var s = sr; s < 5; s++) sStr2 += "\u2606";
-        var rColor2 =
-          sr >= 4
-            ? "rgba(34,197,94,0.75)"
-            : sr >= 3
-              ? "rgba(250,204,21,0.75)"
-              : "rgba(239,68,68,0.75)";
-        var ratingSpan = document.createElement("span");
-        ratingSpan.style.color = rColor2;
-        ratingSpan.textContent = sStr2;
-        metaDiv.appendChild(ratingSpan);
-        hasMeta = true;
-      }
-
-      var mSubs = parseInt(item.subs, 10) || 0;
-      if (mSubs > 0) {
-        var subsSpan = document.createElement("span");
-        subsSpan.innerHTML =
-          '<span class="meta-icon">&#128101;</span> ' + mSubs.toLocaleString();
-        metaDiv.appendChild(subsSpan);
-        hasMeta = true;
-      }
-
-      var actions = document.createElement("div");
-      actions.className = "mod-card-actions";
-
-      if (item.id && String(item.id).length > 0) {
-        var viewBtn = document.createElement("button");
-        viewBtn.className = "btn";
-        viewBtn.type = "button";
-        viewBtn.textContent = "View";
-        viewBtn.setAttribute(
-          "data-open-url",
-          "https://steamcommunity.com/sharedfiles/filedetails/?id=" +
-            String(item.id)
-        );
-        actions.appendChild(viewBtn);
-
-        var updateBtn = document.createElement("button");
-        updateBtn.className = "btn";
-        if (item.needsUpdate) {
-          updateBtn.style.background =
-            "linear-gradient(145deg,rgba(249,115,22,0.45),rgba(220,90,12,0.35))";
-          updateBtn.style.borderColor = "rgba(249,115,22,0.7)";
-          updateBtn.style.fontWeight = "bold";
-        }
-        updateBtn.type = "button";
-        updateBtn.textContent = item.needsUpdate ? "Update Now" : "Update";
-        (function (itemId, itemName) {
-          updateBtn.onclick = function (e) {
-            e.stopPropagation();
-            startWorkshopDownload(itemId, itemName, true);
-          };
-        })(item.id, item.name || item.folder);
-        actions.appendChild(updateBtn);
-      }
-
-      var removeBtn = document.createElement("button");
-      removeBtn.className = "btn btn-remove";
-      removeBtn.type = "button";
-      removeBtn.textContent = "Remove";
-      (function (folderName, itemName, itemPath) {
-        removeBtn.onclick = function (e) {
-          e.stopPropagation();
-          if (!folderName && !itemPath) {
-            showMessage("Remove", "Cannot remove: folder name is missing.");
-            return;
-          }
-          var rb =
-            "Remove <strong>" +
-            (itemName || folderName).replace(/</g, "&lt;") +
-            "</strong> from your game folder?";
-          showConfirm("Remove workshop item", rb, function () {
-            var ex = getExternal();
-            if (!ex) {
-              showMessage("Remove", "Workshop remove is not available.");
-              return;
-            }
-            var done = false;
-            var removeResult = "";
-            if (itemPath) {
-              try {
-                removeResult = ex.workshopRemoveByPath(itemPath);
-                done = removeResult === "started";
-              } catch (e1) {}
-              if (!done)
-                try {
-                  removeResult = ex.invoke("workshopRemoveByPath", itemPath);
-                  done = removeResult === "started";
-                } catch (e2) {}
-            } else {
-              try {
-                removeResult = ex.workshopRemove(folderName);
-                done = removeResult === "started";
-              } catch (e1) {}
-              if (!done)
-                try {
-                  removeResult = ex.invoke("workshopRemove", folderName);
-                  done = removeResult === "started";
-                } catch (e2) {}
-            }
-            if (done) {
-              removeLibraryItemFromCache(folderName, itemPath);
-              startRemoveProgressPoll();
-            } else if (removeResult === "already_running") {
-              showMessage("Remove", "Another removal is already running.");
-            } else {
-              showMessage("Remove", "Workshop remove is not available.");
-            }
-          });
-        };
-      })(item.folder || "", item.name || item.folder, item.path || "");
-      actions.appendChild(removeBtn);
-
-      var body = document.createElement("div");
-      body.className = "mod-card-body";
-      body.appendChild(header);
-      if (descDiv) body.appendChild(descDiv);
-      if (hasMeta) body.appendChild(metaDiv);
-      body.appendChild(actions);
-
-      if (item.image && String(item.image).length > 0) {
-        var imgWrap = document.createElement("div");
-        imgWrap.className = "mod-card-image-wrap";
-        var img = document.createElement("img");
-        img.src = item.image;
-        img.alt = "";
-        img.loading = "lazy";
-        img.decoding = "async";
-        img.onerror = (function (wrap) {
-          return function () {
-            if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
-          };
-        })(imgWrap);
-        imgWrap.appendChild(img);
-        card.appendChild(imgWrap);
-      }
-
-      card.appendChild(body);
-      card.onclick = (function (it) {
-        return function (e) {
-          if (e.target.closest && e.target.closest(".mod-card-actions")) return;
-          showLibraryModModal(it);
-        };
-      })(item);
-      fragment.appendChild(card);
+      fragment.appendChild(buildModCard(visibleItems[i]));
     }
     modsGrid.appendChild(fragment);
 
@@ -2582,6 +2943,83 @@
     });
   };
 
+  function libraryItemsNeedingUpdate(items) {
+    var out = [];
+    for (var i = 0; i < (items || []).length; i++) {
+      if (items[i].needsUpdate && items[i].id && String(items[i].id).length > 0)
+        out.push(items[i]);
+    }
+    return out;
+  }
+
+  var libraryUpdatesRunning = false;
+
+  function setLibraryUpdateButtons(disabled) {
+    var check = document.getElementById("checkUpdatesBtn");
+    var all = document.getElementById("libraryUpdateAllBtn");
+    if (check) check.disabled = disabled;
+    if (all) all.disabled = disabled;
+  }
+
+  function runLibraryUpdates(toUpdate) {
+    var ex2 = getExternal();
+    if (!ex2 || libraryUpdatesRunning) return;
+    libraryUpdatesRunning = true;
+    setLibraryUpdateButtons(true);
+    workshopDownloadBtn.disabled = true;
+    window._workshopCanceled = false;
+    var idx = 0;
+    function updateNext() {
+      if (idx >= toUpdate.length || window._workshopCanceled) {
+        libraryUpdatesRunning = false;
+        workshopDownloadBtn.disabled = false;
+        setLibraryUpdateButtons(false);
+        setTimeout(refreshModsGrid, 500);
+        return;
+      }
+      var it = toUpdate[idx];
+      try {
+        if (ex2.workshopUpdate) ex2.workshopUpdate(String(it.id));
+        else ex2.workshopDownload(String(it.id));
+      } catch (e) {}
+      var upi = setInterval(function () {
+        if (window._workshopCanceled) {
+          clearInterval(upi);
+          updateNext();
+          return;
+        }
+        pollWorkshopStatus();
+        var ex3 = getExternal();
+        if (ex3 && ex3.workshopGetStatus) {
+          var sj = ex3.workshopGetStatus();
+          if (sj) {
+            var st = typeof sj === "string" ? JSON.parse(sj) : sj;
+            if (
+              st.message &&
+              (st.message.indexOf("Done") !== -1 ||
+                st.message.indexOf("Error") !== -1 ||
+                st.message.indexOf("Already installed") !== -1)
+            ) {
+              clearInterval(upi);
+              idx++;
+              setTimeout(updateNext, 300);
+            }
+          }
+        }
+      }, 500);
+    }
+    updateNext();
+  }
+
+  document.getElementById("libraryUpdateAllBtn").onclick = function () {
+    var toUpdate = libraryItemsNeedingUpdate(modsItemsCache);
+    if (toUpdate.length === 0) {
+      showToast("All items are up to date");
+      return;
+    }
+    runLibraryUpdates(toUpdate);
+  };
+
   document.getElementById("checkUpdatesBtn").onclick = function () {
     var wsStatus = document.getElementById("workshopStatus");
     try {
@@ -2616,63 +3054,13 @@
             modsItemsCache = items2;
             modsPage = 1;
             renderModsPage();
-            var toUpdate = [];
-            for (var ui = 0; ui < items2.length; ui++) {
-              if (
-                items2[ui].needsUpdate &&
-                items2[ui].id &&
-                String(items2[ui].id).length > 0
-              )
-                toUpdate.push(items2[ui]);
-            }
+            var toUpdate = libraryItemsNeedingUpdate(items2);
             if (toUpdate.length === 0) {
               document.getElementById("checkUpdatesBtn").disabled = false;
-              showMessage("Updates", "All items are up to date!");
+              showToast("All items are up to date");
               return;
             }
-            workshopProgress.style.display = "block";
-            workshopDownloadBtn.disabled = true;
-            window._workshopCanceled = false;
-            var idx = 0;
-            function updateNext() {
-              if (idx >= toUpdate.length || window._workshopCanceled) {
-                workshopDownloadBtn.disabled = false;
-                document.getElementById("checkUpdatesBtn").disabled = false;
-                setTimeout(refreshModsGrid, 500);
-                return;
-              }
-              var it = toUpdate[idx];
-              try {
-                if (ex2.workshopUpdate) ex2.workshopUpdate(String(it.id));
-                else ex2.workshopDownload(String(it.id));
-              } catch (e) {}
-              var upi = setInterval(function () {
-                if (window._workshopCanceled) {
-                  clearInterval(upi);
-                  updateNext();
-                  return;
-                }
-                pollWorkshopStatus();
-                var ex3 = getExternal();
-                if (ex3 && ex3.workshopGetStatus) {
-                  var sj = ex3.workshopGetStatus();
-                  if (sj) {
-                    var st = typeof sj === "string" ? JSON.parse(sj) : sj;
-                    if (
-                      st.message &&
-                      (st.message.indexOf("Done") !== -1 ||
-                        st.message.indexOf("Error") !== -1 ||
-                        st.message.indexOf("Already installed") !== -1)
-                    ) {
-                      clearInterval(upi);
-                      idx++;
-                      setTimeout(updateNext, 300);
-                    }
-                  }
-                }
-              }, 500);
-            }
-            updateNext();
+            runLibraryUpdates(toUpdate);
           }
         } catch (e) {
           document.getElementById("checkUpdatesBtn").disabled = false;
@@ -2707,23 +3095,27 @@
   function loadComponents() {
     var list = document.getElementById("componentsList");
     list.innerHTML =
-      '<div style="text-align:center;padding:16px;color:rgba(200,196,192,0.5);">Scanning files...</div>';
+      '<div class="workshop-loading" style="min-height:120px;padding:16px"><div class="loading-spinner"></div><span>Scanning files...</span></div>';
     componentSelection = {
       campaign: false,
       multiplayer: false,
       zombies: false,
     };
-    try {
-      var ex = getExternal();
-      if (ex && ex.getModeFilesInfo) {
-        var raw = ex.getModeFilesInfo();
-        modeFilesInfo = typeof raw === "string" ? JSON.parse(raw) : raw;
-      } else {
+    var token = ++loadComponentsToken;
+    callBridgeAsync("getModeFilesInfo", null, function (raw) {
+      if (token !== loadComponentsToken) return;
+      try {
+        modeFilesInfo = (typeof raw === "string" ? JSON.parse(raw) : raw) || {};
+      } catch (e) {
         modeFilesInfo = {};
       }
-    } catch (e) {
-      modeFilesInfo = {};
-    }
+      renderComponents(list);
+    });
+  }
+
+  var loadComponentsToken = 0;
+
+  function renderComponents(list) {
     var items = [
       { id: "campaign", name: "Campaign", prefix: "cp_" },
       { id: "multiplayer", name: "Multiplayer", prefix: "mp_" },
@@ -2849,18 +3241,25 @@
     var verifySeenRunning = false;
     var verifyMaxPct = 0;
 
+    var verifyPopupBox = verifyPopup.querySelector(".verify-popup");
+
     function resetVerifyUI() {
+      if (verifyPopupBox) verifyPopupBox.classList.remove("is-busy");
       verifyProgressSection.classList.remove("active");
       verifyResults.classList.remove("active");
       verifyResults.innerHTML = "";
       verifyStartBtn.style.display = "";
       verifyStartBtn.textContent = "Start Verification";
+      verifyStartBtn.className = "btn btn-primary";
       verifyCancelBtn.style.display = "none";
       verifyProgressFill2.style.width = "0%";
       verifyProgressPct.textContent = "0%";
       verifyStatusMsg.textContent = "";
       verifyStatusMsg.style.color = "";
       verifyStatusDetails.textContent = "";
+      verifyLastList = [];
+      verifyCopyBtn.style.display = "none";
+      verifySteamBtn.style.display = "none";
       verifySeenRunning = false;
       verifyMaxPct = 0;
       for (var i = 0; i < verifyModeBtns.length; i++)
@@ -2880,38 +3279,182 @@
       resetVerifyUI();
     }
 
-    function showVerifyResults(changedFiles, message) {
-      verifyResults.innerHTML = "";
-      verifyResults.classList.add("active");
-      if (!changedFiles || changedFiles.length === 0) {
-        verifyResults.innerHTML =
-          '<div class="verify-results-ok">&#10004; All files verified — no changes detected.</div>';
-      } else {
-        var html =
-          '<div style="color:rgba(249,115,22,0.9);font-size:0.78rem;font-weight:600;margin-bottom:7px;">' +
-          changedFiles.length +
-          " file" +
-          (changedFiles.length > 1 ? "s" : "") +
-          " with issues:</div>";
-        html += '<div class="verify-results-bad">';
-        for (var i = 0; i < changedFiles.length; i++) {
-          var raw = changedFiles[i];
-          var isWarning = raw.indexOf("[warning]") === 0;
-          var display = raw.replace(/^\[(warning|error)\]\s*/, "");
-          var color = isWarning
-            ? "color:rgba(234,179,8,0.88)"
-            : "color:rgba(239,68,68,0.88)";
+    function describeCounts(counts) {
+      var parts = [];
+      if (counts.missing) parts.push(counts.missing + " missing");
+      if (counts.wrongSize) parts.push(counts.wrongSize + " wrong size");
+      if (counts.corrupt) parts.push(counts.corrupt + " corrupt");
+      return parts.join(", ");
+    }
+
+    function countIssues(counts) {
+      return counts.missing + counts.wrongSize + counts.corrupt;
+    }
+
+    var verifyCopyBtn = document.getElementById("verifyCopyBtn");
+    var verifySteamBtn = document.getElementById("verifySteamBtn");
+    var verifyLastList = [];
+
+    var VERIFY_ICONS = {
+      ok: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>',
+      warning:
+        '<svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5" /><path d="M10.3 3.9L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>',
+      error:
+        '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>',
+    };
+
+    function renderVerifyDetails(text) {
+      var parts = String(text || "").split(" | ");
+      var html = "";
+      for (var i = 0; i < parts.length; i++) {
+        if (!parts[i]) continue;
+        html +=
+          '<span class="' +
+          (i === 0 ? "verify-detail-file" : "verify-detail-chip") +
+          '">' +
+          escapeHtml(parts[i]) +
+          "</span>";
+      }
+      verifyStatusDetails.innerHTML = html;
+    }
+
+    function setVerifyActions(required) {
+      verifySteamBtn.style.display = required ? "" : "none";
+      verifyCopyBtn.style.display = verifyLastList.length ? "" : "none";
+    }
+
+    function renderVerifySummary(summary) {
+      var required = countIssues(summary.required);
+      var optional = countIssues(summary.optional);
+      var state = required ? "error" : optional ? "warning" : "ok";
+      var title = required
+        ? required +
+          (required === 1 ? " file needs" : " files need") +
+          " repair"
+        : optional
+          ? "Game files are OK"
+          : "All game files are OK";
+      var sub = required
+        ? "Use Repair with Steam to restore them, then verify again."
+        : optional
+          ? optional +
+            " optional DLC file" +
+            (optional === 1 ? " is" : "s are") +
+            " missing or different. The base game will still run."
+          : summary.total + " files checked, nothing to fix.";
+      var html =
+        '<div class="verify-summary ' +
+        state +
+        '"><div class="verify-summary-icon">' +
+        VERIFY_ICONS[state] +
+        '</div><div class="verify-summary-text"><div class="verify-summary-title">' +
+        escapeHtml(title) +
+        '</div><div class="verify-summary-sub">' +
+        escapeHtml(sub) +
+        '</div></div></div><div class="verify-stats"><div class="verify-stat ok"><b>' +
+        summary.ok +
+        "</b><span>OK</span></div>";
+      var all = {
+        missing: summary.required.missing + summary.optional.missing,
+        corrupt: summary.required.corrupt + summary.optional.corrupt,
+        wrongSize: summary.required.wrongSize + summary.optional.wrongSize,
+      };
+      html +=
+        '<div class="verify-stat' +
+        (all.missing ? " bad" : "") +
+        '"><b>' +
+        all.missing +
+        "</b><span>Missing</span></div>";
+      html +=
+        '<div class="verify-stat' +
+        (all.corrupt ? " bad" : "") +
+        '"><b>' +
+        all.corrupt +
+        "</b><span>Corrupt</span></div>";
+      html +=
+        '<div class="verify-stat' +
+        (all.wrongSize ? " bad" : "") +
+        '"><b>' +
+        all.wrongSize +
+        "</b><span>Wrong size</span></div></div>";
+      if (summary.components && summary.components.length) {
+        html += '<div class="verify-summary-components">';
+        for (var i = 0; i < summary.components.length; i++) {
+          var comp = summary.components[i];
           html +=
-            '<div class="verify-file-item" style="' +
-            color +
+            '<span class="verify-chip ' +
+            (comp.optional ? "warning" : "error") +
             '">' +
-            escapeHtml(display) +
-            "</div>";
+            escapeHtml(comp.name) +
+            ": " +
+            escapeHtml(describeCounts(comp)) +
+            "</span>";
         }
         html += "</div>";
-        verifyResults.innerHTML = html;
       }
+      return html;
     }
+
+    function showVerifyResults(changedFiles, message, summary) {
+      verifyProgressSection.classList.remove("active");
+      verifyResults.classList.add("active");
+      verifyLastList = changedFiles || [];
+      var html = summary
+        ? renderVerifySummary(summary)
+        : '<div class="verify-summary ok"><div class="verify-summary-icon">' +
+          VERIFY_ICONS.ok +
+          '</div><div class="verify-summary-text"><div class="verify-summary-title">All game files are OK</div></div></div>';
+      if (verifyLastList.length) {
+        html += '<div class="verify-files">';
+        for (var i = 0; i < verifyLastList.length; i++) {
+          var raw = verifyLastList[i];
+          var isWarning = raw.indexOf("[warning]") === 0;
+          var display = raw.replace(/^\[(warning|error)\]\s*/, "");
+          var m =
+            /^(.*) \((missing|wrong size|corrupt|unreadable) - ([^)]*)\)$/.exec(
+              display
+            );
+          var path = m ? m[1] : display;
+          var kind = m ? m[2] : "issue";
+          var comp = m ? m[3] : "";
+          html +=
+            '<div class="verify-file ' +
+            (isWarning ? "warning" : "error") +
+            '"><span class="verify-file-tag">' +
+            escapeHtml(kind) +
+            '</span><span class="verify-file-path" title="' +
+            escapeHtml(path) +
+            '">' +
+            escapeHtml(path) +
+            '</span><span class="verify-file-comp">' +
+            escapeHtml(comp) +
+            "</span></div>";
+        }
+        html += "</div>";
+      }
+      verifyResults.innerHTML = html;
+      setVerifyActions(summary ? countIssues(summary.required) > 0 : false);
+    }
+
+    verifyCopyBtn.onclick = function () {
+      var text = [];
+      for (var i = 0; i < verifyLastList.length; i++)
+        text.push(verifyLastList[i].replace(/^\[(warning|error)\]\s*/, ""));
+      try {
+        if (window.clipboardData)
+          window.clipboardData.setData("Text", text.join("\r\n"));
+        else if (navigator.clipboard)
+          navigator.clipboard.writeText(text.join("\n"));
+        showToast("File list copied");
+      } catch (e) {}
+    };
+
+    verifySteamBtn.onclick = function () {
+      try {
+        getExternal().openUrl("steam://validate/311210");
+        showToast("Steam is validating Black Ops III");
+      } catch (e) {}
+    };
 
     document.getElementById("verifyBtn").onclick = function () {
       showVerifyPopup();
@@ -2926,7 +3469,7 @@
     };
 
     verifyPopup.onclick = function (e) {
-      if (e.target === verifyPopup) {
+      if (e.target === verifyPopup && !verifyPollInterval) {
         try {
           var ex = getExternal();
           if (ex && ex.cancelVerify) ex.cancelVerify();
@@ -2969,6 +3512,11 @@
         verifySeenRunning = false;
         verifyResults.classList.remove("active");
         verifyResults.innerHTML = "";
+        if (verifyPopupBox) verifyPopupBox.classList.add("is-busy");
+        verifyLastList = [];
+        verifyCopyBtn.style.display = "none";
+        verifySteamBtn.style.display = "none";
+        verifyMaxPct = 0;
         verifyStartBtn.style.display = "none";
         verifyCancelBtn.style.display = "";
         verifyCancelBtn.disabled = false;
@@ -3024,7 +3572,7 @@
             }
             verifyProgressFill2.style.width = pct.toFixed(1) + "%";
             verifyProgressPct.textContent = pct.toFixed(1) + "%";
-            verifyStatusDetails.textContent = st.details || "";
+            renderVerifyDetails(st.details);
             if (!st.running && st.progress >= 100) {
               clearInterval(verifyPollInterval);
               verifyPollInterval = null;
@@ -3040,11 +3588,31 @@
                   escapeHtml(st.message) +
                   "</div>";
               } else {
-                showVerifyResults(st.changedFiles || [], st.message);
+                if (st.summary) {
+                  var requiredIssues = countIssues(st.summary.required);
+                  var optionalIssues = countIssues(st.summary.optional);
+                  verifyStatusMsg.textContent = requiredIssues
+                    ? "Some game files need fixing"
+                    : optionalIssues
+                      ? "Game files are OK, some optional DLC files are missing"
+                      : "All game files are OK";
+                  verifyStatusMsg.style.color = requiredIssues
+                    ? "#ef4444"
+                    : optionalIssues
+                      ? "#eab308"
+                      : "#22c55e";
+                }
+                showVerifyResults(
+                  st.changedFiles || [],
+                  st.message,
+                  st.summary
+                );
               }
               for (var k = 0; k < verifyModeBtns.length; k++)
                 verifyModeBtns[k].disabled = false;
               verifyStartBtn.textContent = "Verify Again";
+              verifyStartBtn.className =
+                verifySteamBtn.style.display === "" ? "btn" : "btn btn-primary";
               verifyStartBtn.style.display = "";
               verifyStartBtn.onclick = startVerify;
             } else if (
@@ -3059,6 +3627,8 @@
               verifyStartBtn.style.display = "";
               verifyStartBtn.textContent = "Start Verification";
               verifyStartBtn.onclick = startVerify;
+              verifyProgressSection.classList.remove("active");
+              if (verifyPopupBox) verifyPopupBox.classList.remove("is-busy");
               for (var k = 0; k < verifyModeBtns.length; k++)
                 verifyModeBtns[k].disabled = false;
             }
@@ -3077,6 +3647,7 @@
 
   document.getElementById("playBtn").onclick = function () {
     try {
+      refreshGameDvars();
       var opts = window.getSelectedLaunchOption();
 
       var selectedVersion = _selectedVersion || "latest";
@@ -3173,16 +3744,7 @@
               );
               return;
             }
-            for (var di = 0; di < pathDisplayIds.length; di++) {
-              var el = document.getElementById(pathDisplayIds[di]);
-              if (el) el.textContent = result;
-            }
-            showMessage(
-              "Game Path Updated",
-              "Game path set to:\n" +
-                result +
-                "\n\nRestart BOIII for the change to take full effect."
-            );
+            location.reload();
           } catch (e) {
             clearInterval(poll);
             btn.disabled = false;
@@ -3332,6 +3894,14 @@
   var diagnosticsRunBtn = document.getElementById("diagnosticsRunBtn");
   var diagnosticsState = document.getElementById("diagnosticsState");
 
+  var DIAG_ICONS = {
+    ok: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>',
+    warning:
+      '<svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5" /><path d="M10.3 3.9L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>',
+    error:
+      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>',
+  };
+
   function runDiagnostics() {
     if (!diagnosticsResults) return;
     diagnosticsResults.innerHTML =
@@ -3341,64 +3911,92 @@
       diagnosticsRunBtn.textContent = "Checking...";
     }
     if (diagnosticsState) diagnosticsState.textContent = "Running";
-    window.setTimeout(function () {
+    callBridgeAsync("runDiagnostics", null, function (raw) {
       try {
-        var ex = getExternal();
-        if (!ex) throw new Error("Native launcher bridge is unavailable");
-        var report = JSON.parse(ex.runDiagnostics() || "{}");
-        diagnosticsResults.innerHTML = "";
-        var paths = document.createElement("div");
-        paths.className = "diagnostics-paths";
-        paths.textContent =
-          "Game: " +
-          (report.gamePath || "Unknown") +
-          " | Data: " +
-          (report.appDataPath || "Unknown");
-        diagnosticsResults.appendChild(paths);
+        if (raw === null || raw === undefined)
+          throw new Error("Native launcher bridge is unavailable");
+        var report = JSON.parse(raw || "{}");
         var checks = report.checks || [];
-        var summary = [];
-        for (var di = 0; di < checks.length; di++) {
-          var check = checks[di];
-          summary.push(
-            (check.status === "ok"
-              ? "PASS"
-              : check.status === "error"
-                ? "ERROR"
-                : "WARNING") +
-              "  " +
-              (check.name || "Check") +
-              "\n" +
-              (check.details || "")
-          );
-          var item = document.createElement("div");
-          item.className = "diagnostic-item " + (check.status || "warning");
-          var marker = document.createElement("span");
-          marker.className = "diagnostic-marker";
-          marker.textContent =
-            check.status === "ok" ? "OK" : check.status === "error" ? "!" : "?";
-          var text = document.createElement("div");
-          var name = document.createElement("div");
-          name.className = "diagnostic-name";
-          name.textContent = check.name || "Check";
-          var details = document.createElement("div");
-          details.className = "diagnostic-details";
-          details.textContent = check.details || "";
-          text.appendChild(name);
-          text.appendChild(details);
-          item.appendChild(marker);
-          item.appendChild(text);
-          diagnosticsResults.appendChild(item);
+        var counts = { ok: 0, warning: 0, error: 0 };
+        for (var ci = 0; ci < checks.length; ci++) {
+          var st = checks[ci].status;
+          if (st === "ok") counts.ok++;
+          else if (st === "error") counts.error++;
+          else counts.warning++;
         }
-        if (!checks.length)
-          diagnosticsResults.innerHTML =
-            '<div class="diagnostics-empty">No diagnostic results were returned.</div>';
+        var overall =
+          counts.error > 0 ? "error" : counts.warning > 0 ? "warning" : "ok";
+        var headline =
+          overall === "ok"
+            ? "Everything looks good"
+            : overall === "error"
+              ? counts.error +
+                (counts.error === 1 ? " problem needs" : " problems need") +
+                " attention"
+              : counts.warning +
+                (counts.warning === 1 ? " item to review" : " items to review");
+        var html =
+          '<div class="diag-summary ' +
+          overall +
+          '"><div class="diag-summary-icon">' +
+          DIAG_ICONS[overall] +
+          '</div><div class="diag-summary-text"><div class="diag-summary-title">' +
+          escapeHtml(headline) +
+          '</div><div class="diag-summary-paths"><span>Game</span>' +
+          escapeHtml(report.gamePath || "Unknown") +
+          "<span>Data</span>" +
+          escapeHtml(report.appDataPath || "Unknown") +
+          '</div></div><div class="diag-counts"><span class="ok">' +
+          counts.ok +
+          " passed</span>" +
+          (counts.warning
+            ? '<span class="warning">' +
+              counts.warning +
+              (counts.warning === 1 ? " warning" : " warnings") +
+              "</span>"
+            : "") +
+          (counts.error
+            ? '<span class="error">' +
+              counts.error +
+              (counts.error === 1 ? " error" : " errors") +
+              "</span>"
+            : "") +
+          "</div></div>";
+        var order = { error: 0, warning: 1, ok: 2 };
+        var sorted = checks.slice(0).sort(function (x, y) {
+          var ox = order[x.status] !== undefined ? order[x.status] : 1;
+          var oy = order[y.status] !== undefined ? order[y.status] : 1;
+          return ox - oy;
+        });
+        for (var di = 0; di < sorted.length; di++) {
+          var check = sorted[di];
+          var status =
+            check.status === "ok" || check.status === "error"
+              ? check.status
+              : "warning";
+          html +=
+            '<div class="diagnostic-item ' +
+            status +
+            '"><span class="diagnostic-marker">' +
+            DIAG_ICONS[status] +
+            '</span><div class="diagnostic-text"><div class="diagnostic-name">' +
+            escapeHtml(check.name || "Check") +
+            '</div><div class="diagnostic-details">' +
+            escapeHtml(check.details || "") +
+            '</div></div><span class="diagnostic-badge">' +
+            (status === "ok"
+              ? "Pass"
+              : status === "error"
+                ? "Error"
+                : "Warning") +
+            "</span></div>";
+        }
+        diagnosticsResults.innerHTML = checks.length
+          ? html
+          : '<div class="diagnostics-empty">No diagnostic results were returned.</div>';
         if (diagnosticsState) diagnosticsState.textContent = "Complete";
-        showMessage(
-          "Diagnostics Results",
-          summary.length
-            ? summary.join("\n\n")
-            : "No diagnostic results were returned."
-        );
+        if (diagnosticsResults.scrollIntoView)
+          diagnosticsResults.scrollIntoView(false);
       } catch (e) {
         diagnosticsResults.innerHTML =
           '<div class="diagnostics-empty">Diagnostics could not run.</div>';
@@ -3413,7 +4011,7 @@
           diagnosticsRunBtn.textContent = "Run Diagnostics";
         }
       }
-    }, 0);
+    });
   }
 
   if (diagnosticsRunBtn) diagnosticsRunBtn.onclick = runDiagnostics;
@@ -3459,32 +4057,33 @@
         "Clear Profile Data",
         "Delete boiii_players? This removes saves, settings, and custom binds. A backup is saved first, so you can restore it from Profile Backups.",
         function () {
-          try {
-            var result = getExternal().clearProfileData();
-            if (result === "game_running")
-              showMessage(
-                "Clear Profile Data",
-                "Close the game before clearing profile data."
-              );
-            else if (result === "ok") {
-              loadBinds();
-              loadProfileBackups();
-              showMessage(
-                "Clear Profile Data",
-                "Profile data was removed. New defaults will be created on next launch."
-              );
-              runDiagnostics();
-            } else
+          callBridgeAsync("clearProfileData", null, function (result) {
+            try {
+              if (result === "game_running")
+                showMessage(
+                  "Clear Profile Data",
+                  "Close the game before clearing profile data."
+                );
+              else if (result === "ok") {
+                loadBinds();
+                loadProfileBackups();
+                showMessage(
+                  "Clear Profile Data",
+                  "Profile data was removed. New defaults will be created on next launch."
+                );
+                runDiagnostics();
+              } else
+                showMessage(
+                  "Clear Profile Data",
+                  "Profile data could not be removed."
+                );
+            } catch (e) {
               showMessage(
                 "Clear Profile Data",
                 "Profile data could not be removed."
               );
-          } catch (e) {
-            showMessage(
-              "Clear Profile Data",
-              "Profile data could not be removed."
-            );
-          }
+            }
+          });
         }
       );
     };
@@ -3510,9 +4109,11 @@
     if (!storageResults) return;
     storageResults.innerHTML =
       '<div class="diagnostics-empty">Checking storage...</div>';
-    window.setTimeout(function () {
+    callBridgeAsync("getStorageUsage", null, function (raw) {
       try {
-        var usage = JSON.parse(getExternal().getStorageUsage() || "{}");
+        if (raw === null || raw === undefined)
+          throw new Error("Native launcher bridge is unavailable");
+        var usage = JSON.parse(raw || "{}");
         storageResults.innerHTML = "";
         addStorageRow(
           storageResults,
@@ -3535,7 +4136,7 @@
         storageResults.innerHTML =
           '<div class="diagnostics-empty">Storage could not be checked.</div>';
       }
-    }, 0);
+    });
   }
 
   var storageCheckBtn = document.getElementById("storageCheckBtn");
@@ -3548,28 +4149,30 @@
         "Delete Crash Reports",
         "Delete crash reports older than 7 days? Recent ones are kept in case you still need to send them.",
         function () {
-          try {
-            var parts = (getExternal().deleteOldCrashReports() || "0").split(
-              " "
-            );
-            var count = parseInt(parts[0], 10) || 0;
-            showMessage(
-              "Delete Crash Reports",
-              count
-                ? "Deleted " +
-                    count +
-                    " crash reports, freeing " +
-                    parts.slice(1).join(" ") +
-                    "."
-                : "There were no crash reports older than 7 days."
-            );
-            checkStorage();
-          } catch (e) {
-            showMessage(
-              "Delete Crash Reports",
-              "Crash reports could not be deleted."
-            );
-          }
+          callBridgeAsync("deleteOldCrashReports", null, function (raw) {
+            try {
+              if (raw === null || raw === undefined)
+                throw new Error("Native launcher bridge is unavailable");
+              var parts = (raw || "0").split(" ");
+              var count = parseInt(parts[0], 10) || 0;
+              showMessage(
+                "Delete Crash Reports",
+                count
+                  ? "Deleted " +
+                      count +
+                      " crash reports, freeing " +
+                      parts.slice(1).join(" ") +
+                      "."
+                  : "There were no crash reports older than 7 days."
+              );
+              checkStorage();
+            } catch (e) {
+              showMessage(
+                "Delete Crash Reports",
+                "Crash reports could not be deleted."
+              );
+            }
+          });
         },
         "Delete"
       );
@@ -3602,24 +4205,22 @@
               file +
               "? Your current profile is backed up first.",
             function () {
-              var result = "error";
-              try {
-                result = getExternal().restoreProfileBackup(file);
-              } catch (e) {}
-              if (result === "game_running")
-                showMessage(
-                  "Restore Profile",
-                  "Close the game before restoring a profile."
-                );
-              else if (result === "ok") {
-                loadBinds();
-                showMessage("Restore Profile", "Profile restored.");
-              } else
-                showMessage(
-                  "Restore Profile",
-                  "The profile could not be restored from this backup."
-                );
-              loadProfileBackups();
+              callBridgeAsync("restoreProfileBackup", file, function (result) {
+                if (result === "game_running")
+                  showMessage(
+                    "Restore Profile",
+                    "Close the game before restoring a profile."
+                  );
+                else if (result === "ok") {
+                  loadBinds();
+                  showMessage("Restore Profile", "Profile restored.");
+                } else
+                  showMessage(
+                    "Restore Profile",
+                    "The profile could not be restored from this backup."
+                  );
+                loadProfileBackups();
+              });
             },
             "Restore"
           );
@@ -3637,17 +4238,17 @@
   var profileBackupBtn = document.getElementById("profileBackupBtn");
   if (profileBackupBtn) {
     profileBackupBtn.onclick = function () {
-      var file = "";
-      try {
-        file = getExternal().backUpProfile();
-      } catch (e) {}
-      showMessage(
-        "Back Up Profile",
-        file
-          ? "Profile backed up to " + file + "."
-          : "There is no profile data to back up yet."
-      );
-      loadProfileBackups();
+      profileBackupBtn.disabled = true;
+      callBridgeAsync("backUpProfile", null, function (file) {
+        profileBackupBtn.disabled = false;
+        showMessage(
+          "Back Up Profile",
+          file
+            ? "Profile backed up to " + file + "."
+            : "There is no profile data to back up yet."
+        );
+        loadProfileBackups();
+      });
     };
   }
 
@@ -3723,6 +4324,8 @@
     ap_snddriverglobals: 0x1,
     ap_fx: 0x7d0,
     ap_tagfx: 0x40,
+    ap_client_fx: 0x400,
+    ap_client_tagfx: 0x40,
     ap_klf: 0x46,
     ap_impactsfxtable: 0x100,
     ap_impactsoundstable: 0x40,
@@ -3869,21 +4472,15 @@
     if (key === "reducedMotion" && document.body) {
       if (value) document.body.classList.add("reduced-motion");
       else document.body.classList.remove("reduced-motion");
+      if (window.launcherEmbers) window.launcherEmbers.wake();
     }
     try {
       var ex = getExternal();
       if (!ex) return;
       if (key === "reduceStutter" && ex.toggleReduceStutter) {
         ex.toggleReduceStutter(value ? "1" : "0");
-      } else if (key === "skipIntro" && ex.toggleSkipIntro) {
-        ex.toggleSkipIntro(value ? "1" : "0");
-      } else if (key === "skipAllIntros" && ex.toggleSkipAllIntros) {
-        ex.toggleSkipAllIntros(value ? "1" : "0");
-        if (value) {
-          setSetting("skipIntro", true);
-          var siToggle = document.getElementById("settingsSkipIntro");
-          if (siToggle) siToggle.classList.add("active");
-        }
+      } else if (SETTING_DVARS[key]) {
+        setGameDvar(SETTING_DVARS[key], value);
       } else if (key === "friendsOnly" && ex.setGameSetting) {
         ex.setGameSetting("friendsOnly", value ? "1" : "0");
       } else if (key === "vsync" && ex.setGameSetting) {
@@ -4166,27 +4763,7 @@
           else rst.classList.remove("active");
         }
       }
-      if (s.skipIntro !== undefined) {
-        setSetting("skipIntro", s.skipIntro === true || s.skipIntro === "1");
-        var sit = document.getElementById("settingsSkipIntro");
-        if (sit) {
-          if (s.skipIntro === true || s.skipIntro === "1")
-            sit.classList.add("active");
-          else sit.classList.remove("active");
-        }
-      }
-      if (s.skipAllIntros !== undefined) {
-        setSetting(
-          "skipAllIntros",
-          s.skipAllIntros === true || s.skipAllIntros === "1"
-        );
-        var sat = document.getElementById("settingsSkipAllIntros");
-        if (sat) {
-          if (s.skipAllIntros === true || s.skipAllIntros === "1")
-            sat.classList.add("active");
-          else sat.classList.remove("active");
-        }
-      }
+      applyGameDvars(s);
 
       if (s.assetLimits !== undefined) {
         var al =
@@ -4255,8 +4832,6 @@
             // Revert file-backed toggles
             if (ex) {
               if (ex.toggleReduceStutter) ex.toggleReduceStutter("0");
-              if (ex.toggleSkipIntro) ex.toggleSkipIntro("0");
-              if (ex.toggleSkipAllIntros) ex.toggleSkipAllIntros("0");
               if (ex.setGameSetting) {
                 ex.setGameSetting("asset_limits_enabled", "1");
                 ex.setGameSetting("disable_asset_pools", "0");
@@ -4265,6 +4840,8 @@
                 ex.setGameSetting("netpassword", "");
                 ex.setGameSetting("workshop_retry_attempts", "30");
                 ex.setGameSetting("workshop_timeout", "300");
+                ex.setGameSetting(SETTING_DVARS.skipIntro, "0");
+                ex.setGameSetting(SETTING_DVARS.skipAllIntros, "0");
                 // Reset all pool sizes to defaults
                 for (var pk in ASSET_POOL_DEFAULTS) {
                   ex.setGameSetting(pk, String(ASSET_POOL_DEFAULTS[pk]));
@@ -4336,6 +4913,80 @@
   refreshModsGrid();
 
   var _friendsData = [];
+  var _friendPresence = {};
+  var _friendAvatars = {};
+  var _selfAvatar = "";
+  var _friendRequests = { incoming: [], outgoing: [] };
+  var _friendsTab = "friends";
+  var _recentPlayers = [];
+  var _friendJobQueue = [];
+  var _friendJobRunning = false;
+  var _steamInfo = { enabled: false, state: "disabled", name: "" };
+
+  var DEFAULT_AVATARS = [
+    "battery",
+    "blackjack",
+    "firebreak",
+    "nomad",
+    "outrider",
+    "prophet",
+    "reaper",
+    "ruin",
+    "seraph",
+    "spectre",
+  ];
+
+  var COPY_ICON =
+    '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></svg>';
+  var friendsSearchInput = document.getElementById("friendsSearchInput");
+
+  function defaultAvatar(id) {
+    var text = String(id || "0");
+    var hash = 0;
+    for (var i = 0; i < text.length; i++) {
+      hash = (hash * 31 + text.charCodeAt(i)) % 2147483647;
+    }
+    return "avatars/" + DEFAULT_AVATARS[hash % DEFAULT_AVATARS.length] + ".jpg";
+  }
+
+  function avatarHtml(id, url) {
+    var src = url || defaultAvatar(id);
+    return (
+      '<div class="friend-avatar has-image"><img src="' +
+      escapeHtml(src) +
+      '" alt="" data-fallback="' +
+      escapeHtml(defaultAvatar(id)) +
+      '" /></div>'
+    );
+  }
+
+  function wireAvatarFallbacks(root) {
+    var images = root.querySelectorAll("img[data-fallback]");
+    for (var i = 0; i < images.length; i++) {
+      images[i].onerror = function () {
+        var fallback = this.getAttribute("data-fallback");
+        if (fallback && this.getAttribute("src") !== fallback) {
+          this.setAttribute("src", fallback);
+        }
+      };
+    }
+  }
+
+  function copyText(text, message) {
+    try {
+      if (window.clipboardData) window.clipboardData.setData("Text", text);
+      else if (navigator.clipboard) navigator.clipboard.writeText(text);
+      showToast(message);
+    } catch (e) {}
+  }
+
+  function readPlayerNameSafe() {
+    try {
+      var ex = getExternal();
+      if (ex && ex.readPlayerName) return ex.readPlayerName() || "";
+    } catch (e) {}
+    return "";
+  }
 
   function loadFriendIdentity() {
     try {
@@ -4346,7 +4997,26 @@
       var nameEl = document.getElementById("friendIdentityName");
       var codeEl = document.getElementById("friendIdentityCode");
       var copyBtn = document.getElementById("friendCodeCopyBtn");
-      if (nameEl && identity.name) nameEl.textContent = identity.name;
+      var avatarEl = document.getElementById("friendIdentityAvatar");
+      var steamEl = document.getElementById("friendIdentitySteam");
+      if (nameEl)
+        nameEl.textContent = readPlayerNameSafe() || "Your BOIII identity";
+      if (avatarEl) {
+        avatarEl.className = "friend-avatar friend-avatar-lg has-image";
+        avatarEl.innerHTML =
+          '<img src="' +
+          escapeHtml(_selfAvatar || defaultAvatar(code)) +
+          '" alt="" data-fallback="' +
+          escapeHtml(defaultAvatar(code)) +
+          '" />';
+        wireAvatarFallbacks(avatarEl);
+      }
+      if (steamEl) {
+        steamEl.hidden = !(_steamInfo.enabled && _steamInfo.name);
+        steamEl.textContent = _steamInfo.name
+          ? "Steam: " + _steamInfo.name
+          : "";
+      }
       if (codeEl) codeEl.textContent = code || "Unavailable";
       if (copyBtn) {
         copyBtn.disabled = !code;
@@ -4363,6 +5033,19 @@
         if (raw && typeof raw === "string" && raw.length > 0) {
           _friendsData = JSON.parse(raw);
           if (!Array.isArray(_friendsData)) _friendsData = [];
+          var ownCode = "";
+          try {
+            ownCode = String(
+              JSON.parse(ex.readFriendIdentity() || "{}").friend_code || ""
+            );
+          } catch (e) {}
+          if (ownCode) {
+            var others = [];
+            for (var i = 0; i < _friendsData.length; i++)
+              if (String(_friendsData[i].steam_id) !== ownCode)
+                others.push(_friendsData[i]);
+            _friendsData = others;
+          }
         } else {
           _friendsData = [];
         }
@@ -4373,43 +5056,318 @@
     renderFriendsList();
   }
 
-  function renderFriendsList() {
-    var list = document.getElementById("friendsList");
-    var countEl = document.getElementById("friendsCount");
-    if (!list) return;
-    if (countEl)
-      countEl.textContent =
-        _friendsData.length +
-        " friend" +
-        (_friendsData.length !== 1 ? "s" : "");
+  function presenceOf(sid) {
+    var pres = _friendPresence[sid] || {};
+    var state = pres.state || "offline";
+    return {
+      state: state,
+      secret: pres.secret || "",
+      text:
+        state === "joinable"
+          ? "In a party you can join"
+          : state === "online"
+            ? "Online"
+            : "Offline",
+    };
+  }
 
-    if (_friendsData.length === 0) {
+  function friendItemHtml(f) {
+    var sid = f.steam_id !== undefined ? String(f.steam_id) : "";
+    var nm = f.name || "Unknown";
+    var pres = presenceOf(sid);
+    return (
+      '<div class="friend-item is-' +
+      pres.state +
+      '" data-steamid="' +
+      escapeHtml(sid) +
+      '"><div class="friend-avatar-wrap">' +
+      avatarHtml(sid, _friendAvatars[sid]) +
+      '<span class="friend-presence-dot is-' +
+      pres.state +
+      '"></span></div><div class="friend-info"><div class="friend-name">' +
+      escapeHtml(nm) +
+      '</div><div class="friend-steamid friend-status-text is-' +
+      pres.state +
+      '">' +
+      escapeHtml(pres.text) +
+      "</div></div>" +
+      (pres.state === "joinable" && pres.secret
+        ? '<button type="button" class="btn btn-primary btn-sm friend-join-btn" data-secret="' +
+          escapeHtml(pres.secret) +
+          '" data-name="' +
+          escapeHtml(nm) +
+          '">Join</button>'
+        : "") +
+      '<button type="button" class="btn btn-icon btn-sm friend-copy-btn" data-copy-sid="' +
+      escapeHtml(sid) +
+      '" title="Copy friend code">' +
+      COPY_ICON +
+      '</button><button type="button" class="btn btn-icon btn-sm btn-remove friend-remove-btn" data-remove-sid="' +
+      escapeHtml(sid) +
+      '" data-remove-name="' +
+      escapeHtml(nm) +
+      '" title="Remove friend">' +
+      TRASH_ICON +
+      "</button></div>"
+    );
+  }
+
+  function loadRecentPlayers() {
+    var ex = getExternal();
+    try {
+      _recentPlayers =
+        ex && ex.readRecentPlayers
+          ? JSON.parse(ex.readRecentPlayers() || "[]")
+          : [];
+    } catch (e) {
+      _recentPlayers = [];
+    }
+    if (!Array.isArray(_recentPlayers)) _recentPlayers = [];
+    var recentCount = document.getElementById("recentCount");
+    if (recentCount) recentCount.textContent = String(_recentPlayers.length);
+  }
+
+  function timeAgo(seconds) {
+    var minutes = Math.max(
+      0,
+      Math.floor((new Date().getTime() / 1000 - seconds) / 60)
+    );
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return minutes + "m ago";
+    if (minutes < 1440) return Math.floor(minutes / 60) + "h ago";
+    return Math.floor(minutes / 1440) + "d ago";
+  }
+
+  function requestStateOf(sid) {
+    for (var i = 0; i < _friendRequests.incoming.length; i++)
+      if (String(_friendRequests.incoming[i].id) === sid) return "incoming";
+    for (var o = 0; o < _friendRequests.outgoing.length; o++)
+      if (String(_friendRequests.outgoing[o].id) === sid) return "outgoing";
+    return "";
+  }
+
+  function isFriendCode(sid) {
+    for (var i = 0; i < _friendsData.length; i++)
+      if (String(_friendsData[i].steam_id) === sid) return true;
+    return false;
+  }
+
+  function renderRecentList(list, query) {
+    var onlineEl = document.getElementById("friendsOnlineCount");
+    if (onlineEl) onlineEl.textContent = "";
+    if (_recentPlayers.length === 0) {
       list.innerHTML =
-        '<div class="friends-empty"><div class="friends-empty-icon">&#128100;</div><div class="friends-empty-text">No friends added yet</div></div>';
+        '<div class="friends-empty"><div class="friends-empty-text">No recent players</div><div class="friends-empty-sub">Players you meet in matches show up here.</div></div>';
       return;
     }
 
     var html = "";
+    for (var i = 0; i < _recentPlayers.length; i++) {
+      var p = _recentPlayers[i];
+      var sid = String(p.steam_id);
+      var nm = p.name || "Unknown";
+      if (
+        query &&
+        nm.toLowerCase().indexOf(query) === -1 &&
+        sid.indexOf(query) === -1
+      )
+        continue;
+      var state = presenceOf(sid).state === "offline" ? "offline" : "online";
+      var request = requestStateOf(sid);
+      var action;
+      if (isFriendCode(sid)) action = '<span class="recent-tag">Friend</span>';
+      else if (request === "outgoing")
+        action = '<span class="recent-tag">Requested</span>';
+      else if (request === "incoming")
+        action =
+          '<button type="button" class="btn btn-primary btn-sm recent-action-btn" data-action="accept" data-id="' +
+          escapeHtml(sid) +
+          '">Accept</button>';
+      else
+        action =
+          '<button type="button" class="btn btn-sm recent-action-btn" data-action="send" data-id="' +
+          escapeHtml(sid) +
+          '">Add friend</button>';
+      html +=
+        '<div class="friend-item is-' +
+        state +
+        '"><div class="friend-avatar-wrap">' +
+        avatarHtml(sid, _friendAvatars[sid]) +
+        '<span class="friend-presence-dot is-' +
+        state +
+        '"></span></div><div class="friend-info"><div class="friend-name">' +
+        escapeHtml(nm) +
+        '</div><div class="friend-steamid friend-status-text is-' +
+        state +
+        '">' +
+        (state === "online" ? "Online &middot; " : "") +
+        "Played " +
+        escapeHtml(timeAgo(p.last_seen || 0)) +
+        "</div></div>" +
+        action +
+        '<button type="button" class="btn btn-icon btn-sm friend-copy-btn" data-copy-sid="' +
+        escapeHtml(sid) +
+        '" title="Copy friend code">' +
+        COPY_ICON +
+        "</button></div>";
+    }
+
+    list.innerHTML =
+      html ||
+      '<div class="friends-empty"><div class="friends-empty-text">No matches</div><div class="friends-empty-sub">No recent player matches that search.</div></div>';
+    wireAvatarFallbacks(list);
+
+    var copyBtns = list.querySelectorAll(".friend-copy-btn");
+    for (var ci = 0; ci < copyBtns.length; ci++) {
+      copyBtns[ci].onclick = function () {
+        copyText(
+          this.getAttribute("data-copy-sid") || "",
+          "Friend code copied"
+        );
+      };
+    }
+
+    var actionBtns = list.querySelectorAll(".recent-action-btn");
+    for (var ai = 0; ai < actionBtns.length; ai++) {
+      actionBtns[ai].onclick = function () {
+        var action = this.getAttribute("data-action");
+        this.disabled = true;
+        startFriendJob(action, this.getAttribute("data-id"), function (last) {
+          if (last.status === "ok" && action === "send")
+            showToast("Friend request sent");
+          else if (
+            last.status === "accepted" ||
+            (last.status === "ok" && action === "accept")
+          )
+            showToast("You're now friends");
+          else if (last.status === "")
+            showMessage(
+              "Friends",
+              "Couldn't reach the master server. Try again later."
+            );
+          else if (last.status !== "ok")
+            showMessage(
+              "Friends",
+              FRIEND_RESULT_MESSAGES[last.status] ||
+                "Something went wrong. Try again."
+            );
+        });
+      };
+    }
+  }
+
+  function renderFriendsList() {
+    var list = document.getElementById("friendsList");
+    var countEl = document.getElementById("friendsCount");
+    var onlineEl = document.getElementById("friendsOnlineCount");
+    if (!list) return;
+    if (countEl) countEl.textContent = String(_friendsData.length);
+
+    if (_friendsTab === "recent") {
+      renderRecentList(
+        list,
+        friendsSearchInput
+          ? friendsSearchInput.value.replace(/^\s+|\s+$/g, "").toLowerCase()
+          : ""
+      );
+      return;
+    }
+
+    if (_friendsData.length === 0) {
+      if (onlineEl) onlineEl.textContent = "";
+      list.innerHTML =
+        '<div class="friends-empty"><div class="friends-empty-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M16 11h6M19 8v6" /></svg></div><div class="friends-empty-text">No friends yet</div><div class="friends-empty-sub">Send a request with a friend code or a player name.</div></div>';
+      return;
+    }
+
+    var query = friendsSearchInput
+      ? friendsSearchInput.value.replace(/^\s+|\s+$/g, "").toLowerCase()
+      : "";
+    var groups = { joinable: [], online: [], offline: [] };
+    var onlineCount = 0;
     for (var i = 0; i < _friendsData.length; i++) {
       var f = _friendsData[i];
       var sid = f.steam_id !== undefined ? String(f.steam_id) : "";
+      var state = presenceOf(sid).state;
+      if (state !== "offline") onlineCount++;
       var nm = f.name || "Unknown";
-      html += '<div class="friend-item" data-steamid="' + sid + '">';
-      html += '<div class="friend-icon">&#128100;</div>';
-      html += '<div class="friend-info">';
-      html +=
-        '<div class="friend-name">' +
-        nm.replace(/</g, "&lt;").replace(/>/g, "&gt;") +
-        "</div>";
-      html += '<div class="friend-steamid">' + sid + "</div>";
-      html += "</div>";
-      html +=
-        '<button type="button" class="friend-remove-btn" data-remove-sid="' +
-        sid +
-        '" title="Remove">&times;</button>';
-      html += "</div>";
+      if (
+        query &&
+        nm.toLowerCase().indexOf(query) === -1 &&
+        sid.indexOf(query) === -1
+      )
+        continue;
+      groups[state].push(f);
     }
-    list.innerHTML = html;
+    if (onlineEl)
+      onlineEl.textContent = onlineCount > 0 ? onlineCount + " online" : "";
+
+    var sections = [
+      ["joinable", "Joinable"],
+      ["online", "Online"],
+      ["offline", "Offline"],
+    ];
+    var html = "";
+    for (var s = 0; s < sections.length; s++) {
+      var entries = groups[sections[s][0]];
+      if (entries.length === 0) continue;
+      entries.sort(function (a, b) {
+        return String(a.name || "").toLowerCase() <
+          String(b.name || "").toLowerCase()
+          ? -1
+          : 1;
+      });
+      html +=
+        '<div class="friends-section-title">' +
+        sections[s][1] +
+        " &middot; " +
+        entries.length +
+        "</div>";
+      for (var e = 0; e < entries.length; e++)
+        html += friendItemHtml(entries[e]);
+    }
+
+    list.innerHTML =
+      html ||
+      '<div class="friends-empty"><div class="friends-empty-text">No matches</div><div class="friends-empty-sub">No friend matches that search.</div></div>';
+    wireAvatarFallbacks(list);
+
+    var joinBtns = list.querySelectorAll(".friend-join-btn");
+    for (var ji = 0; ji < joinBtns.length; ji++) {
+      joinBtns[ji].onclick = function () {
+        var secret = this.getAttribute("data-secret") || "";
+        var who = this.getAttribute("data-name") || "your friend";
+        showConfirm(
+          "Join " + escapeHtml(who),
+          "Start the game and join <strong>" +
+            escapeHtml(who) +
+            "</strong>'s party?",
+          function () {
+            var ex = getExternal();
+            if (
+              !ex ||
+              !ex.setPendingJoin ||
+              ex.setPendingJoin(secret) !== "ok"
+            ) {
+              showMessage("Join", "Couldn't join this party.");
+              return;
+            }
+            document.getElementById("playBtn").click();
+          },
+          "Join"
+        );
+      };
+    }
+
+    var copyBtns = list.querySelectorAll(".friend-copy-btn");
+    for (var ci = 0; ci < copyBtns.length; ci++) {
+      copyBtns[ci].onclick = function () {
+        copyText(
+          this.getAttribute("data-copy-sid") || "",
+          "Friend code copied"
+        );
+      };
+    }
 
     var removeBtns = list.querySelectorAll(".friend-remove-btn");
     for (var ri = 0; ri < removeBtns.length; ri++) {
@@ -4417,69 +5375,584 @@
         btn.onclick = function () {
           var sid = btn.getAttribute("data-remove-sid");
           if (!sid) return;
-          try {
-            var ex = getExternal();
-            if (ex && ex.removeFriend) {
-              ex.removeFriend(sid);
-            }
-          } catch (e) {}
-          _friendsData = _friendsData.filter(function (f) {
-            return String(f.steam_id) !== sid;
-          });
-          renderFriendsList();
+          showConfirm(
+            "Remove friend",
+            "Remove <strong>" +
+              escapeHtml(btn.getAttribute("data-remove-name") || sid) +
+              "</strong> from your friends? You'll also be removed from their list.",
+            function () {
+              try {
+                var ex = getExternal();
+                if (ex && ex.removeFriend) ex.removeFriend(sid);
+              } catch (e) {}
+              _friendsData = _friendsData.filter(function (f) {
+                return String(f.steam_id) !== sid;
+              });
+              renderFriendsList();
+              startFriendJob("remove", sid);
+            },
+            "Remove"
+          );
         };
       })(removeBtns[ri]);
+    }
+  }
+
+  if (friendsSearchInput) friendsSearchInput.oninput = renderFriendsList;
+
+  var FRIEND_RESULT_MESSAGES = {
+    exists: "You already sent this player a friend request.",
+    self: "That's your own friend code.",
+    limit: "Too many pending friend requests. Try again later.",
+    missing: "That friend request is no longer available.",
+    expired: "The master server didn't accept the request in time. Try again.",
+    invalid: "The master server rejected the request.",
+    badkey:
+      "Your identity key couldn't be used to sign the request. Restart the launcher. If it keeps happening, make sure your antivirus isn't blocking %LOCALAPPDATA%\\boiii\\user.",
+    badsig:
+      "The master server couldn't verify your identity. Restart the launcher. If it keeps happening, make sure your antivirus isn't blocking %LOCALAPPDATA%\\boiii\\user.",
+    badid:
+      "That friend code isn't valid. Copy it again and make sure no digits are missing.",
+    notfound:
+      "No online player has that name. They need the launcher or game open, or you can use their friend code.",
+    ambiguous:
+      "More than one online player has that name. Use their friend code instead.",
+  };
+
+  function startFriendJob(action, target, done) {
+    _friendJobQueue.push({ action: action, target: target, done: done });
+    runNextFriendJob();
+  }
+
+  function runNextFriendJob() {
+    if (_friendJobRunning || _friendJobQueue.length === 0) return;
+    var ex = getExternal();
+    if (!ex || !ex.friendRequestsStart) {
+      _friendJobQueue = [];
+      return;
+    }
+    var job = _friendJobQueue.shift();
+    var started = "";
+    try {
+      started = ex.friendRequestsStart(
+        job.action,
+        job.target ? String(job.target) : "0"
+      );
+    } catch (e) {}
+    if (started === "busy") {
+      _friendJobQueue.unshift(job);
+      setTimeout(runNextFriendJob, 500);
+      return;
+    }
+    if (started !== "ok") {
+      if (job.done) job.done({ status: "invalid" });
+      runNextFriendJob();
+      return;
+    }
+    _friendJobRunning = true;
+    pollFriendJob(job);
+  }
+
+  function pollFriendJob(job) {
+    setTimeout(function () {
+      var state = {};
+      try {
+        state = JSON.parse(getExternal().friendRequestsState() || "{}");
+      } catch (e) {}
+      if (state.busy) {
+        pollFriendJob(job);
+        return;
+      }
+      _friendJobRunning = false;
+      applyFriendState(state);
+      if (job.done) job.done(state.last || {});
+      runNextFriendJob();
+    }, 400);
+  }
+
+  function applyFriendState(state) {
+    if (state.ok) {
+      _friendRequests.incoming = state.incoming || [];
+      _friendRequests.outgoing = state.outgoing || [];
+    }
+    if (state.presence) _friendPresence = state.presence;
+    if (state.avatars) _friendAvatars = state.avatars;
+    if (
+      typeof state.selfAvatar === "string" &&
+      state.selfAvatar !== _selfAvatar
+    ) {
+      _selfAvatar = state.selfAvatar;
+      loadFriendIdentity();
+    }
+    if (state.changed) loadFriendsList();
+    else renderFriendsList();
+    renderFriendRequests();
+  }
+
+  function syncFriendRequests() {
+    if (_friendJobRunning || _friendJobQueue.length > 0) return;
+    startFriendJob("sync", "0");
+  }
+
+  function renderFriendRequests() {
+    var list = document.getElementById("friendRequestsList");
+    var countEl = document.getElementById("friendRequestsCount");
+    var badge = document.getElementById("friendRequestsBadge");
+    var incoming = _friendRequests.incoming;
+    var outgoing = _friendRequests.outgoing;
+
+    if (countEl) countEl.textContent = String(incoming.length);
+    if (badge) {
+      badge.textContent = incoming.length > 9 ? "9+" : String(incoming.length);
+      badge.className = "nav-badge" + (incoming.length > 0 ? " visible" : "");
+    }
+    if (!list) return;
+
+    if (incoming.length === 0 && outgoing.length === 0) {
+      list.innerHTML =
+        '<div class="friend-request-empty">No pending friend requests.</div>';
+      return;
+    }
+
+    var html = "";
+    for (var i = 0; i < incoming.length; i++) {
+      var inc = incoming[i];
+      html +=
+        '<div class="friend-request-item">' +
+        avatarHtml(inc.id, _friendAvatars[inc.id]) +
+        '<div class="friend-info"><div class="friend-name">' +
+        escapeHtml(inc.name || "Unknown") +
+        '</div><div class="friend-steamid">Wants to add you</div></div>' +
+        '<button type="button" class="btn btn-primary btn-sm friend-request-btn" data-action="accept" data-id="' +
+        escapeHtml(inc.id) +
+        '">Accept</button><button type="button" class="btn btn-sm friend-request-btn" data-action="decline" data-id="' +
+        escapeHtml(inc.id) +
+        '">Decline</button></div>';
+    }
+    for (var o = 0; o < outgoing.length; o++) {
+      var out = outgoing[o];
+      html +=
+        '<div class="friend-request-item">' +
+        avatarHtml(out.id, _friendAvatars[out.id]) +
+        '<div class="friend-info"><div class="friend-name">' +
+        escapeHtml(out.name || out.id) +
+        '</div><div class="friend-steamid">Request sent</div></div>' +
+        '<button type="button" class="btn btn-sm friend-request-btn" data-action="cancel" data-id="' +
+        escapeHtml(out.id) +
+        '">Cancel</button></div>';
+    }
+    list.innerHTML = html;
+    wireAvatarFallbacks(list);
+
+    var buttons = list.querySelectorAll(".friend-request-btn");
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].onclick = function () {
+        var action = this.getAttribute("data-action");
+        var id = this.getAttribute("data-id");
+        this.disabled = true;
+        startFriendJob(action, id, function (last) {
+          if (last.status === "") {
+            showMessage(
+              "Friends",
+              "Couldn't reach the master server. Try again later."
+            );
+          } else if (action === "accept" && last.status === "ok") {
+            showToast("Friend added");
+          } else if (last.status && last.status !== "ok") {
+            showMessage(
+              "Friends",
+              FRIEND_RESULT_MESSAGES[last.status] ||
+                "Something went wrong. Try again."
+            );
+          }
+        });
+      };
     }
   }
 
   var friendAddBtn = document.getElementById("friendAddBtn");
   if (friendAddBtn) {
     friendAddBtn.onclick = function () {
-      var nameInput = document.getElementById("friendNameInput");
       var sidInput = document.getElementById("friendCodeInput");
-      if (!nameInput || !sidInput) return;
+      if (!sidInput) return;
 
-      var name = nameInput.value.replace(/^\s+|\s+$/g, "");
       var sid = sidInput.value.replace(/^\s+|\s+$/g, "");
-
-      if (!name || !sid) {
-        showMessage(
-          "Add Friend",
-          "Please enter both a display name and a BOIII Friend Code."
-        );
+      if (!sid) {
+        showMessage("Add Friend", "Enter a friend code or a player name.");
         return;
       }
-      if (!/^\d{5,20}$/.test(sid)) {
-        showMessage("Add Friend", "BOIII Friend Code must be a numeric value.");
-        return;
+      var byCode = /^\d{5,20}$/.test(sid);
+      for (var i = 0; i < _friendsData.length; i++) {
+        var known = _friendsData[i];
+        if (
+          (byCode && String(known.steam_id) === sid) ||
+          (!byCode &&
+            String(known.name || "").toLowerCase() === sid.toLowerCase())
+        ) {
+          showMessage("Add Friend", "This player is already your friend.");
+          return;
+        }
       }
 
-      try {
-        var ex = getExternal();
-        if (ex && ex.addFriend) {
-          var result = ex.addFriend(sid, name);
-          if (result === "duplicate") {
-            showMessage(
-              "Add Friend",
-              "This BOIII Friend Code is already in your friends list."
-            );
-            return;
-          } else if (result === "error") {
-            showMessage(
-              "Add Friend",
-              "Failed to add friend. Please check the inputs."
-            );
+      friendAddBtn.disabled = true;
+      startFriendJob(byCode ? "send" : "sendname", sid, function (last) {
+        friendAddBtn.disabled = false;
+        if (last.status === "ok") {
+          sidInput.value = "";
+          showToast("Friend request sent");
+        } else if (last.status === "accepted") {
+          sidInput.value = "";
+          showToast("You're now friends");
+        } else if (last.status === "") {
+          showMessage(
+            "Add Friend",
+            "Couldn't reach the master server. Try again later."
+          );
+        } else {
+          showMessage(
+            "Add Friend",
+            FRIEND_RESULT_MESSAGES[last.status] ||
+              "Couldn't send the friend request."
+          );
+        }
+      });
+    };
+    var fc = document.getElementById("friendCodeInput");
+    if (fc)
+      fc.onkeydown = function (e) {
+        if ((e.keyCode || e.which) === 13) friendAddBtn.click();
+      };
+  }
+
+  var STEAM_STATUS_TEXT = {
+    synced: "Your friend code follows your Steam account to any PC.",
+    empty: "Your identity gets saved to Steam Cloud when you start the game.",
+    different:
+      "Your Steam account has another identity saved. You can switch to it in Settings.",
+    no_steam: "Steam isn't running right now.",
+    not_owned: "Black Ops III isn't on this Steam account.",
+  };
+
+  function loadSteamIdentity() {
+    var ex = getExternal();
+    var homeBtn = document.getElementById("homeSteamBtn");
+    if (!ex || !ex.getSteamIdentity) {
+      if (homeBtn) homeBtn.hidden = true;
+      return;
+    }
+    try {
+      _steamInfo = JSON.parse(ex.getSteamIdentity() || "{}");
+    } catch (e) {
+      _steamInfo = { enabled: false, state: "disabled", name: "" };
+    }
+    if (homeBtn) {
+      homeBtn.hidden = false;
+      homeBtn.className =
+        "btn btn-steam" + (_steamInfo.enabled ? " is-connected" : "");
+      homeBtn.title = _steamInfo.enabled
+        ? (STEAM_STATUS_TEXT[_steamInfo.state] || "Steam connected") +
+          " Click to disconnect."
+        : "Use the same friend code on every PC, and join friends from Steam.";
+    }
+    var homeText = document.getElementById("homeSteamText");
+    if (homeText)
+      homeText.textContent = _steamInfo.enabled
+        ? _steamInfo.name || "Steam"
+        : "Connect Steam";
+    renderIdentitySetting();
+    loadFriendIdentity();
+  }
+
+  function switchIdentity(action, done) {
+    var ex = getExternal();
+    var ok =
+      ex && ex.steamIdentityAction && ex.steamIdentityAction(action) === "ok";
+    _selfAvatar = "";
+    loadSteamIdentity();
+    loadFriendsList();
+    syncFriendRequests();
+    if (ok)
+      showToast(
+        action === "use"
+          ? "Now using your Steam identity"
+          : "Now using this PC's identity"
+      );
+    else showMessage("Identity", "Couldn't switch identity. Try again.");
+    if (done) done(ok);
+  }
+
+  function renderIdentitySetting() {
+    var section = document.getElementById("settingsIdentitySection");
+    if (!section) return;
+    var label = document.getElementById("settingsIdentityLabel");
+    var desc = document.getElementById("settingsIdentityDesc");
+    var btn = document.getElementById("settingsIdentityBtn");
+    var mode = "";
+    if (_steamInfo.enabled && _steamInfo.state === "different") mode = "use";
+    else if (
+      _steamInfo.enabled &&
+      _steamInfo.state === "synced" &&
+      _steamInfo.hasLocal
+    )
+      mode = "local";
+    section.hidden = !mode;
+    if (!mode) return;
+    if (mode === "use") {
+      label.textContent = "Using this PC's identity";
+      desc.textContent =
+        "Your Steam account has a different identity saved from another PC. Switching changes your friend code and your progress on servers.";
+      btn.textContent = "Use Steam identity";
+    } else {
+      label.textContent = "Using your Steam identity";
+      desc.textContent =
+        "This PC's previous identity is still saved here. You can switch back to it any time.";
+      btn.textContent = "Switch back";
+    }
+    btn.onclick = function () {
+      showConfirm(
+        "Switch identity",
+        mode === "use"
+          ? "Your friend code and server progress will change to the ones saved on your Steam account. This PC's identity stays saved, and you can switch back here."
+          : "Your friend code and server progress will change back to this PC's identity. Your Steam identity stays on your Steam account.",
+        function () {
+          switchIdentity(mode);
+        },
+        "Switch"
+      );
+    };
+  }
+
+  function setSteamStep(name, state) {
+    var step = document.querySelector('.steam-step[data-step="' + name + '"]');
+    if (!step) return;
+    step.className = "steam-step" + (state ? " is-" + state : "");
+  }
+
+  function openSteamPopup() {
+    var popup = document.getElementById("steamPopup");
+    if (!popup) return;
+    var benefits = document.getElementById("steamBenefits");
+    var steps = document.getElementById("steamSteps");
+    var result = document.getElementById("steamResult");
+    var connectBtn = document.getElementById("steamPopupConnect");
+    var cancelBtn = document.getElementById("steamPopupCancel");
+    var busy = false;
+
+    benefits.hidden = false;
+    steps.hidden = true;
+    result.textContent = "";
+    connectBtn.style.display = "";
+    connectBtn.disabled = false;
+    connectBtn.lastChild.textContent = "Connect Steam";
+    cancelBtn.textContent = "Not now";
+    setSteamStep("steam", "");
+    setSteamStep("owner", "");
+    setSteamStep("identity", "");
+    popup.classList.add("active");
+
+    function close() {
+      if (busy) return;
+      popup.classList.remove("active");
+    }
+    cancelBtn.onclick = close;
+    document.getElementById("steamPopupClose").onclick = close;
+    popup.onclick = function (e) {
+      if (e.target === popup) close();
+    };
+
+    function finish(message) {
+      busy = false;
+      result.textContent = message;
+      cancelBtn.textContent = "Close";
+      loadSteamIdentity();
+      syncFriendRequests();
+    }
+
+    connectBtn.onclick = function () {
+      if (busy) return;
+      busy = true;
+      connectBtn.disabled = true;
+      benefits.hidden = true;
+      steps.hidden = false;
+      setSteamStep("steam", "active");
+
+      var deadline = Date.now() + 90000;
+      var waited = false;
+      var attempt = function () {
+        var response = {};
+        try {
+          response = JSON.parse(getExternal().steamConnect() || "{}");
+        } catch (e) {
+          response = { status: "no_steam" };
+        }
+
+        var waiting = {
+          starting: "Starting Steam...",
+          signed_out:
+            "Waiting for Steam to be ready. Sign in if it asks you to...",
+        };
+        if (
+          waiting[response.status] ||
+          (waited && response.status === "no_steam")
+        ) {
+          if (Date.now() < deadline) {
+            waited = true;
+            result.textContent =
+              waiting[response.status] || "Connecting to Steam...";
+            setTimeout(attempt, 2000);
             return;
           }
         }
-      } catch (e) {
-        showMessage("Add Friend", "An error occurred while adding the friend.");
+
+        var failures = {
+          not_installed:
+            "Steam isn't installed on this PC. Install Steam, then try again.",
+          starting:
+            "Steam didn't finish starting. Open Steam, sign in, then try again.",
+          signed_out:
+            "Steam is open but the launcher couldn't connect to it. Make sure you're signed in, then try again.",
+          elevated:
+            "Steam is running as administrator, so the launcher can't talk to it. Restart Steam normally (not as administrator), then try again.",
+          no_steam:
+            "Couldn't connect to Steam. Make sure Steam is open and signed in, then try again.",
+        };
+        if (failures[response.status]) {
+          setSteamStep("steam", "failed");
+          connectBtn.disabled = false;
+          finish(failures[response.status]);
+          return;
+        }
+        result.textContent = "";
+
+        setSteamStep("steam", "done");
+        setSteamStep("owner", "active");
+        setTimeout(function () {
+          if (response.status === "not_owned") {
+            setSteamStep("owner", "failed");
+            finish(
+              "Black Ops III isn't on this Steam account, so Steam features stay off. Everything else works as normal."
+            );
+            return;
+          }
+
+          setSteamStep("owner", "done");
+          setSteamStep("identity", "active");
+          setTimeout(function () {
+            setSteamStep("identity", "done");
+            connectBtn.style.display = "none";
+            var who = response.name ? " as " + response.name : "";
+            var messages = {
+              synced:
+                "Connected" +
+                who +
+                ". Your friend code already follows your Steam account.",
+              uploaded:
+                "Connected" +
+                who +
+                ". Your friend code is now saved to your Steam account.",
+              switched:
+                "Connected" +
+                who +
+                ". Switched to the identity saved on your Steam account. This PC's old one is backed up.",
+              local:
+                "Connected" +
+                who +
+                ". Steam Cloud isn't available for Black Ops III, so your friend code stays on this PC.",
+            };
+            if (response.identity === "different") {
+              finish(
+                "Connected" +
+                  who +
+                  ". Your Steam account already has an identity saved from another PC. Switch to it, or keep this PC's identity. Your progress on servers is tied to the identity you use. You can change this later in Settings."
+              );
+              cancelBtn.textContent = "Keep this PC's";
+              connectBtn.style.display = "";
+              connectBtn.disabled = false;
+              connectBtn.lastChild.textContent = "Use Steam identity";
+              connectBtn.onclick = function () {
+                switchIdentity("use", function () {
+                  popup.classList.remove("active");
+                });
+              };
+              return;
+            }
+            finish(messages[response.identity] || "Connected" + who + ".");
+          }, 600);
+        }, 600);
+      };
+      setTimeout(attempt, 400);
+    };
+  }
+
+  var homeSteamBtn = document.getElementById("homeSteamBtn");
+  if (homeSteamBtn) {
+    homeSteamBtn.onclick = function () {
+      if (!_steamInfo || !_steamInfo.enabled) {
+        openSteamPopup();
         return;
       }
-
-      nameInput.value = "";
-      sidInput.value = "";
-      loadFriendsList();
+      var state = _steamInfo.state;
+      var usingSteam = state === "synced";
+      var canLocal = usingSteam && _steamInfo.hasLocal;
+      var canSteam = state === "different";
+      var note = "";
+      if (usingSteam && !canLocal)
+        note = "This PC already uses the identity saved on your Steam account.";
+      else if (canSteam)
+        note =
+          "Your Steam account has a different identity saved from another PC. Switching changes your friend code and server progress.";
+      else if (!usingSteam)
+        note =
+          "No identity is saved on your Steam account yet, so this PC's identity is used.";
+      var toggle =
+        '<div class="identity-toggle-label">Identity in use</div>' +
+        '<div class="identity-toggle">' +
+        '<button type="button" class="btn btn-sm' +
+        (usingSteam ? "" : " btn-primary") +
+        '" data-identity="local"' +
+        (!usingSteam || canLocal ? "" : " disabled") +
+        ">This PC</button>" +
+        '<button type="button" class="btn btn-sm' +
+        (usingSteam ? " btn-primary" : "") +
+        '" data-identity="use"' +
+        (usingSteam || canSteam ? "" : " disabled") +
+        ">Steam</button></div>" +
+        (note
+          ? '<div class="identity-toggle-note">' + escapeHtml(note) + "</div>"
+          : "") +
+        '<div class="identity-toggle-note">Disconnecting turns off Steam invites and your Steam picture. Your friend code stays the same on this PC.</div>';
+      showConfirm(
+        "Steam account" + (_steamInfo.name ? " · " + _steamInfo.name : ""),
+        toggle,
+        function () {
+          var ex = getExternal();
+          if (ex && ex.steamDisconnect) ex.steamDisconnect();
+          _selfAvatar = "";
+          loadSteamIdentity();
+          syncFriendRequests();
+        },
+        "Disconnect"
+      );
+      var body = document.getElementById("confirmPopupBody");
+      var buttons = body ? body.querySelectorAll("[data-identity]") : [];
+      for (var i = 0; i < buttons.length; i++) {
+        buttons[i].onclick = function () {
+          if (this.disabled || this.className.indexOf("btn-primary") >= 0)
+            return;
+          var action = this.getAttribute("data-identity");
+          document.getElementById("confirmPopup").classList.remove("active");
+          showConfirm(
+            "Switch identity",
+            action === "use"
+              ? "Your friend code and server progress will change to the ones saved on your Steam account. This PC's identity stays saved, and you can switch back."
+              : "Your friend code and server progress will change back to this PC's identity. Your Steam identity stays on your Steam account.",
+            function () {
+              switchIdentity(action);
+            },
+            "Switch"
+          );
+        };
+      }
     };
   }
 
@@ -4488,29 +5961,48 @@
     friendCodeCopyBtn.onclick = function () {
       var code = friendCodeCopyBtn.getAttribute("data-code") || "";
       if (!code) return;
-      try {
-        if (window.clipboardData) window.clipboardData.setData("Text", code);
-        else if (navigator.clipboard) navigator.clipboard.writeText(code);
-      } catch (e) {}
+      copyText(code, "Friend code copied");
     };
   }
 
   var origSetPage = setPage;
   setPage = function (targetPage) {
     origSetPage(targetPage);
+    if (targetPage === "settings") loadSteamIdentity();
     if (targetPage === "friends") {
+      loadRecentPlayers();
       loadFriendsList();
+      loadSteamIdentity();
+      syncFriendRequests();
     }
   };
 
+  var friendsTabs = document.querySelectorAll(".friends-tab");
+  for (var ft = 0; ft < friendsTabs.length; ft++) {
+    friendsTabs[ft].onclick = function () {
+      _friendsTab = this.getAttribute("data-friends-tab");
+      for (var t = 0; t < friendsTabs.length; t++)
+        friendsTabs[t].className =
+          "friends-tab" + (friendsTabs[t] === this ? " active" : "");
+      if (friendsSearchInput)
+        friendsSearchInput.placeholder =
+          _friendsTab === "recent" ? "Search recent players" : "Search friends";
+      if (_friendsTab === "recent") loadRecentPlayers();
+      renderFriendsList();
+    };
+  }
+
+  loadRecentPlayers();
   loadFriendsList();
-  loadFriendIdentity();
+  loadSteamIdentity();
+  renderFriendRequests();
+  setTimeout(syncFriendRequests, 1500);
   setInterval(function () {
-    if (activePage === "friends" && !document.hidden) {
-      loadFriendsList();
-      loadFriendIdentity();
-    }
-  }, 5000);
+    if (!document.hidden && activePage === "friends") syncFriendRequests();
+  }, 20000);
+  setInterval(function () {
+    if (document.hidden || activePage !== "friends") syncFriendRequests();
+  }, 60000);
 
   function versionTagFromStored(value) {
     if (!value) return value;
@@ -4522,6 +6014,9 @@
 
   function selectVersion(value, label) {
     _selectedVersion = value;
+    _versionLoaded = true;
+    window.launcherSelectedVersion = value;
+    if (window.onLauncherVersionChanged) window.onLauncherVersionChanged(value);
     if (verDropText) verDropText.textContent = label;
     if (versionOptions) {
       var opts = versionOptions.querySelectorAll(".version-selector-option");
@@ -4544,6 +6039,65 @@
     } catch (e) {}
   }
 
+  var _loadedIsBeta = null;
+  var _versionLoaded = false;
+
+  function readStoredVersion() {
+    try {
+      var stored =
+        getExternal() &&
+        getExternal().getSelectedVersion &&
+        getExternal().getSelectedVersion();
+      if (stored) return versionTagFromStored(String(stored));
+    } catch (e) {}
+    return null;
+  }
+
+  function loadedIsBeta() {
+    if (_loadedIsBeta === null) {
+      var stored = readStoredVersion();
+      if (stored) _loadedIsBeta = stored === "beta";
+    }
+    return _loadedIsBeta === true;
+  }
+  loadedIsBeta();
+
+  function pickVersion(value, label) {
+    selectVersion(value, label);
+    if ((value === "beta") === loadedIsBeta()) return;
+    try {
+      var ex = getExternal();
+      if (ex.launcherUiDiffers && String(ex.launcherUiDiffers()) === "0")
+        return;
+    } catch (e) {}
+    showConfirm(
+      "Restart launcher",
+      (value === "beta"
+        ? "The <strong>Beta</strong> has its own launcher and game files."
+        : "<strong>" +
+          escapeHtml(label) +
+          "</strong> uses the release launcher and game files.") +
+        " Restart the launcher now to load them?",
+      function () {
+        var result;
+        try {
+          result = String(getExternal().restartLauncher(value));
+        } catch (e) {
+          result = "error:" + (e && e.message ? e.message : e);
+        }
+        if (result.indexOf("error") === 0) {
+          showMessage(
+            "Restart failed",
+            "The launcher couldn't restart itself (" +
+              result.replace(/^error:?\s*/, "") +
+              "). Close it and open boiii.exe again to load the selected version."
+          );
+        }
+      },
+      "Restart"
+    );
+  }
+
   function addVersionOption(value, label, prepend) {
     if (!versionOptions) return;
     var div = document.createElement("div");
@@ -4551,7 +6105,7 @@
     div.setAttribute("data-value", value);
     div.textContent = label;
     div.onclick = function () {
-      selectVersion(value, label);
+      pickVersion(value, label);
     };
     if (prepend && versionOptions.firstChild) {
       versionOptions.insertBefore(div, versionOptions.firstChild);
@@ -4581,7 +6135,7 @@
     var defaultOpt = versionOptions.querySelector(".version-selector-option");
     if (defaultOpt) {
       defaultOpt.onclick = function () {
-        selectVersion("latest", getLatestLabel());
+        pickVersion("latest", getLatestLabel());
       };
     }
   }
@@ -4604,12 +6158,10 @@
   });
 
   try {
-    var sv =
-      getExternal() &&
-      getExternal().getSelectedVersion &&
-      getExternal().getSelectedVersion();
+    var sv = readStoredVersion();
     if (sv) {
-      _selectedVersion = versionTagFromStored(sv);
+      _selectedVersion = sv;
+      _versionLoaded = true;
 
       var initialLabel = getLatestLabel();
       if (_selectedVersion === "beta") initialLabel = "Beta (Experimental)";
@@ -4630,6 +6182,8 @@
       if (xhr.status === 200) {
         try {
           var releases = JSON.parse(xhr.responseText);
+          window.launcherReleases = releases;
+          if (window.onLauncherReleases) window.onLauncherReleases(releases);
           if (releases && Array.isArray(releases) && releases.length) {
             _latestVersionTag = releases[0].tag_name;
             var defaultOptEl = versionOptions.querySelector(
@@ -4664,15 +6218,28 @@
               }
             }
           }
-          // After loading all versions, ensure UI reflects saved selection
+          if (!_versionLoaded) {
+            var storedNow = readStoredVersion();
+            if (storedNow) {
+              _selectedVersion = storedNow;
+              _versionLoaded = true;
+            }
+          }
+          if (!_versionLoaded) return;
           var label = getLatestLabel();
           if (_selectedVersion === "beta") label = "Beta (Experimental)";
           else if (_selectedVersion !== "latest") label = _selectedVersion;
           selectVersion(_selectedVersion, label);
         } catch (e) {
+          if (window.launcherReleases === undefined) {
+            window.launcherReleases = false;
+            if (window.onLauncherReleases) window.onLauncherReleases(false);
+          }
           console.error("Error parsing releases:", e);
         }
       } else {
+        window.launcherReleases = false;
+        if (window.onLauncherReleases) window.onLauncherReleases(false);
         console.error("Error fetching releases:", xhr.status, xhr.statusText);
       }
     };
@@ -4685,16 +6252,57 @@
     url: "https://r2.ezz.lol/boiii/beta/boiii.exe",
     name: "versions/boiii-beta.exe",
   };
-  addVersionOption("beta", "Beta (Experimental)", true);
+  var betaInvite = document.getElementById("betaInvite");
+  if (betaInvite) {
+    betaInvite.onclick = function () {
+      betaInvite.hidden = true;
+      pickVersion("beta", "Beta (Experimental)");
+    };
+  }
+
+  function offerBeta() {
+    if (
+      versionOptions &&
+      !versionOptions.querySelector('[data-value="beta"]')
+    ) {
+      addVersionOption("beta", "Beta (Experimental)", true);
+    }
+    if (betaInvite)
+      betaInvite.hidden = loadedIsBeta() || _selectedVersion === "beta";
+  }
+
+  if (loadedIsBeta() || readStoredVersion() === "beta") {
+    offerBeta();
+  } else {
+    var betaXhr = new XMLHttpRequest();
+    betaXhr.open(
+      "GET",
+      "https://api.github.com/repos/Ezz-lol/boiii-free/compare/main...beta",
+      true
+    );
+    betaXhr.onreadystatechange = function () {
+      if (betaXhr.readyState !== 4) return;
+      var ahead = 1;
+      try {
+        if (betaXhr.status === 200)
+          ahead = JSON.parse(betaXhr.responseText).ahead_by;
+      } catch (e) {}
+      if (ahead > 0) offerBeta();
+    };
+    betaXhr.send();
+  }
 
   fetchReleases();
 
   var creditsPopup = document.getElementById("creditsPopup");
   var versionDisplay = document.getElementById("versionDisplay");
   if (versionDisplay && creditsPopup) {
-    versionDisplay.onclick = function () {
-      creditsPopup.classList.add("active");
-    };
+    var creditsBtn = document.getElementById("creditsBtn");
+    if (creditsBtn) {
+      creditsBtn.onclick = function () {
+        creditsPopup.classList.add("active");
+      };
+    }
     var creditsClose = creditsPopup.querySelector(".popup-close");
     if (creditsClose) {
       creditsClose.onclick = function () {

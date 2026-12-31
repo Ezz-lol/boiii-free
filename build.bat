@@ -1,24 +1,10 @@
 @echo off
 setlocal
-pushd "%~dp0"
-
-echo Generating Ninja build files...
-premake5 %* ninja 
-set "exit_code=%errorlevel%"
-if not "%exit_code%"=="0" goto :finish
-
-ninja Release_x64 -Cbuild
-set "exit_code=%errorlevel%"
-
-:finish
-echo.
-if "%exit_code%"=="0" (
-  echo Build completed successfully.
-  echo Output: build\bin\x64\Release\boiii.exe
-) else (
-  echo Build failed with exit code %exit_code%.
+where powershell >nul 2>nul
+if errorlevel 1 (
+  echo PowerShell was not found. It ships with Windows, so check that it is not blocked.
+  pause
+  exit /b 1
 )
-echo.
-popd
-pause
-exit /b %exit_code%
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" %*
+exit /b %errorlevel%

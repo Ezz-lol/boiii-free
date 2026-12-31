@@ -2,8 +2,10 @@
 
 #include <loader/component_loader.hpp>
 
+#include "command.hpp"
 #include "dvars.hpp"
 #include "scheduler.hpp"
+#include <game/utils.hpp>
 
 #include <atomic>
 #include <utils/hook.hpp>
@@ -53,7 +55,7 @@ void read_dvar_name_hashes_data(
   std::string data;
 
   if (!utils::io::read_file(path, &data)) {
-    printf("Failed to read Dvar lookup table\n");
+    game::println("Failed to read Dvar lookup table");
     return;
   }
 
@@ -111,8 +113,10 @@ void write_archive_dvars() {
     }
   }
 
-  if (!config_buffer.empty()) {
-    utils::io::write_file(CONFIG_FILE_PATH, config_buffer);
+  if (!config_buffer.empty() &&
+      !utils::io::write_file(CONFIG_FILE_PATH, config_buffer)) {
+    game::println("[Dvars] Failed to save archived dvars to '{}'",
+                  CONFIG_FILE_PATH);
   }
 }
 
@@ -129,13 +133,42 @@ void schedule_dvar_write() {
       scheduler::pipeline::main, 10s);
 }
 
+int32_t hosted_zombies_lobby_limit() {
+  using namespace game::lobby;
+  if (game::is_server() ||
+      game::com::Com_SessionMode_GetMode() != game::eModes::ZOMBIES ||
+      !client::LobbyClient_IsActive(LobbyType::GAME) ||
+      !client::LobbyClient_IsHost(LobbyType::GAME)) {
+    return 0;
+  }
+  const session::LobbySession *session =
+      client::LobbyClientData_GetSession(LobbyType::GAME);
+  if (!session || session->mode != LobbyMode::CUSTOM) {
+    return 0;
+  }
+  return std::min(static_cast<int32_t>(session->host.maxClients), 18);
+}
+
 void dvar_set_variant_stub(game::EngineDependentDvar dvar,
                            game::DvarValue *value, game::DvarSetSource source) {
-  if (dvar.type() == game::dvarType_t::INT && dvar.debugName() &&
-      !dvar.domain().contains(value->integer()) &&
-      (std::string_view(dvar.debugName()) == "sv_maxclients" ||
-       std::string_view(dvar.debugName()) == "com_maxclients")) {
-    return;
+  game::DvarValue adjusted;
+  if (dvar.type() == game::dvarType_t::INT && dvar.debugName()) {
+    const std::string_view name = dvar.debugName();
+    if ((name == "sv_maxclients" || name == "com_maxclients") &&
+        !dvar.domain().contains(value->integer())) {
+      return;
+    }
+
+    if (name == "com_maxclients" || name == "party_maxplayers") {
+      const int32_t limit = hosted_zombies_lobby_limit();
+      // A temporary drop to 4 can mark com_maxclients as modified and
+      // force fast_restart to reload the map. Apply the lobby limit once.
+      if (limit > 0 && value->integer() < limit &&
+          dvar.domain().contains(limit)) {
+        adjusted = {._integer = limit};
+        value = &adjusted;
+      }
+    }
   }
 
   dvar_set_variant_hook.invoke(dvar, value, source);
@@ -146,18 +179,22 @@ void dvar_set_variant_stub(game::EngineDependentDvar dvar,
 }
 
 void read_archive_dvars() {
-  if (utils::io::file_exists(CONFIG_FILE_PATH)) {
-    std::string filedata;
-    utils::io::read_file(CONFIG_FILE_PATH, &filedata);
+  std::string filedata;
+  const bool config_read = utils::io::read_file(CONFIG_FILE_PATH, &filedata);
 
+  if (config_read) {
     game::cbuf::Cbuf_ExecuteBuffer(game::LOCAL_CLIENT_0,
                                    game::ControllerIndex_t::CONTROLLER_INDEX_0,
                                    filedata.c_str());
-    initial_config_read = true;
-    scheduler::execute(scheduler::pipeline::dvars_loaded);
+  }
+
+  initial_config_read = true;
+
+  // Complete dvar initialization even when no saved config is available.
+  scheduler::execute(scheduler::pipeline::dvars_loaded);
+
+  if (config_read) {
     schedule_dvar_write();
-  } else {
-    initial_config_read = true;
   }
 }
 } // namespace
@@ -172,6 +209,21 @@ public:
                       scheduler::pipeline::dvars_flags_patched);
       dvar_set_variant_hook.create(game::Dvar_SetVariant.get(),
                                    dvar_set_variant_stub);
+      scheduler::once(
+          [] {
+            game::register_dvar_string("more_players_chars", "",
+                                       game::dvarFlags_e::NONE,
+                                       "Zombies character of each player");
+            game::register_dvar_bool(
+                "zm_character_select_mods", false, game::dvarFlags_e::ARCHIVE,
+                "Allow zombies character select while a mod is loaded");
+          },
+          scheduler::pipeline::main);
+
+      command::add("savecfg", [](const command::params &) {
+        write_archive_dvars();
+        game::println("Saved settings to {}", CONFIG_FILE_PATH);
+      });
 
       // Show all known dvars in console
       utils::hook::jump(game::Dvar_ForEachName.get(), dvar_for_each_name_stub);

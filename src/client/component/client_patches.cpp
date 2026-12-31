@@ -19,7 +19,8 @@
 #include <utils/hook.hpp>
 #include <utils/string.hpp>
 
-#include <mmeapi.h>
+#include <mmsystem.h>
+#include <wbemcli.h>
 
 namespace client_patches {
 namespace {
@@ -100,6 +101,24 @@ void fix_amd_cpu_stuttering() {
         scheduler::once(reset_process_affinity, scheduler::pipeline::main, 1s);
       },
       scheduler::pipeline::main);
+}
+
+void *get_hero_loadout_item_stub(const int32_t hero_index,
+                                 const int32_t item_type,
+                                 const int32_t item_index, const int32_t mode) {
+  static uint8_t empty_item[0xA8]{};
+  void *item =
+      game::bg::BG_GetHeroLoadoutItem(hero_index, item_type, item_index, mode);
+  return item ? item : empty_item;
+}
+
+void *get_character_body_type_stub(const game::eModes mode,
+                                   const uint32_t index) {
+  static uint8_t empty_bodies[64 * 0xA8]{};
+  static void *empty_type[0x1C0 / sizeof(void *)]{};
+  empty_type[0xB0 / sizeof(void *)] = empty_bodies;
+  void *type = game::bg::BG_GetCharacterBodyType(mode, index);
+  return type ? type : empty_type;
 }
 
 bool is_mod_loaded_stub() { return false; }
@@ -200,14 +219,8 @@ void snd_queue_add_stub(game::snd::SndQueue *queue,
 utils::hook::detour live_delayed_com_error_hook;
 void live_delayed_com_error_stub(const char *comErrorString, int32_t code) {
   void *return_address = _ReturnAddress();
-  // Log caller and error message
-  game::com::Com_Printf(
-      game::consoleChannel_e::CHANNEL_DONT_FILTER,
-      game::consoleLabel_e::DEFAULT,
-      "Live_DelayedComError called from 0x%p with message: %s and code: %d\n",
-      return_address, comErrorString, code);
-  printf(
-      "Live_DelayedComError called from 0x%p with message: %s and code: %d\n",
+  game::println(
+      "Live_DelayedComError called from 0x{} with message: {} and code: {}",
       return_address, comErrorString, code);
 
   live_delayed_com_error_hook.invoke(comErrorString, code);
@@ -426,7 +439,6 @@ void fix_mapswitch_crashes() {
       TaskManager2_ProcessDemonwareTask_Safe);
 }
 
-utils::hook::detour SV_FastRestart_f_hook;
 utils::hook::detour SV_MapRestart_f_hook;
 
 inline constexpr std::string_view TDM_GAMETYPE = "tdm";
@@ -435,8 +447,7 @@ inline constexpr std::string_view CAMPAIGN_GAMETYPE = "cp";
 inline constexpr std::string_view MULTIPLAYER_MAP_PREFIX = "mp_";
 inline constexpr std::string_view ZOMBIES_MAP_PREFIX = "zm_";
 inline constexpr std::string_view CAMPAIGN_MAP_PREFIX = "cp_";
-template <const game::RestartMethod_t RestartMethod>
-void SV_RestartCmd_RotateOrDefault() {
+void SV_MapRestart_f_RotateOrDefault() {
   if (game::get_sv_running() &&
       !game::com::Com_SessionMode_IsMode(game::eModes::COUNT) /* main menu */) {
     std::string_view curr_gametype = TDM_GAMETYPE;
@@ -463,7 +474,7 @@ void SV_RestartCmd_RotateOrDefault() {
     game::sv_maprotation->set(rotate_cmd);
     game::sv::SV_MapRotate_f();
   } else {
-    game::sv::SV_MapRestart(RestartMethod);
+    game::sv::SV_MapRestart(game::RestartMethod_t::FULL);
   }
 }
 
@@ -493,6 +504,9 @@ void CL_CompositeRender_stub() {
 utils::hook::detour IN_SetActiveDevice_hook;
 void IN_SetActiveDevice_stub(const game::ControllerIndex_t controllerIndex,
                              const int32_t device, const bool force) {
+  if (!game::validate(controllerIndex)) {
+    return;
+  }
   if (game::sys::Sys_IsMainThread()) {
     IN_SetActiveDevice_hook.invoke<void>(controllerIndex, device, force);
     return;
@@ -539,13 +553,144 @@ inline void disable_dw_userfile_writes() {
                     reinterpret_cast<void *>(return_const<nullptr>));
 }
 
+bool process_elevated() {
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    return false;
+  }
+  TOKEN_ELEVATION elevation{};
+  DWORD size = 0;
+  const bool ok = GetTokenInformation(token, TokenElevation, &elevation,
+                                      sizeof(elevation), &size) != FALSE;
+  CloseHandle(token);
+  return ok && elevation.TokenIsElevated != 0;
+}
+
+class bitlocker_locator final : public IWbemLocator {
+public:
+  explicit bitlocker_locator(IWbemLocator *real) : real_(real) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
+    if (!out) {
+      return E_POINTER;
+    }
+    if (IsEqualIID(iid, IID_IUnknown) ||
+        IsEqualIID(iid, __uuidof(IWbemLocator))) {
+      *out = static_cast<IWbemLocator *>(this);
+      AddRef();
+      return S_OK;
+    }
+    return real_->QueryInterface(iid, out);
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const ULONG left = --refs_;
+    if (left == 0) {
+      real_->Release();
+      delete this;
+    }
+    return left;
+  }
+  HRESULT STDMETHODCALLTYPE ConnectServer(const BSTR resource, const BSTR user,
+                                          const BSTR password,
+                                          const BSTR locale, const long flags,
+                                          const BSTR authority,
+                                          IWbemContext *context,
+                                          IWbemServices **services) override {
+    if (resource &&
+        utils::string::to_lower(utils::string::convert(resource))
+                .find("microsoftvolumeencryption") != std::string::npos &&
+        !process_elevated()) {
+      if (services) {
+        *services = nullptr;
+      }
+      return WBEM_E_ACCESS_DENIED;
+    }
+    return real_->ConnectServer(resource, user, password, locale, flags,
+                                authority, context, services);
+  }
+
+private:
+  IWbemLocator *real_;
+  std::atomic<ULONG> refs_{1};
+};
+
+using co_create_instance_t = HRESULT(WINAPI *)(REFCLSID, LPUNKNOWN, DWORD,
+                                               REFIID, LPVOID *);
+co_create_instance_t game_co_create_instance = nullptr;
+
+HRESULT WINAPI co_create_instance_stub(REFCLSID clsid, LPUNKNOWN outer,
+                                       const DWORD context, REFIID iid,
+                                       LPVOID *out) {
+  const HRESULT result =
+      game_co_create_instance(clsid, outer, context, iid, out);
+  if (FAILED(result) || !out || !*out || outer ||
+      !IsEqualCLSID(clsid, __uuidof(WbemLocator)) ||
+      (!IsEqualIID(iid, IID_IUnknown) &&
+       !IsEqualIID(iid, __uuidof(IWbemLocator)))) {
+    return result;
+  }
+  IUnknown *created = static_cast<IUnknown *>(*out);
+  IWbemLocator *real = nullptr;
+  if (FAILED(created->QueryInterface(__uuidof(IWbemLocator),
+                                     reinterpret_cast<void **>(&real))) ||
+      !real) {
+    return result;
+  }
+  auto *locator = new (std::nothrow) bitlocker_locator(real);
+  if (!locator) {
+    real->Release();
+    return result;
+  }
+  created->Release();
+  *out = static_cast<IWbemLocator *>(locator);
+  return result;
+}
+
+void stream_sort_stub(uint32_t *first, uint32_t *last, const uint8_t order) {
+  std::stable_sort(first, last, [order](const uint32_t a, const uint32_t b) {
+    return game::r::R_StreamSortCompare(&order, a, b);
+  });
+}
+
+utils::hook::detour R_ReleaseTechniqueSet_hook;
+void R_ReleaseTechniqueSet_stub(
+    game::db::xasset::MaterialTechniqueSet *technique_set) {
+  static bool keeping_shaders = false;
+  if (!keeping_shaders && GetModuleHandleW(L"SpecialK64.dll")) {
+    for (const size_t skip_release : {0x64, 0x87, 0xAA, 0xCE, 0xF2, 0x116}) {
+      utils::hook::set<uint8_t>(
+          game::r::R_ReleaseTechniqueSet.offset(skip_release), 0xEB);
+    }
+    keeping_shaders = true;
+  }
+  R_ReleaseTechniqueSet_hook.invoke<void>(technique_set);
+}
+
+void skip_bitlocker_query() {
+  for (const char *module : {"ole32.dll", "combase.dll"}) {
+    if (const auto entry = utils::hook::iat(
+            utils::nt::library{}, module, "CoCreateInstance",
+            reinterpret_cast<void *>(co_create_instance_stub))) {
+      game_co_create_instance =
+          static_cast<co_create_instance_t>(entry->second);
+      return;
+    }
+  }
+}
 } // namespace
 
 class component final : public client_component {
   DEFINE_COMPONENT_NAME("client_patches");
 
 public:
+  void post_load() override { skip_bitlocker_query(); }
+
   void post_unpack() override {
+    utils::hook::call(game::r::R_StreamSortLists.offset(0x31C),
+                      stream_sort_stub);
+    utils::hook::call(game::r::R_StreamSortLists.offset(0x345),
+                      stream_sort_stub);
 
     store_tac_protected_allocs();
     replace_sd_allocator();
@@ -559,6 +704,8 @@ public:
     if (game::is_client()) {
       IN_SetActiveDevice_hook.create(game::in::IN_SetActiveDevice,
                                      IN_SetActiveDevice_stub);
+      R_ReleaseTechniqueSet_hook.create(game::r::R_ReleaseTechniqueSet.get(),
+                                        R_ReleaseTechniqueSet_stub);
       utils::hook::jump(game::in::GPad_IsDurangoGamepad.get(),
                         game::in::GPad_IsDurangoGamepad_Impl);
     }
@@ -621,6 +768,18 @@ public:
       utils::hook::call(
           game::live::stats::LiveStats_CompareStatsVsStableBuffer.offset(0x130),
           return_const<0>);
+      utils::hook::call(
+          game::bg::SetHeroForCACType_GetHeroLoadoutItemCall.get(),
+          get_hero_loadout_item_stub);
+      for (const uintptr_t address : {0x1411D2576, 0x140A5FF25}) {
+        utils::hook::call(game::relocate(address), get_hero_loadout_item_stub);
+      }
+      for (const uintptr_t address :
+           {0x14024940C, 0x140283A65, 0x140283B33, 0x140283C02, 0x140CF8559,
+            0x1415DF0DB, 0x1417287D2, 0x14172D802, 0x141743733}) {
+        utils::hook::call(game::relocate(address),
+                          get_character_body_type_stub);
+      }
     }
 
     cl_yaw_speed = game::register_dvar_float(
@@ -687,12 +846,8 @@ public:
                       game::cl::CL_CheckForResend_Impl);
     utils::hook::jump(game::sv::SV_GetUniqueClientMachineCount.get(),
                       game::sv::SV_GetUniqueClientMachineCount_Impl);
-    SV_MapRestart_f_hook.create(
-        game::sv::SV_MapRestart_f.get(),
-        SV_RestartCmd_RotateOrDefault<game::RestartMethod_t::FULL>);
-    SV_FastRestart_f_hook.create(
-        game::sv::SV_FastRestart_f.get(),
-        SV_RestartCmd_RotateOrDefault<game::RestartMethod_t::ROUND>);
+    SV_MapRestart_f_hook.create(game::sv::SV_MapRestart_f.get(),
+                                SV_MapRestart_f_RotateOrDefault);
     // Remove hard-coded FPS limiting - always defer to `com_maxfps` dvar value
     Com_FPSLimit_hook.create(
         game::com::Com_FPSLimit.get(),

@@ -86,7 +86,6 @@ local function ensureKeyboardHandler(menu)
       pendingJoin = nil
       local enteredPassword = event.input or ""
       Engine.SetDvar("password", enteredPassword)
-      Engine.SetDvar("live_steam_server_password", enteredPassword)
       connectToServer(join.controller, join.serverIndex, join.name, join.connectAddr)
       GoBack(join.widget, join.controller)
       return true
@@ -125,7 +124,6 @@ JoinServerBrowser = function(widget, element, controller, menu)
   ensureKeyboardHandler(menu or widget)
 
   local savedPassword = getSavedPassword(controller)
-  Engine.SetDvar("live_steam_server_password", savedPassword)
   BoiiiServerPasswordPrefill = savedPassword
   ShowKeyboard(widget, element, controller, "KEYBOARD_TYPE_SERVER_PASSWORD")
 end

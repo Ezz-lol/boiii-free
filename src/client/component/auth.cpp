@@ -3,11 +3,14 @@
 #include <loader/component_loader.hpp>
 
 #include "auth.hpp"
+#include "bots.hpp"
 #include "command.hpp"
 #include "network.hpp"
 #include "party.hpp"
 #include "profile_infos.hpp"
 #include "scheduler.hpp"
+#include "steam_account.hpp"
+#include "weapon_kits.hpp"
 
 #include <game/utils.hpp>
 
@@ -24,10 +27,13 @@
 
 #include <game/fragment_handler.hpp>
 
+#include <version.hpp>
+
 namespace auth {
 game::EngineDependentDvar password;
 game::lobby::LobbyClientPool<game::XUID> client_xuids{};
 std::mutex client_xuids_mutex;
+std::unordered_map<game::XUID, std::string> client_versions;
 
 std::optional<int32_t> try_parse_int(const std::string_view &str) {
   int32_t value = 0;
@@ -150,6 +156,39 @@ bool write_key(const std::filesystem::path &key_path,
   return true;
 }
 
+constexpr const char *CLOUD_KEY_NAME = "ezz_identity.key";
+
+bool uses_cloud_identity(const game::ControllerIndex_t controllerIndex) {
+  return controllerIndex == game::CONTROLLER_INDEX_0 && !game::alias() &&
+         steam_account::is_enabled();
+}
+
+std::optional<utils::cryptography::ecc::key> read_cloud_key() {
+  const std::optional<std::string> data =
+      steam_account::cloud_read(CLOUD_KEY_NAME);
+  if (!data)
+    return std::nullopt;
+
+  utils::cryptography::ecc::key key{};
+  key.deserialize(*data);
+  if (!key.is_valid())
+    return std::nullopt;
+  return key;
+}
+
+void upload_key_if_missing(const utils::cryptography::ecc::key &key) {
+  static std::atomic_bool started{};
+  if (started.exchange(true))
+    return;
+
+  std::thread([serialized = key.serialize()] {
+    if (!steam_account::owns_game())
+      return;
+    if (!steam_account::cloud_read(CLOUD_KEY_NAME))
+      steam_account::cloud_write(CLOUD_KEY_NAME, serialized);
+  }).detach();
+}
+
 utils::cryptography::ecc::key
 load_or_generate_key(game::ControllerIndex_t controllerIndex) {
   const std::unique_lock lock(key_file_mutex);
@@ -163,7 +202,7 @@ load_or_generate_key(game::ControllerIndex_t controllerIndex) {
     if (!load_key(backup_path, backup_key) ||
         backup_key.get_hash() != key.get_hash()) {
       if (!write_key(backup_path, key)) {
-        printf("Failed to back up cryptographic key!\n");
+        game::println("Failed to back up cryptographic key!");
       }
     }
 
@@ -171,12 +210,24 @@ load_or_generate_key(game::ControllerIndex_t controllerIndex) {
   }
 
   if (load_key(backup_path, key)) {
-    printf("Restoring cryptographic key from backup.\n");
+    game::println("Restoring cryptographic key from backup.");
     if (!write_key(key_path, key)) {
-      printf("Failed to restore cryptographic key!\n");
+      game::println("Failed to restore cryptographic key!");
     }
 
     return key;
+  }
+
+  if (uses_cloud_identity(controllerIndex)) {
+    if (const std::optional<utils::cryptography::ecc::key> cloud_key =
+            read_cloud_key()) {
+      game::println("Restoring cryptographic key from Steam Cloud.");
+      if (!write_key(key_path, *cloud_key) ||
+          !write_key(backup_path, *cloud_key)) {
+        game::println("Failed to write cryptographic key!");
+      }
+      return *cloud_key;
+    }
   }
 
   key = utils::cryptography::ecc::generate_key(
@@ -186,9 +237,9 @@ load_or_generate_key(game::ControllerIndex_t controllerIndex) {
   }
 
   if (!write_key(key_path, key)) {
-    printf("Failed to write cryptographic key!\n");
+    game::println("Failed to write cryptographic key!");
   } else if (!write_key(backup_path, key)) {
-    printf("Failed to back up cryptographic key!\n");
+    game::println("Failed to back up cryptographic key!");
   }
 
   return key;
@@ -201,14 +252,17 @@ get_key_internal(game::ControllerIndex_t controllerIndex) {
 
   std::filesystem::path key_path = key_file_path(controllerIndex, true);
   if (!utils::io::write_file(key_path.generic_string(), key.get_public_key())) {
-    printf("Failed to write public key!\n");
+    game::println("Failed to write public key!");
   }
 
   return key;
 }
 
 utils::cryptography::ecc::key get_key(game::ControllerIndex_t controllerIndex) {
-  return get_key_internal(controllerIndex);
+  utils::cryptography::ecc::key key = get_key_internal(controllerIndex);
+  if (uses_cloud_identity(controllerIndex))
+    upload_key_if_missing(key);
+  return key;
 }
 
 inline constexpr size_t CHALLENGE_LENGTH = 32;
@@ -267,7 +321,12 @@ std::string serialize_connect_data(game::ControllerIndex_t controllerIndex,
       .value_or(profile_infos::profile_info{})
       .serialize(buffer);
 
-  buffer.write_string(data);
+  std::string connect_string(data);
+  const size_t info_end = connect_string.rfind('"');
+  if (info_end != std::string::npos && info_end > connect_string.find('"')) {
+    connect_string.insert(info_end, "\\weaponkits\\1\\boiii_version\\" VERSION);
+  }
+  buffer.write_string(connect_string);
 
   return buffer.move_buffer();
 }
@@ -346,7 +405,7 @@ void refresh_bot_emblem(const game::XUID xuid) {
       scheduler::pipeline::main);
 }
 
-void handle_new_player(const game::net::netadr_t &target) {
+game::ClientNum_t handle_new_player(const game::net::netadr_t &target) {
   const command::params_sv params{};
 
   if (params.size() > 1) {
@@ -373,9 +432,9 @@ void handle_new_player(const game::net::netadr_t &target) {
         if (game::is_client()) {
           refresh_bot_emblem(xuid);
         }
-        if (game::valid_engine_ptr(client.gentity) &&
-            game::valid_engine_ptr(client.gentity->client)) {
-          client.gentity->client->sess.cs.xuid = xuid;
+        game::level::gentity_t *ent = client.get_gentity();
+        if (game::valid_engine_ptr(ent) && ent->client) {
+          ent->client->sess.cs.xuid = xuid;
         }
         player_index = index;
         return true;
@@ -384,7 +443,9 @@ void handle_new_player(const game::net::netadr_t &target) {
     });
 
     distribute_player_xuid(target, player_index, xuid);
+    return player_index;
   }
+  return game::CLIENT_INDEX_COUNT;
 }
 
 inline bool is_invalid_char(const int c) {
@@ -542,8 +603,17 @@ void dispatch_connect_packet(const game::net::netadr_t &target,
     return;
   }
 
+  if (weapon_kits::full_in_game() && info_string.get("weaponkits") != "1") {
+    network::send(target, "error",
+                  "This game uses weapon kits. Update BOIII to join, or ask "
+                  "the host to turn weapon kits off.",
+                  '\n');
+    return;
+  }
+
   profile_infos::add_and_distribute_profile_info(target, xuid, info);
 
+  client_versions[xuid] = info_string.get("boiii_version").substr(0, 32);
   game::sv::SV_DirectConnect(target);
   handle_new_player(target);
 }
@@ -574,24 +644,28 @@ void handle_player_xuid_packet(const game::net::netadr_t &target,
     const game::ClientNum_t client_num = buffer.read<game::ClientNum_t>();
     const game::XUID xuid = buffer.read<game::XUID>();
 
+    bool changed = false;
     {
       std::scoped_lock lock(client_xuids_mutex);
       if (game::validate(client_num)) {
+        changed = client_xuids[client_num] != xuid;
         client_xuids[client_num] = xuid;
       }
     }
 
+    if (changed)
+      bots::on_remote_client_xuid_changed(client_num);
     refresh_bot_emblem(xuid);
   }
 }
 
 void direct_connect_bots_stub(const game::net::netadr_t address) {
   game::sv::SV_DirectConnect(address);
-  handle_new_player(address);
+  bots::on_bot_connected(handle_new_player(address));
 }
 
-alwaysinline const game::LocalClientPool<game::XUID> &client_guids() {
-  static const game::LocalClientPool<game::XUID> guids = {
+game::LocalClientPool<game::XUID> &client_guids() {
+  static game::LocalClientPool<game::XUID> guids = {
       get_key(game::CONTROLLER_INDEX_0).get_hash(),
       get_key(game::CONTROLLER_INDEX_1).get_hash()};
 
@@ -607,18 +681,126 @@ alwaysinline const game::LocalClientPool<game::XUID> &server_guids() {
   return guids;
 }
 
+template <int32_t index> game::XUID extra_client_guid() {
+  static const game::XUID guid =
+      get_key(static_cast<game::ControllerIndex_t>(index)).get_hash();
+  return guid;
+}
+
 game::XUID get_client_guid(game::ControllerIndex_t controllerIndex) {
-  return client_guids()[game::validate(controllerIndex)
-                            ? controllerIndex
-                            : game::CONTROLLER_INDEX_0];
+  switch (controllerIndex) {
+  case game::ControllerIndex_t::CONTROLLER_INDEX_2:
+    return extra_client_guid<game::ControllerIndex_t::CONTROLLER_INDEX_2>();
+  case game::ControllerIndex_t::CONTROLLER_INDEX_3:
+    return extra_client_guid<game::ControllerIndex_t::CONTROLLER_INDEX_3>();
+  default:
+    return client_guids()[game::validate(controllerIndex)
+                              ? controllerIndex
+                              : game::CONTROLLER_INDEX_0];
+  }
+}
+
+std::string get_public_key() {
+  return get_key(game::CONTROLLER_INDEX_0).get_public_key();
+}
+
+std::string sign_message(const std::string &message) {
+  return utils::cryptography::ecc::sign_message(
+      get_key(game::CONTROLLER_INDEX_0), message);
+}
+
+cloud_identity get_cloud_identity() {
+  if (!steam_account::is_enabled())
+    return cloud_identity::disabled;
+  if (game::alias())
+    return cloud_identity::unavailable;
+  if (!steam_account::is_available())
+    return cloud_identity::no_steam;
+  if (!steam_account::owns_game())
+    return cloud_identity::not_owned;
+
+  const std::optional<utils::cryptography::ecc::key> cloud_key =
+      read_cloud_key();
+  if (!cloud_key)
+    return cloud_identity::empty;
+  return cloud_key->get_hash() == get_client_guid() ? cloud_identity::synced
+                                                    : cloud_identity::different;
+}
+
+bool use_cloud_identity() {
+  if (game::alias())
+    return false;
+
+  const std::optional<utils::cryptography::ecc::key> cloud_key =
+      read_cloud_key();
+  if (!cloud_key)
+    return false;
+
+  {
+    const std::unique_lock lock(key_file_mutex);
+    const std::filesystem::path key_path =
+        key_file_path(game::CONTROLLER_INDEX_0);
+    std::filesystem::path backup_path = key_path;
+    backup_path += ".bak";
+
+    utils::cryptography::ecc::key current{};
+    if (load_key(key_path, current) &&
+        current.get_hash() != cloud_key->get_hash()) {
+      std::filesystem::path saved_path = key_path;
+      saved_path += ".local";
+      if (!write_key(saved_path, current))
+        return false;
+    }
+
+    if (!write_key(key_path, *cloud_key) || !write_key(backup_path, *cloud_key))
+      return false;
+  }
+
+  client_guids()[game::CONTROLLER_INDEX_0] = cloud_key->get_hash();
+  return true;
+}
+
+bool has_local_identity() {
+  if (game::alias())
+    return false;
+  std::filesystem::path saved_path = key_file_path(game::CONTROLLER_INDEX_0);
+  saved_path += ".local";
+  utils::cryptography::ecc::key saved{};
+  return load_key(saved_path, saved) && saved.get_hash() != get_client_guid();
+}
+
+bool use_local_identity() {
+  if (game::alias())
+    return false;
+
+  utils::cryptography::ecc::key saved{};
+  {
+    const std::unique_lock lock(key_file_mutex);
+    const std::filesystem::path key_path =
+        key_file_path(game::CONTROLLER_INDEX_0);
+    std::filesystem::path backup_path = key_path;
+    backup_path += ".bak";
+    std::filesystem::path saved_path = key_path;
+    saved_path += ".local";
+    if (!load_key(saved_path, saved) || !write_key(key_path, saved) ||
+        !write_key(backup_path, saved))
+      return false;
+  }
+
+  client_guids()[game::CONTROLLER_INDEX_0] = saved.get_hash();
+  return true;
+}
+
+bool upload_identity_to_cloud() {
+  if (game::alias() || !steam_account::owns_game())
+    return false;
+  return steam_account::cloud_write(
+      CLOUD_KEY_NAME, get_key(game::CONTROLLER_INDEX_0).serialize());
 }
 
 game::XUID get_guid(game::ControllerIndex_t controllerIndex) {
-  static const game::LocalClientPool<game::XUID> &guids =
-      game::is_client() ? client_guids() : server_guids();
-
-  return guids[game::validate(controllerIndex) ? controllerIndex
-                                               : game::CONTROLLER_INDEX_0];
+  return game::is_client() ? get_client_guid(controllerIndex)
+                           : server_guids()[game::CONTROLLER_INDEX_0];
 }
 
 game::XUID get_guid(const game::ClientNum_t client_num) {
@@ -641,11 +823,19 @@ game::XUID get_guid(const game::ClientNum_t client_num) {
   return 0;
 }
 
+std::string get_client_version(const game::ClientNum_t client_num) {
+  const auto it = client_versions.find(get_guid(client_num));
+  return it != client_versions.end() ? it->second : std::string{};
+}
+
 void clear_stored_guids() {
-  std::scoped_lock lock(client_xuids_mutex);
-  for (game::XUID &xuid : client_xuids) {
-    xuid = 0;
+  {
+    std::scoped_lock lock(client_xuids_mutex);
+    for (game::XUID &xuid : client_xuids) {
+      xuid = 0;
+    }
   }
+  bots::clear_remote_scoreboard();
 }
 
 void clear_stored_challenge() {
@@ -703,6 +893,8 @@ struct component final : generic_component {
         [] {
           password = game::register_dvar_string(
               "password", "", game::dvarFlags_e::USERINFO, "password");
+          game::register_dvar_string("boiii_version", VERSION,
+                                     game::dvarFlags_e::ROM, "BOIII version");
         },
         scheduler::pipeline::main);
 

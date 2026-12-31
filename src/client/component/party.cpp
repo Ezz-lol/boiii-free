@@ -5,8 +5,10 @@
 
 #include "auth.hpp"
 #include "command.hpp"
+#include "error_help.hpp"
 #include "friends.hpp"
 #include "game/impl/ugc/ugc.hpp"
+#include "mod_stack.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "network_password.hpp"
@@ -14,6 +16,7 @@
 #include "profile_infos.hpp"
 #include "scheduler.hpp"
 #include "toast.hpp"
+#include "weapon_kits.hpp"
 #include "workshop/workshop.hpp"
 
 #include <utils/concurrency.hpp>
@@ -23,6 +26,7 @@
 #include <utils/string.hpp>
 
 #include <game/impl/cl/cl.hpp>
+#include <game/symbols/lobby/client/core.hpp>
 #include <game/ui_scripting/execution.hpp>
 
 #include <frozen/string.h>
@@ -68,6 +72,14 @@ void update_dedi_dvar(bool on_dedi) {
   dedi_server = on_dedi ? std::optional(connect_host) : std::nullopt;
 }
 
+// Keep the lobby title on the main thread. The match cache is cleared by
+// Discord when the game ends, even if we return to the same lobby.
+struct lobby_server {
+  game::net::netadr_t address;
+  std::string name;
+};
+std::optional<lobby_server> dedicated_lobby;
+
 // Servers from before the XP scale was sent leave it out
 std::optional<float> parse_scale(const std::string &value) {
   if (value.empty()) {
@@ -77,6 +89,7 @@ std::optional<float> parse_scale(const std::string &value) {
 }
 
 bool direct_connect = false;
+std::optional<game::net::netadr_t> arena_waiting_room;
 
 struct server_query {
   bool sent{false};
@@ -222,8 +235,15 @@ void launch_from_frontend(const GameModeConfiguration mode,
           return scheduler::COND_CONTINUE;
         }
 
+        const ui_scripting::state_lock lock{};
         try {
           const ui_scripting::table globals = lua_globals();
+          if (!globals["Engine"]["IsLobbyActive"](
+                   globals["Enum"]["LobbyType"]["LOBBY_TYPE_PRIVATE"]
+                       .as<int32_t>())[0]
+                   .as<bool>()) {
+            return scheduler::COND_CONTINUE;
+          }
 
           if (!mod_ready) {
             mod_ready = true;
@@ -252,7 +272,7 @@ void launch_from_frontend(const GameModeConfiguration mode,
                   .as<int32_t>());
           globals["Engine"]["LobbyVM_CallFunc"]("StartMap", params);
         } catch (const std::exception &e) {
-          printf("[Map] Could not start %s: %s\n", mapname.c_str(), e.what());
+          game::println("[Map] Could not start {}: {}", mapname, e.what());
         }
         return scheduler::COND_END;
       },
@@ -273,6 +293,10 @@ template <utils::hook::detour *Hook> void sv_map_in_mode_stub() {
   bool leave_match = false;
   {
     const command::params_sv params{};
+    if (params.size() > 1 && game::is_client() &&
+        error_help::refuse_missing_mode(params[1])) {
+      return;
+    }
     if (params.size() > 1 && game::is_client()) {
       leave_match = game::com::Com_IsInGame() && needs_usermaps_mod(params[1]);
       if (!game::com::Com_IsInGame() || leave_match) {
@@ -315,11 +339,12 @@ bool ensure_networkmode_online() {
 }
 
 void call_lobby_vm(const char *function) {
+  const ui_scripting::state_lock lock{};
   try {
     lua_globals()["Engine"]["LobbyVM_CallFunc"](function,
                                                 ui_scripting::table{});
   } catch (const std::exception &e) {
-    printf("LobbyVM %s failed: %s\n", function, e.what());
+    game::println("LobbyVM {} failed: {}", function, e.what());
   }
 }
 
@@ -356,7 +381,66 @@ void refresh_server_xp_scales(const game::net::netadr_t &server) {
   });
 }
 
+// A party member skips the leader's connect query. Ask the actual game host
+// for its advertised name once we are in its Arena lobby.
+void query_arena_name() {
+  using namespace game::lobby;
+  const auto *session = client::LobbyClient_GetSession(LobbyType::GAME);
+  if (!session || session->active != session::SessionActive::ACTIVE ||
+      session->mode != LobbyMode::ARENA || nat::has_party_lobby()) {
+    return;
+  }
+  const auto server = session->host.info.netAdr;
+  if (!nat::in_game_lobby_of(server)) {
+    return;
+  }
+  static auto next_query = std::chrono::steady_clock::time_point{};
+  const auto now = std::chrono::steady_clock::now();
+  if (now < next_query) {
+    return;
+  }
+  next_query = now + 3s;
+  query_server(server, [](bool success, const game::net::netadr_t &host,
+                          const utils::info_string &info, uint32_t) {
+    if (success && info.get("dedicated") == "1") {
+      scheduler::once(
+          [host, name = info.get("hostname")] {
+            if (nat::in_game_lobby_of(host) && !nat::has_party_lobby()) {
+              dedicated_lobby = lobby_server{host, name};
+            }
+          },
+          scheduler::pipeline::main);
+    }
+  });
+}
+
+void update_lobby_server_name() {
+  const auto root = game::ui::UI_Model_GetGlobalModel();
+  if (!root) {
+    return;
+  }
+  const auto model = game::ui::UI_Model_GetModelFromPath(
+      root, "lobbyRoot.dedicatedServerName");
+  if (!model) {
+    return;
+  }
+
+  // getInfo supplies live_steam_server_name before the join has succeeded.
+  // Only publish it once the active lobby matches the responding server.
+  const bool joined =
+      dedicated_lobby && nat::in_game_lobby_of(dedicated_lobby->address);
+  if (!joined) {
+    query_arena_name();
+  }
+  game::ui::UI_Model_SetString(model,
+                               joined ? dedicated_lobby->name.c_str() : "");
+}
+
 void update_server_lobby() {
+  if (game::com::Com_IsRunningUILevel()) {
+    update_lobby_server_name();
+  }
+
   static bool requested = false;
   static bool party_sent = false;
   static bool xp_scales_refreshed = false;
@@ -445,7 +529,9 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
                      const std::string_view &gametype,
                      const std::string_view &usermap_id,
                      const std::string_view &mod_id,
-                     const std::string_view &lobby_view) {
+                     const std::string_view &lobby_view,
+                     const game::eGameModes game_mode,
+                     const std::function<void()> &retry) {
   // The lambdas below run later, so they need their own copies
   const std::string map{mapname};
   const std::string type{gametype};
@@ -453,28 +539,48 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
   const std::string mod{mod_id};
   const std::string lobby{lobby_view};
   const auto connect = [=] {
-    game::com::Com_SessionMode_SetGameMode(
-        game::eGameModes::MATCHMAKING_PLAYLIST);
+    game::com::Com_SessionMode_SetGameMode(game_mode);
     const auto connect_direct = [=] {
       connect_to_lobby(
           game::com::Com_LocalClient_GetControllerIndex(game::LOCAL_CLIENT_0),
           addr, map, type, usermap, mod);
     };
-    if (lobby.empty()) {
-      with_party_lobby([=] {
+    with_party_lobby([=] {
+      // After rotation an idle Arena lobby can still advertise the previous
+      // map. A failed lobby join must not fall back to connecting to that map.
+      if (map.empty() ||
+          (game_mode == game::eGameModes::LEAGUE && lobby == "game")) {
+        if (game_mode == game::eGameModes::LEAGUE) {
+          arena_waiting_room = addr;
+        }
+        if (game_mode == game::eGameModes::LEAGUE && !type.empty()) {
+          game::Dvar_SetFromStringByName("ui_gametype", type.c_str(), true);
+        }
+        if (retry) {
+          nat::join_match_lobby(addr, retry);
+          return;
+        }
+        nat::join_match_lobby(addr, [] {
+          game::println("Connect failed: Could not join the dedicated lobby.");
+          toast::show("Connect failed", "Could not join the dedicated lobby.",
+                      "t7_icon_connect_overlays");
+        });
+        return;
+      }
+      if (lobby.empty()) {
         if (is_connecting_to_dedi) {
           connect_through_server_lobby(addr, connect_direct);
         } else {
           connect_direct();
         }
-      });
-      return;
-    }
-    nat::join_match_lobby(addr, lobby == "party" ? [] {
-      printf("Connect failed: Could not join their party.\n");
-      toast::show("Connect failed", "Could not join their party",
-                  "t7_icon_connect_overlays");
-    } : std::function<void()>(connect_direct));
+        return;
+      }
+      nat::join_match_lobby(addr, lobby == "party" ? [] {
+        game::println("Connect failed: Could not join their party.");
+        toast::show("Connect failed", "Could not join their party",
+                    "t7_icon_connect_overlays");
+      } : std::function<void()>(connect_direct));
+    });
   };
 
   if (ensure_networkmode_online() && game::com::Com_SessionMode_IsMode(mode)) {
@@ -495,7 +601,12 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
         if (std::chrono::steady_clock::now() < deadline) {
           return scheduler::COND_CONTINUE;
         }
-        printf("Connect failed: Could not switch to the server's game mode.\n");
+        if (retry) {
+          retry();
+          return scheduler::COND_END;
+        }
+        game::println(
+            "Connect failed: Could not switch to the server's game mode.");
         toast::show("Connect failed", "Could not switch to the server's mode",
                     "t7_icon_connect_overlays");
         return scheduler::COND_END;
@@ -503,29 +614,32 @@ void connect_in_mode(const game::net::netadr_t &addr, const game::eModes mode,
       scheduler::pipeline::main, 250ms);
 }
 
-void handle_connect_query_response(const bool success,
+bool handle_connect_query_response(const bool success,
                                    const game::net::netadr_t &target,
                                    const utils::info_string &info,
-                                   uint32_t ping) {
+                                   const std::function<void()> &retry) {
   if (!success) {
     const std::string msg = utils::string::va(
         "No response from server %u.%u.%u.%u:%hu", target.ipv4.a, target.ipv4.b,
         target.ipv4.c, target.ipv4.d, target.port);
-    printf("Connect failed: %s\n", msg.c_str());
+    game::println("Connect failed: {}", msg);
     toast::show("Connect failed",
                 utils::string::va("No response. The match may have ended, or "
                                   "a firewall is blocking UDP port %hu.",
                                   target.port),
                 "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
-  is_connecting_to_dedi = info.get("dedicated") == "1";
-  update_dedi_dvar(is_connecting_to_dedi.load());
+  const bool dedicated = info.get("dedicated") == "1";
+  is_connecting_to_dedi = dedicated;
+  weapon_kits::set_server_support(info.get("weaponkits") == "1");
+  update_dedi_dvar(dedicated);
+  const std::string hostname = info.get("hostname");
 
   {
     std::scoped_lock lock(hostname_mutex);
-    cached_server_hostname = info.get("hostname");
+    cached_server_hostname = hostname;
     const std::string max_clients_str = info.get("sv_maxclients");
     cached_server_max_clients =
         max_clients_str.empty() ? 0 : atoi(max_clients_str.data());
@@ -535,25 +649,25 @@ void handle_connect_query_response(const bool success,
 
   if (atoi(info.get("protocol").data()) != PROTOCOL) {
     const char *msg = "Invalid protocol.";
-    printf("Connect failed: %s\n", msg);
+    game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   const int32_t sub_protocol = atoi(info.get("sub_protocol").data());
   if (sub_protocol != SUB_PROTOCOL && sub_protocol != (SUB_PROTOCOL - 1)) {
     const char *msg = "Invalid sub-protocol.";
-    printf("Connect failed: %s\n", msg);
+    game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   const std::string gamename = info.get("gamename");
   if (gamename != "T7"s) {
     const char *msg = "Invalid gamename.";
-    printf("Connect failed: %s\n", msg);
+    game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   // Verify network password
@@ -561,22 +675,22 @@ void handle_connect_query_response(const bool success,
   if (!server_net_hash.empty() && server_net_hash != "0") {
     if (!network_password::is_password_set()) {
       const char *msg = "Server requires a network password.";
-      printf("Connect failed: %s\n", msg);
+      game::println("Connect failed: {}", msg);
       toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
+      return false;
     }
 
     const std::string client_hash =
         network_password::get_password_hash_string();
     if (client_hash != server_net_hash) {
       const char *msg = "Network password mismatch.";
-      printf("Connect failed: %s\n", msg);
+      game::println("Connect failed: {}", msg);
       toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-      return;
+      return false;
     }
   } else if (network_password::is_password_set()) {
-    printf("Client has network password set but server does not. Allowing "
-           "connection.\n");
+    game::println("Client has network password set but server does not. "
+                  "Allowing connection.");
   }
 
   const std::string mapname = info.get("mapname");
@@ -585,29 +699,43 @@ void handle_connect_query_response(const bool success,
           ? std::string{}
           : info.get("lobby");
   if (mapname == "core_frontend" && lobby.empty()) {
-    printf("Connect failed: The host is in the menus, not in a match.\n");
+    game::println("Connect failed: The host is in the menus, not in a match.");
     toast::show("Friend in menus",
                 "They are not in a match. Ask them to open their party, then "
                 "join from your friends list.",
                 "t7_icon_connect_overlays");
-    return;
+    return false;
   }
-  if (mapname.empty()) {
+  // A dedicated host can advertise its game lobby before loading a map.
+  const bool waiting_for_map = mapname.empty() && is_connecting_to_dedi &&
+                               info.get("sv_running") == "0" && lobby == "game";
+  if (mapname.empty() && !waiting_for_map) {
     const char *msg = "Invalid map.";
-    printf("Connect failed: %s\n", msg);
+    game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
   }
 
   const std::string gametype = info.get("gametype");
-  if (gametype.empty()) {
+  if (gametype.empty() && !waiting_for_map) {
     const char *msg = "Invalid gametype.";
-    printf("Connect failed: %s\n", msg);
+    game::println("Connect failed: {}", msg);
     toast::show("Connect failed", msg, "t7_icon_connect_overlays");
-    return;
+    return false;
+  }
+
+  if (error_help::refuse_missing_mode(mapname)) {
+    return false;
   }
 
   const std::string mod_id = info.get("modId");
+  const std::string mod_stack_list = info.get("modStack");
+  const workshop::content_info server_mod{
+      info.get("modHash"),
+      std::strtoull(info.get("modBuilt").data(), nullptr, 10)};
+  const workshop::content_info server_map{
+      info.get("usermapHash"),
+      std::strtoull(info.get("usermapBuilt").data(), nullptr, 10)};
 
   const std::string workshop_id = info.get("workshop_id").empty()
                                       ? info.get("usermapId")
@@ -616,15 +744,23 @@ void handle_connect_query_response(const bool success,
                                    ? info.get("sv_wwwBaseUrl")
                                    : info.get("sv_wwwBaseURL");
 
-  // const std::string hostname = info.get("sv_hostname");
   const std::string playmode = info.get("playmode");
   const game::eModes mode =
       static_cast<game::eModes>(std::atoi(playmode.data()));
   // const game::XUID xuid = strtoull(info.get("xuid").data(), nullptr, 16);
 
+  const bool arena =
+      is_connecting_to_dedi && mode == game::eModes::MULTIPLAYER &&
+      (info.get("arena") == "1" ||
+       info.get("gamemode") ==
+           std::to_string(static_cast<int>(game::eGameModes::LEAGUE)));
+  const auto game_mode =
+      arena ? game::eGameModes::LEAGUE : game::eGameModes::MATCHMAKING_PLAYLIST;
+
   // Stock maps have no usermap entry, so the id stays empty
   const game::ugc::OptionalUGCItemRef usermap_item =
-      game::ugc::UGC_GetUsermapByInternalName(mapname);
+      waiting_for_map ? game::ugc::OptionalUGCItemRef{}
+                      : game::ugc::UGC_GetUsermapByInternalName(mapname);
   const std::string usermap_id =
       usermap_item.has_value() ? usermap_item->get().publisherId : "";
   const std::string addr_str = target.toString();
@@ -634,31 +770,49 @@ void handle_connect_query_response(const bool success,
         workshop::set_pending_mod_reconnect(addr_str);
 
         if (mapname == "core_frontend" ||
-            (workshop::check_valid_usermap_id(mapname, usermap_id, workshop_id,
-                                              base_uri) &&
-             workshop::check_valid_mod_id(mod_id, {}, base_uri))) {
+            ((waiting_for_map ||
+              workshop::check_valid_usermap_id(mapname, usermap_id, workshop_id,
+                                               base_uri)) &&
+             workshop::check_valid_mod_id(mod_id, {}, base_uri) &&
+             workshop::check_valid_mod_stack(mod_stack_list) &&
+             workshop::check_matching_content(
+                 mod_id, server_mod, mapname, workshop_id,
+                 waiting_for_map ? workshop::content_info{} : server_map,
+                 base_uri))) {
+          mod_stack::set(mod_stack_list);
+          dedicated_lobby = dedicated
+                                ? std::optional(lobby_server{target, hostname})
+                                : std::nullopt;
           connect_in_mode(target, mode, mapname, gametype, usermap_id, mod_id,
-                          lobby);
+                          lobby, game_mode, retry);
         } else {
           const char *msg = utils::string::va(
               "Missing or invalid workshop/map dependencies for server %s.",
               addr_str.c_str());
-          printf("Connect failed: %s\n", msg);
+          game::println("Connect failed: {}", msg);
           toast::show("Connect failed", "Missing workshop/map dependencies",
                       "t7_icon_connect_overlays");
-          // Save download reconnect
+          // Let Workshop handle reconnects without a competing Arena retry.
           workshop::set_pending_download_reconnect(addr_str);
         }
       },
       scheduler::pipeline::main);
+  return true;
 }
 
-void connect_finish(const game::net::netadr_t &target) {
+void prepare_connect(const game::net::netadr_t &target) {
+  arena_waiting_room.reset();
   connect_host = target;
 
   profile_infos::clear_profile_infos();
+}
 
-  query_server(connect_host, handle_connect_query_response);
+void connect_finish(const game::net::netadr_t &target) {
+  prepare_connect(target);
+  query_server(connect_host, [](bool success, const game::net::netadr_t &host,
+                                const utils::info_string &info, uint32_t) {
+    handle_connect_query_response(success, host, info, {});
+  });
 }
 
 void connect_stub(const char *address) {
@@ -666,7 +820,7 @@ void connect_stub(const char *address) {
     const std::string address_copy = normalize_connect_address(address);
 
     const auto friend_unavailable = [](const char *reason) {
-      printf("Connect failed: %s\n", reason);
+      game::println("Connect failed: {}", reason);
       toast::show("Friend unavailable", reason, "t7_icon_connect_overlays");
     };
 
@@ -691,8 +845,8 @@ void connect_stub(const char *address) {
       scheduler::once(
           [address_copy, target] {
             if (target.type == game::net::netadrtype_t::BAD) {
-              printf("Connect failed: invalid address \"%s\"\n",
-                     address_copy.c_str());
+              game::println("Connect failed: invalid address \"{}\"",
+                            address_copy);
               toast::show("Connect failed", "Invalid address",
                           "t7_icon_connect_overlays");
               return;
@@ -700,8 +854,8 @@ void connect_stub(const char *address) {
 
             if (network::is_ip_address(target) &&
                 (target.addr == 0 || target.port == 0)) {
-              printf("Connect failed: Friend is offline or their party is "
-                     "closed\n");
+              game::println(
+                  "Connect failed: Friend is offline or their party is closed");
               toast::show("Friend unavailable",
                           "Friend is offline or their party is closed",
                           "t7_icon_connect_overlays");
@@ -739,11 +893,18 @@ void handle_info_response(const game::net::netadr_t &target,
   get_server_queries().access([&](std::vector<server_query> &server_queries) {
     for (std::vector<server_query>::iterator i = server_queries.begin();
          i != server_queries.end(); ++i) {
-      if (network::are_addresses_equal(i->host, target) &&
+      const bool broadcast =
+          i->host.addr == INADDR_BROADCAST && i->host.port == target.port;
+      if ((broadcast || network::are_addresses_equal(i->host, target)) &&
           i->challenge == info.get("challenge")) {
         found_query = true;
-        query = std::move(*i);
-        i = server_queries.erase(i);
+        if (broadcast) {
+          query = *i;
+          query.host = target;
+        } else {
+          query = std::move(*i);
+          i = server_queries.erase(i);
+        }
         break;
       }
     }
@@ -799,6 +960,14 @@ void cleanup_queried_servers() {
 
 void connect(const game::net::netadr_t &target) { connect_finish(target); }
 
+void connect(const game::net::netadr_t &target, const utils::info_string &info,
+             std::function<void()> retry) {
+  prepare_connect(target);
+  if (!handle_connect_query_response(true, target, info, retry)) {
+    retry();
+  }
+}
+
 void query_server(const game::net::netadr_t &host, query_callback callback) {
   server_query query{};
   query.sent = false;
@@ -818,6 +987,30 @@ get_connected_server(game::LocalClientNum_t localClientNum) {
 game::net::netadr_t get_connect_host() { return connect_host; }
 
 bool is_direct_connect() { return direct_connect; }
+
+// Set the same lobby context as the leader before the first game lobby
+// update. Otherwise the member can reload the frontend to switch base mods.
+void follow_arena_host(const game::net::netadr_t &addr) {
+  connect_host = addr;
+  arena_waiting_room = addr;
+  update_dedi_dvar(true);
+  game::com::Com_SessionMode_SetGameMode(game::eGameModes::LEAGUE);
+}
+
+bool is_arena_waiting_room(const game::net::netadr_t &addr) {
+  return arena_waiting_room && is_dedi_server(addr) &&
+         network::are_addresses_equal(*arena_waiting_room, addr);
+}
+
+bool in_arena_waiting_room_session() {
+  if (!arena_waiting_room || !is_dedi_server(*arena_waiting_room) ||
+      !nat::in_game_lobby_of(*arena_waiting_room)) {
+    return false;
+  }
+  const auto *session =
+      game::lobby::client::LobbyClient_GetSession(game::lobby::LobbyType::GAME);
+  return session && session->mode == game::lobby::LobbyMode::ARENA;
+}
 
 bool is_dedi_server(const game::net::netadr_t &addr) {
   return dedi_server && network::are_addresses_equal(*dedi_server, addr);
@@ -861,11 +1054,16 @@ std::optional<float> dedicated_server_scale(const std::optional<float> &scale) {
 }
 
 // The HUD's 2XP badges check the player's own XP scale dvars, not the scale the
-// dedicated server gives out
+// dedicated server gives out. A hosted match gives out the scale dvars no
+// matter which double XP groups the game puts the player in (none while a mod
+// is loaded).
 float live_get_xp_scale_stub(const game::ControllerIndex_t controller_index) {
   if (const std::optional<float> scale =
           dedicated_server_scale(cached_server_xp_scale)) {
     return *scale;
+  }
+  if (game::server_running()) {
+    return game::xp_scale();
   }
   return live_get_xp_scale_hook.invoke<float>(controller_index);
 }
@@ -875,6 +1073,9 @@ float live_get_gun_xp_scale_stub(
   if (const std::optional<float> scale =
           dedicated_server_scale(cached_server_gun_xp_scale)) {
     return *scale;
+  }
+  if (game::server_running()) {
+    return game::gun_xp_scale();
   }
   return live_get_gun_xp_scale_hook.invoke<float>(controller_index);
 }
@@ -897,7 +1098,7 @@ struct component final : client_component {
 
     network::on("infoResponse", handle_info_response);
 
-    scheduler::loop(cleanup_queried_servers, scheduler::pipeline::async, 100ms);
+    scheduler::loop(cleanup_queried_servers, scheduler::pipeline::main, 100ms);
     scheduler::loop(update_server_lobby, scheduler::pipeline::main, 500ms);
 
     sv_map_hook.create(game::sv::SV_Map_f.get(),

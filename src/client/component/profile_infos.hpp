@@ -24,5 +24,5 @@ std::unique_lock<std::recursive_mutex> acquire_profile_lock();
 
 std::optional<profile_info> get_profile_info();
 std::optional<profile_info> get_profile_info(game::XUID xuid);
-void update_profile_info(const profile_info &info);
+bool update_profile_info(const profile_info &info);
 } // namespace profile_infos

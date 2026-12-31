@@ -25,7 +25,7 @@ constexpr ScrVarCanonicalName_t EMPTY_NAMESPACE = builtin::fnv1a("");
 constexpr ScrVarCanonicalName_t SYS_NAMESPACE = builtin::SYS_NS_HASH;
 constexpr int32_t BUILTIN_DEV_ONLY = 1;
 
-thread_local scriptInstance_t active_instance = SCRIPTINSTANCE_SERVER;
+thread_local scriptInstance_t active_instance = scriptInstance_t::SERVER;
 
 class instance_scope {
 public:
@@ -55,6 +55,8 @@ struct known_script {
   std::string key;
   const GSC_OBJ *obj;
 };
+
+thread_local std::vector<known_script> link_scripts;
 
 struct builtin_info {
   bool exists{};
@@ -120,7 +122,7 @@ std::vector<std::string> object_includes(const GSC_OBJ *obj) {
 
 std::vector<known_script> collect_scripts(const scriptInstance_t inst) {
   const std::string_view extension =
-      inst == SCRIPTINSTANCE_CLIENT ? ".csc" : ".gsc";
+      inst == scriptInstance_t::CLIENT ? ".csc" : ".gsc";
   std::vector<known_script> scripts;
   std::unordered_set<std::string> seen;
 
@@ -164,7 +166,7 @@ builtin_info find_builtin(const scriptInstance_t inst,
                           const ScrVarCanonicalName_t name, const bool method) {
   builtin_info info{};
   const void *handler = nullptr;
-  if (inst == SCRIPTINSTANCE_SERVER) {
+  if (inst == scriptInstance_t::SERVER) {
     handler = method ? reinterpret_cast<const void *>(builtin::Scr_GetMethod(
                            name, &info.type, &info.min_args, &info.max_args))
                      : reinterpret_cast<const void *>(builtin::Scr_GetFunction(
@@ -519,8 +521,8 @@ constexpr std::string_view FOOTER =
 
 report build_link_report(const scriptInstance_t inst, const char *failures) {
   report result{};
-  result.text = header(inst == SCRIPTINSTANCE_CLIENT ? "CSC LINK ERROR"
-                                                     : "GSC LINK ERROR") +
+  result.text = header(inst == scriptInstance_t::CLIENT ? "CSC LINK ERROR"
+                                                        : "GSC LINK ERROR") +
                 failures;
   return result;
 }
@@ -528,8 +530,8 @@ report build_link_report(const scriptInstance_t inst, const char *failures) {
 report build_missing_script_report(const scriptInstance_t inst,
                                    const std::string &missing) {
   report result{};
-  result.text = header(inst == SCRIPTINSTANCE_CLIENT ? "CSC LOAD ERROR"
-                                                     : "GSC LOAD ERROR");
+  result.text = header(inst == scriptInstance_t::CLIENT ? "CSC LOAD ERROR"
+                                                        : "GSC LOAD ERROR");
   append_field(result.text, "Script", "^5", missing);
   append_field(result.text, "Error", "^1", "Script file not found");
 
@@ -600,14 +602,18 @@ void append_callstack(std::string &out, const scriptInstance_t inst,
     }
     if (std::exchange(first, false)) {
       append_field(out, "File", "^5", frame.file);
+      append_field(out, "Function", "^7", frame.function);
       append_field(out, "Line", "^2",
                    frame.line < 0 ? "" : std::to_string(frame.line));
       append_field(out, "Source", "^7", frame.source);
     } else {
-      append_field(out, "Called", "^5",
-                   frame.line < 0
-                       ? frame.file
-                       : std::format("{}:{}", frame.file, frame.line));
+      std::string location = frame.line < 0
+                                 ? frame.file
+                                 : std::format("{}:{}", frame.file, frame.line);
+      if (!frame.function.empty()) {
+        location += std::format(" ^7({})", frame.function);
+      }
+      append_field(out, "Called", "^5", location);
     }
   }
 }
@@ -616,8 +622,8 @@ report build_runtime_report(const scriptInstance_t inst, const char *message,
                             const char *detail, const char *extra,
                             const char *source_file) {
   report result{};
-  result.text = header(inst == SCRIPTINSTANCE_CLIENT ? "CSC RUNTIME ERROR"
-                                                     : "GSC RUNTIME ERROR");
+  result.text = header(inst == scriptInstance_t::CLIENT ? "CSC RUNTIME ERROR"
+                                                        : "GSC RUNTIME ERROR");
 
   const std::vector<std::string> lines =
       message_lines({message, detail, extra});
@@ -644,26 +650,79 @@ std::string report_text(const report &report, const std::string &outcome) {
 void print_report(const report &report, const std::string &outcome) {
   std::string text = report_text(report, outcome);
   text.pop_back();
-  script::print_script_log(text.c_str());
+  script::print_asset_log(text.c_str());
 }
 
 void report_runaway_loop(const game::scr::scriptInstance_t inst,
                          const uint8_t *pos, const uint32_t elapsed_ms) {
   report result{};
-  result.text = header(inst == SCRIPTINSTANCE_CLIENT ? "CSC INFINITE LOOP"
-                                                     : "GSC INFINITE LOOP");
+  result.text = header(inst == scriptInstance_t::CLIENT ? "CSC INFINITE LOOP"
+                                                        : "GSC INFINITE LOOP");
   append_field(result.text, "Error", "^1",
                std::format("a loop ran for {} ms without a wait", elapsed_ms));
   append_callstack(result.text, inst, pos);
   append_field(
       result.text, "Cause", "^7",
-      inst == SCRIPTINSTANCE_CLIENT
+      inst == scriptInstance_t::CLIENT
           ? "the loop never yields, so the client freezes until it ends"
           : "the loop never yields, so the server frame never ends and "
             "the whole server freezes");
   append_field(result.text, "Fix", "^3",
                "add a wait (or waittill) inside the loop");
   print_report(result, {});
+}
+
+void report_script_error(const game::scr::scriptInstance_t inst,
+                         const char *error, const bool terminal) {
+  const std::string message = error == nullptr ? "unknown error" : error;
+  std::string signature = std::format("{}|{}|", +inst, terminal);
+  bool quoted = false;
+  for (const char c : message) {
+    if (c == '\'') {
+      quoted = !quoted;
+      signature += c;
+    } else if (!quoted) {
+      signature += c;
+    }
+  }
+  const auto &vm_pub = vm::gScrVmPub->instance[+inst];
+  signature += std::format(
+      "|{}", static_cast<const void *>(vm::gFs->instance[+inst].pos));
+  for (int32_t i = vm_pub.function_count - 1; i > -1; --i) {
+    signature += std::format("|{}", static_cast<const void *>(
+                                        vm_pub.function_frame_start[i].fs.pos));
+  }
+
+  static std::mutex seen_mutex;
+  static std::unordered_map<std::string, uint32_t> seen;
+  uint32_t count = 0;
+  {
+    const std::scoped_lock lock(seen_mutex);
+    if (seen.size() > 4096) {
+      seen.clear();
+    }
+    count = ++seen[signature];
+  }
+  if (count != 1 && count != 10 && count != 100 && count % 1000 != 0) {
+    return;
+  }
+
+  report result{};
+  result.text = header(std::format(
+      "{} SCRIPT {}", inst == scriptInstance_t::CLIENT ? "CSC" : "GSC",
+      terminal ? "ERROR" : "WARNING"));
+  for (const std::string &line : message_lines({message.c_str()})) {
+    append_field(result.text, "Error", "^1", line);
+  }
+  append_callstack(result.text, inst, nullptr);
+  if (count > 1) {
+    append_field(result.text, "Repeated", "^3",
+                 std::format("{} times (only every 10th, 100th and 1000th "
+                             "repeat is printed)",
+                             count));
+  }
+  print_report(result, terminal ? std::string{}
+                                : "not fatal, the script keeps running");
 }
 
 void show_error_popup(const std::string &text) {
@@ -790,6 +849,7 @@ uint32_t Scr_LoadScript_Scoped(const scriptInstance_t inst,
 int32_t GscObjResolve_Scoped(const scriptInstance_t inst, GSC_OBJ *obj,
                              objFileInfo_t *fileInfo) {
   const instance_scope scope(inst);
+  link_scripts.clear();
   return GscObjResolve_hook.invoke<int32_t>(inst, obj, fileInfo);
 }
 
@@ -810,18 +870,15 @@ void ReportObjLinkError_Report(scriptInstance_t inst, GSC_OBJ *prime_obj,
     return;
   }
 
-  static const GSC_OBJ *scripts_owner{};
-  static std::vector<known_script> scripts;
-  if (scripts_owner != prime_obj) {
-    scripts = collect_scripts(inst);
-    scripts_owner = prime_obj;
+  if (link_scripts.empty()) {
+    link_scripts = collect_scripts(inst);
   }
 
   link_failure failure{};
   failure.script = prime_obj->get_name();
   failure.lines = Scr_GetImportLineNumbers(inst, prime_obj, fileInfo, import);
   failure.call = describe_call(*import);
-  analyze_unresolved(inst, prime_obj, *import, scripts, failure);
+  analyze_unresolved(inst, prime_obj, *import, link_scripts, failure);
 
   std::string text = errorString[0] == NULL ? "" : std::string(SEPARATOR);
   append_failure(text, failure);

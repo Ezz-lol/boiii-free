@@ -274,6 +274,7 @@ declare -A LIBRARIES_IN_USE=(["advapi32"]=1
 	["ole32"]=1
 	["oleaut32"]=1
 	["psapi"]=1
+	["rstrtmgr"]=1
 	["setupapi"]=1
 	["shell32"]=1
 	["shlwapi"]=1

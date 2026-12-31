@@ -39,7 +39,12 @@ std::string read_at(std::ifstream &file, const uint64_t offset,
 content_info compute_content(const std::filesystem::path &folder) {
   std::vector<std::pair<std::string, std::filesystem::path>> files;
   std::error_code ec;
-  for (std::filesystem::recursive_directory_iterator it(folder, ec), end;
+  for (std::filesystem::recursive_directory_iterator
+           it(folder,
+              std::filesystem::directory_options::skip_permission_denied |
+                  std::filesystem::directory_options::follow_directory_symlink,
+              ec),
+       end;
        !ec && it != end; it.increment(ec)) {
     std::error_code file_ec;
     const std::string file_name =
@@ -95,7 +100,7 @@ content_info zone_content(const char *zone_path) {
   }
 
   const std::string key = folder.generic_string();
-  const std::lock_guard lock(cache_mutex);
+  const std::scoped_lock lock(cache_mutex);
   const auto now = std::chrono::steady_clock::now();
   const auto found = cache.find(key);
   if (found != cache.end() && now - found->second.time < CACHE_TTL) {
@@ -116,6 +121,11 @@ const game::ugc::UGCItem *find_mod(const std::string_view &id) {
   return nullptr;
 }
 } // namespace
+
+void clear_content_cache() {
+  const std::scoped_lock lock(cache_mutex);
+  cache.clear();
+}
 
 content_info mod_content(const std::string_view &id) {
   if (id.empty() || id == "usermaps") {

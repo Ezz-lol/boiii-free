@@ -1,6 +1,10 @@
 #include <std_include.hpp>
 
+#include <game/utils.hpp>
 #include <loader/component_loader.hpp>
+
+#include "../scheduler.hpp"
+#include "../startup_flags.hpp"
 
 #include <utils/flags.hpp>
 #include <utils/hook.hpp>
@@ -11,7 +15,7 @@ namespace {
 utils::hook::detour spawn_server_hook;
 
 void scr_are_textures_loaded_stub() {
-  game::scr::Scr_AddInt(game::scr::SCRIPTINSTANCE_SERVER, 1);
+  game::scr::Scr_AddInt(game::scr::scriptInstance_t::SERVER, 1);
 }
 
 game::eNetworkModes get_online_mode_stub() {
@@ -39,8 +43,10 @@ void spawn_server_stub(game::ControllerIndex_t controllerIndex,
                        const char *server, game::MapPreload preload,
                        bool savegame) {
   game::com::Com_SessionMode_SetNetworkMode(game::eNetworkModes::ONLINE);
-  game::com::Com_SessionMode_SetGameMode(
-      game::eGameModes::MATCHMAKING_PLAYLIST);
+  const auto mode = game::get_dvar_string("sv_lobby_mode") == "arena"
+                        ? game::eGameModes::LEAGUE
+                        : game::eGameModes::MATCHMAKING_PLAYLIST;
+  game::com::Com_SessionMode_SetGameMode(mode);
 
   spawn_server_hook.invoke(controllerIndex, server, preload, savegame);
 }
@@ -139,6 +145,13 @@ struct component final : server_component {
   DEFINE_COMPONENT_NAME("core");
 
   void post_unpack() override {
+    scheduler::once(
+        [] {
+          scheduler::once([] { startup_flags::apply_command_line_dvars(true); },
+                          scheduler::pipeline::main);
+        },
+        scheduler::pipeline::main);
+
     // Fix infinite loop
     utils::hook::jump(0x1402E86B0_g, scr_are_textures_loaded_stub);
 

@@ -201,11 +201,12 @@ PACKED(struct client_s {
   int32_t reliableAcknowledge;
   char __pad2[4];
   int32_t messageAcknowledge;
-  char gap_5040[1368];
+  char gap_5040[1360];
   level::gentity_t *gentity;
   playerName_t name;
   clanAbbrev_t clanAbbrev;
-  XUID xuid; // Client exe only, use get_xuid/set_xuid
+  char __pad_55C0[8];
+  XUID xuid;
   uint32_t doubleXPGroupMask;
   uint32_t availableMappackFlags;
   int32_t _unknown5650;
@@ -226,9 +227,14 @@ PACKED(struct client_s {
   int32_t serverId;
   char __pad6[171432];
 
-  // The dedicated server has an extra 4 byte field at 0x55C8, which moves the
-  // xuid to 0x55D0 there. These read and write it at the right place for the
-  // running exe.
+  // The dedicated server stores gentity through xuid 8 bytes later than the
+  // client exe. Access those fields through these so both exes read the
+  // right place.
+  level::gentity_t *get_gentity() const noexcept;
+  char *get_name() noexcept;
+  const char *get_name() const noexcept;
+  char *get_clan_abbrev() noexcept;
+  const char *get_clan_abbrev() const noexcept;
   XUID get_xuid() const noexcept;
   void set_xuid(XUID value) noexcept;
 
@@ -243,9 +249,9 @@ ASSERT_OFFSET(client_s, address, 0x2C);
 ASSERT_OFFSET(client_s, xuid, 0x55C8);
 ASSERT_OFFSET(client_s, guid, 0xBB354);
 ASSERT_OFFSET(client_s, bIsTestClient, 0xBB360);
-ASSERT_OFFSET(client_s, name, 0x55A0);
-ASSERT_OFFSET(client_s, gentity, 0x5598);
-ASSERT_OFFSET(client_s, clanAbbrev, 0x55C0);
+ASSERT_OFFSET(client_s, gentity, 0x5590);
+ASSERT_OFFSET(client_s, name, 0x5598);
+ASSERT_OFFSET(client_s, clanAbbrev, 0x55B8);
 #endif
 
 struct client_s_cl : client_s {
@@ -311,7 +317,7 @@ PACKED(struct serverStaticHeader_t {
   int32_t snapFlagServerBit;
   int32_t packetBackupCount;
   int32_t packetBackupMask;
-  uint8_t _padding24[4];
+  DEF_PAD(24, 4);
   svEntity_t *svEntities;
   int32_t numNoDeltaEntities;
   int32_t nextNoDeltaEntity;
@@ -352,7 +358,7 @@ PACKED(struct serverStaticHeader_t {
   vec3_t mapCenter;
   vec3_t mapCenterBoundsMin;
   vec3_t mapCenterBoundsMax;
-  uint8_t _padding114[4];
+  DEF_PAD(114, 4);
   uint8_t *archivedSnapshotBuffer;
   cachedSnapshot_t *cachedSnapshotFrames;
   int32_t nextCachedSnapshotFrames;
@@ -362,10 +368,10 @@ PACKED(struct serverStaticHeader_t {
   ClientNum_t maxclients;
   int32_t fps;
   qboolean clientArchive;
-  uint8_t _padding144[4];
+  DEF_PAD(144, 4);
   level::gentity_t *gentities;
   int32_t gentitySize;
-  uint8_t _padding154[4];
+  DEF_PAD(154, 4);
   level::clientState_t *firstClientState;
   user::actorState_t *firstActorState;
   level::playerState_t *firstPlayerState;
@@ -379,7 +385,7 @@ PACKED(struct serverStaticHeader_t {
   qboolean constBaselineIsValid;
   int32_t constBaselineEntitesCount;
   int32_t constBaselineEntitesMax;
-  uint8_t _padding1A4[4];
+  DEF_PAD(1A4, 4);
   const level::entityState_t *constBaselineEntities;
 });
 ASSERT_SIZE(serverStaticHeader_t, 0x1B0);
@@ -439,7 +445,7 @@ PACKED(struct serverStatic_t {
   ClientNum_t clientCount;
   int32_t packetBackupCount;
   int32_t packetBackupMask;
-  uint8_t _padding0C[4];
+  DEF_PAD(0C, 4);
   level::entityState_t *noDeltaEntities;
   level::entityState_t *snapshotEntities;
   int32_t numNoDeltaEntities;
@@ -474,14 +480,14 @@ PACKED(struct serverStatic_t {
   int32_t nextSnapshotEntities;
   int32_t nextSnapshotClients;
   int32_t nextSnapshotActors;
-  uint8_t _paddingC64[4];
+  DEF_PAD(C64, 4);
   level::MatchState *snapshotMatchStates;
   CasterState *snapshotCasterStates;
   CasterClientState *casterClients;
   level::clientState_t *snapshotClients;
   user::actorState_t *snapshotActors;
   int32_t nextArchivedSnapshotFrames;
-  uint8_t _paddingC94[4];
+  DEF_PAD(C94, 4);
   archivedSnapshot_t *archivedSnapshotFrames;
   uint8_t *archivedSnapshotBuffer;
   int32_t nextArchivedSnapshotBuffer;
@@ -491,7 +497,7 @@ PACKED(struct serverStatic_t {
   int32_t nextCachedSnapshotClients;
   int32_t nextCachedSnapshotActors;
   int32_t nextCachedSnapshotFrames;
-  uint8_t _paddingCC4[4];
+  DEF_PAD(CC4, 4);
   level::MatchState *cachedSnapshotMatchStates;
   CasterState *cachedSnapshotCasterStates;
   cachedClient_t *cachedSnapshotClients;
@@ -508,7 +514,7 @@ PACKED(struct serverStatic_t {
     The compiler would not be likely to optimize this way unless this field was
     padding.
   */
-  uint8_t _padding12D0[16];
+  DEF_PAD(12D0, 16);
   tempBanSlot_t tempBans[16];
   lobby::LobbyClientPool<XUID> xuids;
   vec3_t mapCenter;
@@ -525,10 +531,11 @@ PACKED(struct serverStatic_t {
   qboolean rateBoostingEnabled;
   int32_t constBaselineEntitesMax;
   const level::entityState_t *constBaselineEntities;
-  uint8_t _padding14E0[0x20];
+  DEF_PAD(14E0, 0x20);
 });
 ASSERT_SIZE(serverStatic_t, 0x1500);
 
+// Verified
 PACKED(struct flashbackState_t {
   vec3_t position;
   vec3_t angles;
@@ -536,13 +543,16 @@ PACKED(struct flashbackState_t {
   float playerEnergyRatio;
   uint8_t psFlags;
   bool valid;
-  uint8_t _padding2A[2];
+  DEF_PAD(2A, 2);
 });
+ASSERT_SIZE(flashbackState_t, 0x2C);
 
+// Verified
 struct clientsFlashbackArchive_t {
   lobby::LobbyClientPool<flashbackState_t> clientsFlashbackStates;
   int32_t time;
 };
+ASSERT_SIZE(clientsFlashbackArchive_t, 0x31C);
 
 enum class serverState_t : uint32_t {
   DEAD = 0x0,
@@ -555,21 +565,14 @@ struct recentFrame {
 };
 ASSERT_SIZE(recentFrame, 0x1);
 
+// Verified
 PACKED(struct playerAnimState_t {
+  animationNumber_t legsAnim;
+  animationNumber_t torsoAnim;
   float fTorsoPitch;
   float fWaistPitch;
-  animationNumber_t animNum[3];
-  union {
-    int8_t flags;
-    struct {
-      uint8_t motionMatchingEnabled : 1;
-      uint8_t mmTransitionBoost : 1;
-      uint8_t unused_slots : 6;
-    };
-  };
-  uint8_t _padding0F[1];
 });
-ASSERT_SIZE(playerAnimState_t, 0x10);
+ASSERT_SIZE(playerAnimState_t, 0xC);
 
 PACKED(struct AntilagPlayerAnimState {
   uint16_t notifyChild;
@@ -581,7 +584,7 @@ PACKED(struct AntilagPlayerAnimState {
   uint8_t goalWeight;
   uint8_t time;
   uint8_t oldTime;
-  uint8_t _padding0F[1];
+  DEF_PAD(0F, 1);
   float rate;
 });
 ASSERT_SIZE(AntilagPlayerAnimState, 0x14);
@@ -593,7 +596,10 @@ struct clientControllers_t {
 };
 ASSERT_SIZE(clientControllers_t, 0x60);
 
+// Verified
 struct clientsPositionArchive_t {
+  static constexpr size_t ANIM_STATE_COUNT = 200;
+
   int32_t time;
   lobby::LobbyClientPool<bool> valid;
   lobby::LobbyClientPool<uint8_t> flags;
@@ -604,14 +610,15 @@ struct clientsPositionArchive_t {
   lobby::LobbyClientPool<int32_t> lerpFlags;
   lobby::LobbyClientPool<int32_t> lerpFlags2;
   lobby::LobbyClientPool<int32_t> locBlendTime;
-  AntilagPlayerAnimState animStates[200];
+  AntilagPlayerAnimState animStates[ANIM_STATE_COUNT];
   lobby::LobbyClientPool<int32_t> animStatesPos;
   lobby::LobbyClientPool<int32_t> animStatesCount;
   int32_t animStatesUsed;
   lobby::LobbyClientPool<clientControllers_t> controllers;
 };
-ASSERT_SIZE(clientsPositionArchive_t, 0x1B9C);
+ASSERT_SIZE(clientsPositionArchive_t, 0x1B54);
 
+// Verified
 PACKED(struct server_t {
   volatile serverState_t state;
   int32_t physicsTime;
@@ -628,14 +635,14 @@ PACKED(struct server_t {
   int32_t checksumFeed;
   qboolean wroteConfigStrings;
   scr::ScrString_t emptyConfigString;
-  volatile scr::ScrString_t configstrings[0xdf0];
+  volatile scr::ScrString_t configstrings[0xE2E];
   svEntity_t svEntities[0x800];
   level::gentity_t *gentities;
   int32_t gentitySize;
   int32_t num_entities;
   level::playerState_t *gameClients;
   int32_t gameClientSize;
-  uint8_t _padding80C[4];
+  DEF_PAD(80C, 4);
   user::actor_t *gameActors;
   int32_t gameActorSize;
   int32_t checksum;
@@ -650,30 +657,52 @@ PACKED(struct server_t {
   int32_t ubpsMaxBytes;
   float ucompAve;
   int32_t ucompNum;
-  volatile int32_t serverFrameTime;
-  volatile int32_t serverFrameTimeMin;
-  volatile int32_t serverFrameTimeMax;
-  recentFrame recentFrameInfo[0xc8];
-  uint8_t _unknown139B8[0x24];
-  char gametype[0x40];
-  qboolean killServer;
+  str64_t gametype;
+  bool killServer;
+  DEF_PAD(13A1D, 3);
   const char *killReason;
+  recentFrame recentFrameInfo[0xc8];
   int32_t currentFrameNum;
   int32_t nextClientsPositionArchive;
   clientsPositionArchive_t clientsPositionArchive[40];
   int32_t nextClientsFlashbackArchive;
   clientsFlashbackArchive_t clientsFlashBackArchive[0x200];
   clientsFlashbackArchive_t clientsLatestFlashBack;
+
   // Each field XORed with client XUID to generate client gamestate security
   // checksum
   scr::scrChecksum_t securityChecksum;
-  uint8_t _padding7BEFC[4];
-
+  DEF_PAD(BBB44, 4);
   inline constexpr bool running() volatile noexcept {
     return this->state == serverState_t::GAME || this->restarting;
   }
 });
-ASSERT_SIZE(server_t, 0xBC5C0);
+ASSERT_OFFSET(server_t, state, 0x0);
+ASSERT_OFFSET(server_t, physicsTime, 0x4);
+ASSERT_OFFSET(server_t, timeResidual, 0x8);
+ASSERT_OFFSET(server_t, lastTickMS, 0xC);
+ASSERT_OFFSET(server_t, lastMainTickMS, 0x10);
+ASSERT_OFFSET(server_t, levelTime, 0x14);
+ASSERT_OFFSET(server_t, isUILevel, 0x18);
+ASSERT_OFFSET(server_t, isRunnable, 0x19);
+ASSERT_OFFSET(server_t, allowSelfTick, 0x1A);
+ASSERT_OFFSET(server_t, allowNetPackets, 0x1B);
+ASSERT_OFFSET(server_t, restarting, 0x1C);
+ASSERT_OFFSET(server_t, checksumFeed, 0x24);
+ASSERT_OFFSET(server_t, emptyConfigString, 0x2C);
+ASSERT_OFFSET(server_t, start_frameTime, 0x20);
+ASSERT_OFFSET(server_t, configstrings, 0x30);
+ASSERT_OFFSET(server_t, gameActors, 0x13908);
+ASSERT_OFFSET(server_t, bpsTotalBytes, 0x13974);
+ASSERT_OFFSET(server_t, ubpsTotalBytes, 0x139CC);
+ASSERT_OFFSET(server_t, gametype, 0x139DC);
+ASSERT_OFFSET(server_t, killServer, 0x13A1C);
+ASSERT_OFFSET(server_t, killReason, 0x13A20);
+ASSERT_OFFSET(server_t, nextClientsPositionArchive, 0x13AF4);
+ASSERT_OFFSET(server_t, clientsPositionArchive, 0x13AF8);
+ASSERT_OFFSET(server_t, clientsLatestFlashBack, 0xBB81C);
+ASSERT_OFFSET(server_t, securityChecksum, 0xBBB38);
+ASSERT_SIZE(server_t, 0xBBB48);
 
 enum class SwimStateType : int32_t {
   SWIM_STATE_NONE = 0x0,
@@ -972,7 +1001,7 @@ PACKED(struct visionPulse_t {
   int32_t numberEntsHit;
   snd::SndAliasId pulseSound;
   snd::SndAliasId pulseMissSound;
-  uint8_t _padding4C[4];
+  DEF_PAD(4C, 4);
 });
 
 struct CasterHUDInfo {
@@ -1009,11 +1038,11 @@ PACKED(struct clientInfo_t {
   qboolean needsRevive;
   uint32_t perks[4];
   uint32_t perksCache[4];
-  uint8_t _unknown7C[4];
+  DEF_UNK(7C, 4);
   clanAbbrev_t clanAbbrev; // Verified
   uint64_t xuid;
   score_t score;
-  uint8_t _paddingEC[4];
+  DEF_PAD(EC, 4);
   db::xasset::MaterialHandle hStatusIcon;
   gfx::GfxImage *hRankIcon;
   int32_t location;
@@ -1057,7 +1086,7 @@ PACKED(struct clientInfo_t {
   int32_t lastStandStartTime;
   int32_t lastSpawnTime;
   int32_t turnedHumanTime;
-  uint8_t _padding664[4];
+  DEF_PAD(664, 4);
   int64_t moveType;
   int64_t eventType;
   ClientNum_t beingRevivedByClient;
@@ -1067,14 +1096,14 @@ PACKED(struct clientInfo_t {
   int32_t prevEFlags2;
   bool wasWallRunFalling;
   bool wallRunningRight;
-  uint8_t _padding696[2];
+  DEF_PAD(696, 2);
   uint32_t clientConditions[21];
-  uint8_t _padding6EC[4];
+  DEF_PAD(6EC, 4);
   weapon::Weapon primaryWeapon;
   db::xasset::XAnimTree *pXAnimTree;
   weapon::Weapon DObjWeapon;
   weapon::AttachmentCosmeticVariantIndexes DObjWeaponACVI;
-  uint8_t _padding70C[4];
+  DEF_PAD(70C, 4);
   weapon::Weapon DObjMeleeWeapon;
   weapon::Weapon DObjOffhandWeapon;
   weapon::Weapon DObjStowedWeapon;
@@ -1082,18 +1111,18 @@ PACKED(struct clientInfo_t {
   int32_t DObjStowedHealthLevel;
   bool showReloadClipInHand;
   bool hideWeaponClipModel;
-  uint8_t _padding732[2];
+  DEF_PAD(732, 2);
   int32_t stanceTransitionTime;
   int32_t turnAnimEndTime;
   char turnAnimType;
-  uint8_t _padding73D[3];
+  DEF_PAD(73D, 3);
   int32_t attachedEntNum;
   int32_t attachedVehSeat;
   qboolean hideWeapon;
   uint32_t weaponHideBits[12];
   bool usingKnife;
   bool usingGrenade;
-  uint8_t _padding77E[2];
+  DEF_PAD(77E, 2);
   int32_t nextHideWeaponTime;
   int32_t weaponHealth;
   SwimStateType previousSwimState;
@@ -1119,7 +1148,7 @@ PACKED(struct clientInfo_t {
   bool wallRunUsingEnergy;
   bool wallRunUsingEnergyPrior;
   bool wallRunStartTime;
-  uint8_t _padding807[1];
+  DEF_PAD(807, 1);
   db::xasset::FxUniqueHandle wallRunFXHandle;
   db::xasset::FxUniqueHandle underWaterFXHandle;
   db::xasset::FxUniqueHandle slideFXHandle;
@@ -1137,7 +1166,7 @@ PACKED(struct clientInfo_t {
   int32_t footstepEventCount;
   SonarAttachmentInfo sonarAttachmentInfo;
   float infraredFadeOut;
-  uint8_t _padding9D4[4];
+  DEF_PAD(9D4, 4);
   visionPulse_t revealPulse;
   int32_t cleanseTime;
   weapon::entityGadgetState_t priorEntityGadgetState[4];
@@ -1149,12 +1178,12 @@ PACKED(struct clientInfo_t {
   float animScriptLerpTime;
   animScriptItem_t filteredScriptItem;
   int32_t meleeEntityImpactType;
-  uint8_t _paddingEC4[4];
+  DEF_PAD(EC4, 4);
   weapon::Weapon lastWeapon;
   uint8_t lastLevel;
-  uint8_t _paddingED1[3];
+  DEF_PAD(ED1, 3);
   CasterHUDInfo casterHUDInfo;
-  uint8_t _paddingEDC[4];
+  DEF_PAD(EDC, 4);
 });
 ASSERT_OFFSET(clientInfo_t, _padding73D, 0x73D);
 ASSERT_OFFSET(clientInfo_t, _padding9D4, 0x9D4);
@@ -1169,7 +1198,7 @@ PACKED(struct ucmd_t {
   const char *name;
   fastcallPtr_t<void(client_t * cl)> func;
   qboolean fromOldServer;
-  uint8_t _padding14[4];
+  DEF_PAD(14, 4);
 });
 ASSERT_SIZE(ucmd_t, 0x18);
 
@@ -1178,7 +1207,7 @@ PACKED(struct BitField {
   uint32_t rowSize;
   uint32_t count;
   uint32_t mbits;
-  uint8_t _padding14[4];
+  DEF_PAD(14, 4);
 });
 
 PACKED(struct NetField {
@@ -1187,7 +1216,7 @@ PACKED(struct NetField {
   int size;
   int bits;
   uint8_t changeHints;
-  uint8_t _padding15[3];
+  DEF_PAD(15, 3);
   const char *bitsStr;
   const char *changeHintsStr;
 });

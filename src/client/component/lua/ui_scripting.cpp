@@ -5,6 +5,7 @@
 #include <game/utils.hpp>
 
 #include <game/impl/com/com.hpp>
+#include <game/impl/db/db.hpp>
 #include <game/impl/lua/lui/quad.hpp>
 #include <game/impl/ugc/ugc.hpp>
 #include <game/impl/ui/model.hpp>
@@ -16,6 +17,7 @@
 #include <component/command.hpp>
 #include <component/getinfo.hpp>
 #include <component/imgui_overlay.hpp>
+#include <component/mod_stack.hpp>
 #include <component/scheduler.hpp>
 #include <component/script.hpp>
 #include <component/toast.hpp>
@@ -34,7 +36,6 @@
 #include <cmath>
 #include <filesystem>
 #include <unordered_map>
-#include <unordered_set>
 
 using namespace game::db;
 using namespace game::db::xasset;
@@ -153,6 +154,7 @@ std::atomic<bool> hot_reload_in_game = false;
 
 bool execute_raw_lua(const std::string &code,
                      const char *chunk_name = "hot_reload") {
+  const state_lock lock{};
   lua_State *state = *primary_luaVM;
   if (!state)
     return false;
@@ -200,30 +202,34 @@ void fire_debug_reload(const char *root_name) {
 }
 
 int hot_reload_check_files() {
-  if (hot_reload_path.empty())
+  if (hot_reload_path.empty()) {
     return 0;
+  }
 
   std::vector<std::filesystem::directory_entry> changed;
 
   try {
     for (const std::filesystem::directory_entry &entry :
-         std::filesystem::recursive_directory_iterator(hot_reload_path)) {
-      if (!entry.is_regular_file())
-        continue;
-      if (entry.path().extension() != ".lua")
-        continue;
+         std::filesystem::recursive_directory_iterator(
+             hot_reload_path,
+             std::filesystem::directory_options::skip_permission_denied |
+                 std::filesystem::directory_options::
+                     follow_directory_symlink)) {
+      if (entry.is_regular_file() && entry.path().extension() == ".lua") {
 
-      const std::string path_str = entry.path().string();
-      const std::filesystem::file_time_type mod_time = entry.last_write_time();
+        const std::string path_str = entry.path().string();
+        const std::filesystem::file_time_type mod_time =
+            entry.last_write_time();
 
-      std::map<std::string, std::filesystem::file_time_type>::iterator it =
-          hot_reload_files.find(path_str);
-      if (it == hot_reload_files.end()) {
-        hot_reload_files[path_str] = mod_time;
-        changed.push_back(entry);
-      } else if (it->second < mod_time) {
-        it->second = mod_time;
-        changed.push_back(entry);
+        std::map<std::string, std::filesystem::file_time_type>::iterator it =
+            hot_reload_files.find(path_str);
+        if (it == hot_reload_files.end()) {
+          hot_reload_files[path_str] = mod_time;
+          changed.push_back(entry);
+        } else if (it->second < mod_time) {
+          it->second = mod_time;
+          changed.push_back(entry);
+        }
       }
     }
   } catch (const std::exception &ex) {
@@ -233,8 +239,9 @@ int hot_reload_check_files() {
     return 0;
   }
 
-  if (changed.empty())
+  if (changed.empty()) {
     return 0;
+  }
 
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
                         game::consoleLabel_e::DEFAULT,
@@ -277,6 +284,10 @@ int hot_reload_check_files() {
 }
 } // namespace
 
+bool run_lua(const std::string &code, const char *chunk_name) {
+  return execute_raw_lua(code, chunk_name);
+}
+
 void check_hot_reload() {
   if (hot_reload_running.load(std::memory_order_acquire)) {
     hot_reload_check_files();
@@ -313,30 +324,29 @@ void start_hot_reload(const std::string &path) {
 namespace {
 
 void stop_hot_reload() {
-  if (!hot_reload_running.load(std::memory_order_acquire)) {
+  if (hot_reload_running.load(std::memory_order_acquire)) {
+    hot_reload_running.store(false, std::memory_order_release);
+    hot_reload_files.clear();
+    hot_reload_path.clear();
+
+    // Remove the Lua timer
+    const std::string lua_code =
+        "pcall(function() "
+        "local UIRootFull = LUI.roots.UIRootFull; "
+        "if UIRootFull.HotReloadTimer then "
+        "UIRootFull:removeElement(UIRootFull.HotReloadTimer); "
+        "UIRootFull.HotReloadTimer = nil end; "
+        "end)";
+    execute_raw_lua(lua_code, "HotReloadTimerStop");
+
+    game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
+                          game::consoleLabel_e::DEFAULT,
+                          "^2Hot Reload: Stopped watching.\n");
+  } else {
     game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
                           game::consoleLabel_e::DEFAULT,
                           "^3Hot Reload: Not currently watching.\n");
-    return;
   }
-
-  hot_reload_running.store(false, std::memory_order_release);
-  hot_reload_files.clear();
-  hot_reload_path.clear();
-
-  // Remove the Lua timer
-  const std::string lua_code =
-      "pcall(function() "
-      "local UIRootFull = LUI.roots.UIRootFull; "
-      "if UIRootFull.HotReloadTimer then "
-      "UIRootFull:removeElement(UIRootFull.HotReloadTimer); "
-      "UIRootFull.HotReloadTimer = nil end; "
-      "end)";
-  execute_raw_lua(lua_code, "HotReloadTimerStop");
-
-  game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
-                        game::consoleLabel_e::DEFAULT,
-                        "^2Hot Reload: Stopped watching.\n");
 }
 
 bool is_loaded_script(const std::string &name) {
@@ -344,11 +354,9 @@ bool is_loaded_script(const std::string &name) {
 }
 
 bool is_local_script(const std::string &name) {
-  if (globals.local_scripts.contains(name))
-    return true;
-  if (!name.ends_with(".lua") && globals.local_scripts.contains(name + ".lua"))
-    return true;
-  return false;
+  return globals.local_scripts.contains(name) ||
+         (!name.ends_with(".lua") &&
+          globals.local_scripts.contains(name + ".lua"));
 }
 
 std::string get_root_script(const std::string &name) {
@@ -370,7 +378,7 @@ const char *get_hks_type_name(const HksObjectType type) {
   }
 
   const char *name = s_compilerTypeName->pool[index];
-  return name ? name : "unknown";
+  return name == nullptr ? "unknown" : name;
 }
 
 bool try_stringify_with_lua(const script_value &value, std::string &out) {
@@ -442,15 +450,13 @@ arguments lua_print(variadic_args args) {
 
   for (const std::string_view &blacklisted_contents :
        BLACKLISTED_LUA_PRINT_CONTENTS) {
-    if (message.find(blacklisted_contents) != std::string::npos) {
+    if (message.contains(blacklisted_contents)) {
       return {};
     }
   }
 
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
                         game::consoleLabel_e::DEFAULT, "%s\n", message.c_str());
-  fprintf(stdout, "%s\n", message.c_str());
-  fflush(stdout);
 #ifndef NDEBUG
   game::trace("[Lua] {}", message.c_str());
 #endif
@@ -469,12 +475,11 @@ void print_error(const std::string &error) {
                         "^1**********************************************\n");
 
   if (game::com::Com_IsRunningUILevel()) {
-    const std::string popup_msg = error;
     scheduler::once(
-        [popup_msg] {
+        [error] {
           if (game::com::Com_IsRunningUILevel()) {
-            UI_OpenErrorPopupWithMessage(
-                game::LOCAL_CLIENT_0, game::errorCode::UI, popup_msg.c_str());
+            UI_OpenErrorPopupWithMessage(game::LOCAL_CLIENT_0,
+                                         game::errorCode::UI, error.c_str());
           }
         },
         scheduler::pipeline::main, 1s);
@@ -482,7 +487,8 @@ void print_error(const std::string &error) {
 }
 
 void print_loading_script(const std::string_view &name) {
-  printf("Loading LUI script '%s'\n", name.data());
+  game::println(game::PrintOutput::STDOUT, "Loading LUI script '{}'",
+                name.data());
   game::trace("Loading LUI script '{}'", name);
 }
 
@@ -499,7 +505,7 @@ int load_buffer(const std::string &name, const std::string &data) {
       state->m_global->m_bytecodeSharingMode;
   state->m_global->m_bytecodeSharingMode = HksBytecodeSharingMode::ON;
 
-  auto _0 = gsl_lite::finally([state, sharing_mode] {
+  auto _ = gsl_lite::finally([state, sharing_mode] {
     state->m_global->m_bytecodeSharingMode = sharing_mode;
   });
 
@@ -558,25 +564,23 @@ void load_local_script_files(const std::string &script_dir) {
 }
 
 void load_scripts(const std::string &script_dir) {
-  if (!utils::io::directory_exists(script_dir)) {
-    return;
-  }
+  if (utils::io::directory_exists(script_dir)) {
+    load_local_script_files(script_dir);
 
-  load_local_script_files(script_dir);
+    const std::vector<std::filesystem::path> scripts =
+        utils::io::list_files(script_dir);
 
-  const std::vector<std::filesystem::path> scripts =
-      utils::io::list_files(script_dir);
-
-  for (const std::filesystem::path &script : scripts) {
-    std::string data;
-    const std::string script_file = script.generic_string();
-    if (std::filesystem::is_directory(script) &&
-        utils::io::read_file(script_file + "/__init__.lua", &data)) {
-      print_loading_script(script_file);
-      const std::string full_path = script_file + "/__init__.lua";
-      const std::string display_name =
-          script.filename().generic_string() + "/__init__.lua";
-      load_script(full_path, data, display_name);
+    for (const std::filesystem::path &script : scripts) {
+      std::string data;
+      const std::string script_file = script.generic_string();
+      if (std::filesystem::is_directory(script) &&
+          utils::io::read_file(script_file + "/__init__.lua", &data)) {
+        print_loading_script(script_file);
+        const std::string full_path = script_file + "/__init__.lua";
+        const std::string display_name =
+            script.filename().generic_string() + "/__init__.lua";
+        load_script(full_path, data, display_name);
+      }
     }
   }
 }
@@ -592,7 +596,7 @@ void enable_globals() {
 
   lua_State *state = *primary_luaVM;
   state->m_global->m_bytecodeSharingMode = HksBytecodeSharingMode::ON;
-  const arguments _f = lua["loadstring"](code)[0]();
+  lua["loadstring"](code)[0]();
   state->m_global->m_bytecodeSharingMode = HksBytecodeSharingMode::SECURE;
 }
 
@@ -633,9 +637,14 @@ constexpr frozen::unordered_set<frozen::string,
             KNOWN_MALICIOUS_MODS_ARRAY);
 
 inline bool malicious_mod_loaded() {
-  return active_mod->publisherId[0] &&
-         KNOWN_MALICIOUS_MODS.contains(
-             std::string_view(active_mod->publisherId));
+  if (active_mod->publisherId[0] == NULL) {
+    return false;
+  }
+  std::vector<std::string> mods = mod_stack::get(active_mod->publisherId);
+  mods.emplace_back(active_mod->publisherId);
+  return std::ranges::any_of(mods, [](const std::string &id) {
+    return KNOWN_MALICIOUS_MODS.contains(std::string_view(id));
+  });
 }
 
 void setup_lua_globals() {
@@ -662,7 +671,7 @@ void setup_lua_globals() {
   lua["T7Overcharged"] = true;
 }
 
-void register_t7overcharged_dvars() {
+void register_t7recharged_dvars() {
   game::register_dvar_float("t7o_strafe_speed_scale", 1.0f, 0.0f, 10.0f,
                             game::dvarFlags_e::NONE, "Strafe speed scale");
   game::register_dvar_bool("t7o_omnimovement", false, game::dvarFlags_e::NONE,
@@ -675,46 +684,43 @@ void register_t7overcharged_dvars() {
 void start() {
   setup_lua_globals();
 
-  if (!load_ui_scripts()) {
-    return;
+  if (load_ui_scripts()) {
+    const char *folder = game::is_server() ? "lobby_scripts/" : "ui_scripts/";
+    load_scripts((game::get_data_path() / folder).string());
+    load_scripts((game::get_boiii_dir_path() / folder).string());
   }
-
-  const utils::nt::library host{};
-  const char *folder = game::is_server() ? "lobby_scripts/" : "ui_scripts/";
-  load_scripts((game::get_data_path() / folder).string());
-  load_scripts((game::get_boiii_dir_path() / folder).string());
 }
 
 void try_start() {
+  const state_lock lock{};
   try {
     start();
   } catch (const std::exception &ex) {
-    printf("Failed to load LUI scripts: %s\n", ex.what());
+    game::println(game::PrintOutput::STDOUT, "Failed to load LUI scripts: {}",
+                  ex.what());
   }
 }
 
 void reload_private_game_menu_scripts() {
-  if (!load_ui_scripts()) {
-    return;
-  }
+  const state_lock lock{};
+  if (load_ui_scripts()) {
+    const std::filesystem::path roots[] = {
+        game::get_data_path() / "ui_scripts",
+        game::get_game_path() / "boiii/ui_scripts",
+    };
+    const char *files[] = {
+        "party/datasources_start_menu_game_options.lua",
+        "party/__init__.lua",
+    };
 
-  const utils::nt::library host{};
-  const std::filesystem::path roots[] = {
-      game::get_data_path() / "ui_scripts",
-      host.get_folder() / "boiii/ui_scripts",
-  };
-  const char *files[] = {
-      "party/datasources_start_menu_game_options.lua",
-      "party/__init__.lua",
-  };
-
-  for (const char *file : files) {
-    for (const std::filesystem::path &root : roots) {
-      const std::filesystem::path path = root / file;
-      std::string data;
-      if (utils::io::read_file(path.string(), &data)) {
-        load_script(path.generic_string(), data, file);
-        break;
+    for (const char *file : files) {
+      for (const std::filesystem::path &root : roots) {
+        const std::filesystem::path path = root / file;
+        std::string data;
+        if (utils::io::read_file(path.string(), &data)) {
+          load_script(path.generic_string(), data, file);
+          break;
+        }
       }
     }
   }
@@ -736,14 +742,14 @@ void ui_cod_init_stub(const bool frontend) {
   if (!game::is_server() && game::com::Com_IsRunningUILevel()) {
     // Fetch the names of the local files so file overrides are already handled
     globals = {};
-    const utils::nt::library host{};
     doneFirstSnapshot.store(false, std::memory_order_release);
 
     if (!load_ui_scripts()) {
       return;
     }
     load_local_script_files((game::get_data_path() / "ui_scripts/").string());
-    load_local_script_files((host.get_folder() / "boiii/ui_scripts/").string());
+    load_local_script_files(
+        (game::get_game_path() / "boiii/ui_scripts/").string());
     return;
   }
   if (!game::is_server() && !game::com::Com_IsInGame()) {
@@ -819,7 +825,9 @@ void cl_first_snapshot_stub(game::LocalClientNum_t localClientNum) {
       try {
         reload_private_game_menu_scripts();
       } catch (const std::exception &ex) {
-        printf("Failed to reload private-game menu scripts: %s\n", ex.what());
+        game::println(game::PrintOutput::STDOUT,
+                      "Failed to reload private-game menu scripts: {}",
+                      ex.what());
       }
     }
     return;
@@ -911,6 +919,29 @@ hksInt32 hks_load_stub(lua_State *state, HksCompilerSettings *compiler_options,
                   debug_reader_data, chunk_name);
 }
 
+void warn_if_mod_script_shadowed(const std::string &name) {
+  const auto *entry = game::db::xasset::DB_FindXAssetEntry(
+      game::db::xasset::XAssetType::RAWFILE, name.c_str());
+  if (!entry || !entry->zoneIndex ||
+      (*game::db::xzone::g_zoneNames)[entry->zoneIndex].zoneType !=
+          game::ZoneType::MOD) {
+    return;
+  }
+  static std::mutex mutex;
+  static std::unordered_set<std::string> warned;
+  {
+    std::scoped_lock lock(mutex);
+    if (!warned.insert(name).second) {
+      return;
+    }
+  }
+  const std::string_view title = game::ugc::active_mod->title;
+  game::println(game::PrintOutput::STDERR,
+                "^3[Mods]^7 {} ships {}, but the client loads its own copy of "
+                "that file, so the mod's changes to it do not apply.",
+                title.empty() ? "The loaded mod" : title, name);
+}
+
 xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {
   if (!is_loaded_script(globals.in_require_script) &&
       !is_local_script(filename)) {
@@ -933,6 +964,9 @@ xasset::XAssetHeader lua_cod_getrawfile_stub(char *filename) {
     } else if (!name_.ends_with(".lua") &&
                globals.local_scripts.contains(name_ + ".lua")) {
       target_script = globals.local_scripts[name_ + ".lua"];
+    }
+    if (!target_script.empty()) {
+      warn_if_mod_script_shadowed(name_);
     }
   }
 
@@ -1004,14 +1038,14 @@ std::optional<std::string> external_url_host(const std::string_view &url) {
 }
 
 luaReturnCount_e open_url_stub(lua_State *luaVM) {
-  static std::unordered_set<std::string> declined;
+  static std::unordered_map<std::string, int32_t> declined;
   static std::atomic<bool> pending{false};
   if (!game::is_client() || lua_gettop(luaVM) < 1 || !lua_isstring(luaVM, 1)) {
     return luaReturnCount_e::NONE;
   }
   const std::string url = lua_tostring(luaVM, 1);
   const std::optional<std::string> host = external_url_host(url);
-  if (!host || declined.contains(url) || imgui_overlay::confirmation_active() ||
+  if (!host || declined[url] >= 3 || imgui_overlay::confirmation_active() ||
       pending.exchange(true)) {
     return luaReturnCount_e::NONE;
   }
@@ -1031,8 +1065,7 @@ luaReturnCount_e open_url_stub(lua_State *luaVM) {
       },
       [url] {
         pending = false;
-        scheduler::once([url] { declined.insert(url); },
-                        scheduler::pipeline::main);
+        scheduler::once([url] { ++declined[url]; }, scheduler::pipeline::main);
       });
   return luaReturnCount_e::NONE;
 }
@@ -1565,8 +1598,8 @@ void lua_cod_luastatemanager_error_stub(const char *error, lua_State *luaVM) {
     const char *resolved_stack = error_stack;
 
     // Suppress known benign nil errors from server_browser scripts
-    if (stack_str.find("Attempt to call a nil value") != std::string::npos &&
-        stack_str.find("server_browser/") != std::string::npos) {
+    if (stack_str.contains("Attempt to call a nil value") &&
+        stack_str.contains("server_browser/")) {
       const std::string colored =
           colorize_lua_error("LUI script (suppressed)", error_stack);
       game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
@@ -1736,8 +1769,12 @@ luaReturnCount_e load_dll_skip_blacklisted(lua_State *s, const char *filename,
                                            const char *func_name) {
 #ifndef STUB_LOAD
 #define STUB_LOAD(reason)                                                      \
-  printf("[Lua] Not loading \"%s\" (%s): %s\n", filename ? filename : "NULL",  \
-         func_name ? func_name : "NULL", reason);                              \
+  const std::string log = std::format("[Lua] Not loading \"{}\" ({}): {}",     \
+                                      filename ? filename : "NULL",            \
+                                      func_name ? func_name : "NULL", reason); \
+  game::println(game::PrintOutput::STDOUT, "{}", log);                         \
+  game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,           \
+                        game::consoleLabel_e::DEFAULT, "%s\n", log.c_str());   \
   lua_pushfunction(s, lua_stub_func, func_name);                               \
   return luaReturnCount_e::ONE;
 #endif
@@ -1747,7 +1784,7 @@ luaReturnCount_e load_dll_skip_blacklisted(lua_State *s, const char *filename,
   }
 
   std::string redirected;
-  if (filename) {
+  if (filename != nullptr) {
     std::filesystem::path file_path = filename;
 
     if (!std::filesystem::exists(file_path)) {
@@ -1992,25 +2029,30 @@ inline void register_lui_commands() {
             std::string errors;
             const std::function<void(const std::string &script_dir)>
                 reload_dir = [&](const std::string &script_dir) {
-                  if (!utils::io::directory_exists(script_dir))
-                    return;
-                  for (const std::filesystem::directory_entry &entry :
-                       std::filesystem::recursive_directory_iterator(
-                           script_dir)) {
-                    if (!entry.is_regular_file())
-                      continue;
-                    if (entry.path().extension() != ".lua")
-                      continue;
-
-                    std::string data;
-                    if (utils::io::read_file(entry.path().string(), &data)) {
-                      std::string chunk = entry.path().string();
-                      if (chunk.starts_with(script_dir))
-                        chunk = chunk.substr(script_dir.size());
-                      if (execute_raw_lua(data, chunk.c_str()))
-                        count++;
-                      else
-                        errors += chunk + "\n";
+                  if (utils::io::directory_exists(script_dir)) {
+                    for (const std::filesystem::directory_entry &entry :
+                         std::filesystem::recursive_directory_iterator(
+                             script_dir,
+                             std::filesystem::directory_options::
+                                     skip_permission_denied |
+                                 std::filesystem::directory_options::
+                                     follow_directory_symlink)) {
+                      if (entry.is_regular_file() &&
+                          entry.path().extension() == ".lua") {
+                        std::string data;
+                        if (utils::io::read_file(entry.path().string(),
+                                                 &data)) {
+                          std::string chunk = entry.path().string();
+                          if (chunk.starts_with(script_dir)) {
+                            chunk = chunk.substr(script_dir.size());
+                          }
+                          if (execute_raw_lua(data, chunk.c_str())) {
+                            count++;
+                          } else {
+                            errors += chunk + "\n";
+                          }
+                        }
+                      }
                     }
                   }
                 };
@@ -2019,7 +2061,6 @@ inline void register_lui_commands() {
 
             reload_dir(dir);
 
-            const utils::nt::library host{};
             reload_dir((game::get_boiii_dir_path() / "ui_scripts").string());
 
             game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
@@ -2101,21 +2142,25 @@ inline void register_lui_commands() {
             std::string errors;
             if (utils::io::directory_exists(script_dir)) {
               for (const std::filesystem::directory_entry &entry :
-                   std::filesystem::recursive_directory_iterator(script_dir)) {
-                if (!entry.is_regular_file())
-                  continue;
-                if (entry.path().extension() != ".lua")
-                  continue;
-
-                std::string data;
-                if (utils::io::read_file(entry.path().string(), &data)) {
-                  std::string chunk = entry.path().string();
-                  if (chunk.starts_with(script_dir))
-                    chunk = chunk.substr(script_dir.size());
-                  if (execute_raw_lua(data, chunk.c_str()))
-                    count++;
-                  else
-                    errors += chunk + "\n";
+                   std::filesystem::recursive_directory_iterator(
+                       script_dir, std::filesystem::directory_options::
+                                           skip_permission_denied |
+                                       std::filesystem::directory_options::
+                                           follow_directory_symlink)) {
+                if (entry.is_regular_file() &&
+                    entry.path().extension() == ".lua") {
+                  std::string data;
+                  if (utils::io::read_file(entry.path().string(), &data)) {
+                    std::string chunk = entry.path().string();
+                    if (chunk.starts_with(script_dir)) {
+                      chunk = chunk.substr(script_dir.size());
+                    }
+                    if (execute_raw_lua(data, chunk.c_str())) {
+                      count++;
+                    } else {
+                      errors += chunk + "\n";
+                    }
+                  }
                 }
               }
             }
@@ -2130,9 +2175,7 @@ inline void register_lui_commands() {
                                           "': " + std::to_string(count) +
                                           " file(s)";
             scheduler::once(
-                [toast_msg] {
-                  toast::success("Lua Reload Mod", toast_msg.c_str());
-                },
+                [toast_msg] { toast::success("Lua Reload Mod", toast_msg); },
                 scheduler::pipeline::renderer, 2s);
 
             fire_debug_reload("UIRootFull");
@@ -2205,8 +2248,13 @@ inline const uint8_t *
 Lua_CoD_FFReader_EnforceOverride(lua_State *luaVM, RawFile *ud, size_t *size) {
   if (ud != nullptr) {
     if (ud->name != nullptr && ud->name[0] != NULL) {
-      RawFile *override = script::get_loaded_rawfile(ud->name);
-      if (override != nullptr && override->buffer != ud->buffer) {
+      XAsset override_asset = script::get_loaded_asset(ud->name);
+
+      if (override_asset.type == XAssetType::RAWFILE &&
+          override_asset.header.rawfile != nullptr &&
+          override_asset.header.rawfile->buffer != ud->buffer) {
+        RawFile *override = override_asset.header.rawfile;
+
 // TODO: how and why does this happen? How do scripts arrive here if not fetched
 // with `DB_FindXAssetHeader`?
 #ifndef NDEBUG
@@ -2262,8 +2310,7 @@ void print_info(game::consoleLabel_e label, const std::string_view &msg) {
   const char *log = utils::string::va("[Lua][Info][%s] %s",
                                       game::serialize(label), msg.data());
   game::trace("{}", log);
-  fprintf(stdout, "%s\n", log);
-  fflush(stdout);
+  game::println(game::PrintOutput::STDOUT, "{}", log);
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER, label,
                         "%s\n", log);
 }
@@ -2272,8 +2319,7 @@ void print_error(game::consoleLabel_e label, const std::string_view &msg) {
   const char *log = utils::string::va("[Lua][Error][%s] %s",
                                       game::serialize(label), msg.data());
   game::trace("{}", log);
-  fprintf(stderr, "%s\n", log);
-  fflush(stderr);
+  game::println(game::PrintOutput::STDERR, "{}", log);
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER, label,
                         "%s\n", log);
 }
@@ -2282,8 +2328,7 @@ void print_warning(game::consoleLabel_e label, const std::string_view &msg) {
   const char *log = utils::string::va("[Lua][Warn][%s] %s",
                                       game::serialize(label), msg.data());
   game::trace("{}", log);
-  fprintf(stdout, "%s\n", log);
-  fflush(stdout);
+  game::println(game::PrintOutput::STDOUT, "{}", log);
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER, label,
                         "%s\n", log);
 }
@@ -2680,7 +2725,7 @@ public:
                                  Lua_CoD_FFReader_EnforceOverride);
     utils::hook::call(game::select(0x141D3CD0A, 0x1403F233A), hks_load_stub);
     load_dll_hook.create(load_dll, load_dll_skip_blacklisted);
-    scheduler::once(register_t7overcharged_dvars, scheduler::pipeline::main);
+    scheduler::once(register_t7recharged_dvars, scheduler::pipeline::main);
 
     hks_package_require_hook.create(package_require.get(),
                                     hks_package_require_stub);

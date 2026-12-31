@@ -7,6 +7,26 @@ local function split_string(str, delimiter)
   return tokens
 end
 
+-- Local server scripts can replace CreateDedicatedModsLobby, so apply the limit when hosting starts.
+local lobbyHostStart = Lobby.Actions.LobbyHostStart
+Lobby.Actions.LobbyHostStart = function(controller, mainMode, lobbyType, lobbyMode, maxClients)
+  if lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME then
+    local mode = Engine.DvarString(nil, "sv_lobby_mode")
+    if mode == "zm" then
+      if Engine.DvarInt(nil, "com_maxclients") > 18 then
+        Engine.SetDvar("com_maxclients", 18)
+      end
+      maxClients = Engine.DvarInt(nil, "com_maxclients")
+    elseif mode == "arena" then
+      local slots = Engine.DvarInt(nil, "com_maxclients")
+      if slots >= 1 and slots <= 18 then
+        maxClients = slots
+      end
+    end
+  end
+  return lobbyHostStart(controller, mainMode, lobbyType, lobbyMode, maxClients)
+end
+
 Lobby.Process.CreateDedicatedModsLobby = function(controller, toTarget)
   local lobby_mode = Engine.DvarString(nil, "sv_lobby_mode")
   if lobby_mode ~= "" then
@@ -62,6 +82,15 @@ Lobby.Process.CreateDedicatedModsLobby = function(controller, toTarget)
           Engine.Exec(0, "lobby_setgametype " .. map_rotation_tokens[2])
           if map_rotation_tokens[3] == "map" then
             Engine.Exec(0, "lobby_setmap " .. map_rotation_tokens[4])
+            local mode = map_rotation_tokens[2]
+            if
+              toTarget.mainMode == Enum.LobbyMainMode.LOBBY_MAINMODE_MP
+              and Engine.DvarBool(nil, "sv_autoGametypeSettings")
+              and mode:match("^[a-zA-Z0-9_]+$")
+              and mode ~= Engine.DvarString(nil, "g_gametype")
+            then
+              Engine.Exec(0, "exec gamedata/gamesettings/mp/gamesettings_" .. mode .. ".cfg")
+            end
           end
         end
       end

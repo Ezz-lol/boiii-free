@@ -12,13 +12,7 @@
 namespace game {
 void show_error(const std::string &text, const std::string &title) {
   if (quiet_crash()) {
-    fflush(stdout);
-    fflush(stderr);
-
-    fprintf(stderr, "%s\n%s\n", title.c_str(), text.c_str());
-
-    fflush(stderr);
-
+    game::println(game::PrintOutput::STDERR, "{}\n{}", title, text);
     trace("[Error]{}\n{}\n", title, text);
   } else if (is_headless()) {
     puts(text.data());
@@ -52,8 +46,8 @@ bool is_beta() {
         utils::flags::has_flag("dedicated") ||
         (!utils::io::file_exists("BlackOps3.exe") &&
          utils::io::file_exists("BlackOps3_UnrankedDedicatedServer.exe"));
-    if (utils::flags::has_flag("beta") && dedicated) {
-      return true;
+    if (dedicated) {
+      return utils::flags::has_flag("beta");
     }
     const std::optional<std::string> selected =
         utils::properties::load("selectedVersion");
@@ -68,13 +62,32 @@ const std::filesystem::path &get_data_path() {
   return data_path;
 }
 
-const std::filesystem::path &get_game_path() {
-  static const std::filesystem::path cwd = std::filesystem::current_path();
-  return cwd;
+namespace {
+std::filesystem::path &game_path_storage() {
+  static std::filesystem::path path = std::filesystem::current_path();
+  return path;
 }
 
+std::filesystem::path &boiii_dir_storage() {
+  static std::filesystem::path path = game_path_storage() / "boiii";
+  return path;
+}
+} // namespace
+
+const std::filesystem::path &get_game_path() { return game_path_storage(); }
+
 const std::filesystem::path &get_boiii_dir_path() {
-  static const std::filesystem::path result = get_game_path() / "boiii";
-  return result;
+  return boiii_dir_storage();
+}
+
+bool set_game_path(const std::filesystem::path &path) {
+  std::error_code ec;
+  std::filesystem::current_path(path, ec);
+  if (ec) {
+    return false;
+  }
+  game_path_storage() = std::filesystem::current_path(ec);
+  boiii_dir_storage() = game_path_storage() / "boiii";
+  return true;
 }
 } // namespace game

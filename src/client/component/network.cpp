@@ -53,8 +53,8 @@ int64_t handle_command(const game::net::netadr_t *address, const char *command,
     try {
       callbacks[cmd_string](*address, data, localClientNum);
     } catch (const std::exception &e) {
-      fprintf(stderr, "[Network] handle_command error: %s\n", e.what());
-      fflush(stderr);
+      game::println(game::PrintOutput::STDERR,
+                    "[Network] handle_command error: {}", e.what());
 #ifndef NDEBUG
       game::trace("[Network] handle_command error: {}", e.what());
 #endif
@@ -124,11 +124,11 @@ uint16_t first_free_client_port() { return first_free_port(27017); }
 
 void print_port_in_use_warning(const uint16_t wanted_port,
                                const uint16_t port) {
-  printf("[WARNING] Port %u is already in use, so the server is running on "
-         "port %u instead. Players, port forwarding and admin tools set to "
-         "port %u won't reach it.\n",
-         static_cast<uint32_t>(wanted_port), static_cast<uint32_t>(port),
-         static_cast<uint32_t>(wanted_port));
+  game::println("[WARNING] Port {} is already in use, so the server is running "
+                "on port {} instead. Players, port forwarding and admin tools "
+                "set to port {} won't reach it.",
+                static_cast<uint32_t>(wanted_port), static_cast<uint32_t>(port),
+                static_cast<uint32_t>(wanted_port));
 }
 
 // Demonware takes the server's own address from net_port when it starts,
@@ -176,9 +176,9 @@ void create_ip_socket() {
       server_addr.sin_port = htons(port++);
       if (++retries > MAX_SOCK_BIND_RETRIES) {
         if (game::is_server()) {
-          printf(
-              "[WARNING] Ports %u to %u are all in use, so the server can't "
-              "accept players. Close the other program or change net_port.\n",
+          game::println(
+              "[WARNING] Ports {} to {} are all in use, so the server can't "
+              "accept players. Close the other program or change net_port.",
               static_cast<uint32_t>(wanted_port),
               static_cast<uint32_t>(port - 2));
         }
@@ -188,7 +188,8 @@ void create_ip_socket() {
                   sizeof(server_addr)) == SOCKET_ERROR);
 
     bound_port = port - 1;
-    printf("[NET] Socket bound on port %u\n", static_cast<uint32_t>(port - 1));
+    game::println("[NET] Socket bound on port {}",
+                  static_cast<uint32_t>(port - 1));
     if (game::is_server()) {
       if (bound_port != wanted_port) {
         print_port_in_use_warning(wanted_port, bound_port);
@@ -228,6 +229,87 @@ void con_restricted_execute_buf_stub(game::LocalClientNum_t local_client_num,
   game::cbuf::Cbuf_ExecuteBuffer(local_client_num, controller_index, buffer);
 }
 
+std::optional<MIB_IPADDRROW> find_bypassed_lan(const uint32_t ip) {
+  ULONG size = 0;
+  GetIpAddrTable(nullptr, &size, FALSE);
+  std::vector<uint8_t> buffer(size);
+  auto *table = reinterpret_cast<MIB_IPADDRTABLE *>(buffer.data());
+  DWORD route = 0;
+  if (GetIpAddrTable(table, &size, FALSE) != NO_ERROR ||
+      GetBestInterface(ip, &route) != NO_ERROR) {
+    return std::nullopt;
+  }
+
+  std::optional<MIB_IPADDRROW> lan;
+  for (const MIB_IPADDRROW &row :
+       std::span(table->table, static_cast<size_t>(table->dwNumEntries))) {
+    if (row.dwAddr == ip) {
+      return std::nullopt;
+    }
+    if (!row.dwMask || (row.wType & MIB_IPADDR_DISCONNECTED) ||
+        (row.dwAddr & row.dwMask) != (ip & row.dwMask)) {
+      continue;
+    }
+    if (row.dwIndex == route) {
+      return std::nullopt;
+    }
+    lan = row;
+  }
+  return lan;
+}
+
+std::optional<MIB_IPADDRROW> get_bypassed_lan(const in_addr &to) {
+  const uint8_t a = to.S_un.S_un_b.s_b1;
+  const uint8_t b = to.S_un.S_un_b.s_b2;
+  if (a != 10 && !(a == 172 && (b & 0xF0) == 16) && !(a == 192 && b == 168)) {
+    return std::nullopt;
+  }
+
+  struct cached_route {
+    std::optional<MIB_IPADDRROW> lan;
+    std::chrono::steady_clock::time_point expires;
+  };
+  thread_local std::unordered_map<uint32_t, cached_route> routes;
+  const auto now = std::chrono::steady_clock::now();
+  if (const auto found = routes.find(to.S_un.S_addr);
+      found != routes.end() && now < found->second.expires) {
+    return found->second.lan;
+  }
+  if (routes.size() >= 64) {
+    routes.clear();
+  }
+  const auto lan = find_bypassed_lan(to.S_un.S_addr);
+  routes[to.S_un.S_addr] = {lan, now + 5s};
+  return lan;
+}
+
+int32_t send_datagram(const char *data, const size_t length, sockaddr_in to) {
+  const SOCKET s = *game::net::ip_socket;
+  const int32_t size = static_cast<int32_t>(length);
+  auto *address = reinterpret_cast<sockaddr *>(&to);
+  const auto lan = get_bypassed_lan(to.sin_addr);
+  if (!lan) {
+    return sendto(s, data, size, 0, address, sizeof(to));
+  }
+
+  WSABUF content{static_cast<ULONG>(length), const_cast<char *>(data)};
+  alignas(WSACMSGHDR) char control[WSA_CMSG_SPACE(sizeof(IN_PKTINFO))]{};
+  WSAMSG message{address, sizeof(to), &content, 1, {sizeof(control), control},
+                 0};
+  WSACMSGHDR *header = WSA_CMSG_FIRSTHDR(&message);
+  header->cmsg_level = IPPROTO_IP;
+  header->cmsg_type = IP_PKTINFO;
+  header->cmsg_len = WSA_CMSG_LEN(sizeof(IN_PKTINFO));
+  auto *source = reinterpret_cast<IN_PKTINFO *>(WSA_CMSG_DATA(header));
+  source->ipi_addr.S_un.S_addr = lan->dwAddr;
+  source->ipi_ifindex = lan->dwIndex;
+
+  DWORD sent = 0;
+  return WSASendMsg(s, &message, 0, &sent, nullptr, nullptr) == 0
+             ? static_cast<int32_t>(sent)
+             : sendto(s, data, size, 0, address, sizeof(to));
+}
+
 int32_t bind_stub(const SOCKET s, const sockaddr *addr, const int32_t namelen) {
   sockaddr_in address{};
   if (addr->sa_family != AF_INET || std::cmp_less(namelen, sizeof(address))) {
@@ -264,9 +346,7 @@ void com_error_oob_stub(const char *file, int32_t line, game::errorParm code,
                         "line: %d, code: %d,  message: \"%s\"\n",
                         caller_addr, file_str.c_str(), line,
                         static_cast<int32_t>(code), buffer, code);
-  game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
-                        game::consoleLabel_e::DEFAULT, "%s", log_str.c_str());
-  printf("%s", log_str.c_str());
+  game::print("{}", log_str);
   game::com::Com_Error_(file, line, code, "%s", buffer);
 }
 } // namespace
@@ -295,10 +375,8 @@ sockaddr_in convert_to_sockaddr(const game::net::netadr_t &address) {
 
 void send_data(const game::net::netadr_t &address, const void *data,
                const size_t length) {
-  const sockaddr_in to = convert_to_sockaddr(address);
-  sendto(*game::net::ip_socket, static_cast<const char *>(data),
-         static_cast<int>(length), 0, reinterpret_cast<const sockaddr *>(&to),
-         sizeof(to));
+  send_datagram(static_cast<const char *>(data), length,
+                convert_to_sockaddr(address));
 }
 
 void send_data(const game::net::netadr_t &address, const std::string &data) {
@@ -364,8 +442,9 @@ bool is_connectable_address(const game::net::netadr_t &addr) {
 uint16_t get_bound_port() { return bound_port; }
 
 std::string address_to_string(const game::net::netadr_t &addr) {
-  if (!is_ip_address(addr))
+  if (!is_ip_address(addr)) {
     return {};
+  }
   return utils::string::va("%u.%u.%u.%u:%hu", addr.ipv4.a, addr.ipv4.b,
                            addr.ipv4.c, addr.ipv4.d, addr.port);
 }
@@ -373,10 +452,8 @@ std::string address_to_string(const game::net::netadr_t &addr) {
 int32_t net_sendpacket_stub(const game::net::netsrc_t sock,
                             const int32_t length, const char *data,
                             const game::net::netadr_t *to) {
-  // printf("Sending packet of size: %X\n", length);
-
   if (to->type != game::net::netadrtype_t::RAWIP) {
-    printf("NET_SendPacket: bad address type\n");
+    game::println("NET_SendPacket: bad address type");
     return 0;
   }
 
@@ -400,8 +477,7 @@ int32_t net_sendpacket_stub(const game::net::netsrc_t sock,
                                 ((+to->localNetID & 0xF) << 4));
   memcpy(buffer.data() + 1, data, size);
 
-  return sendto(s, buffer.data(), static_cast<int>(buffer.size()), 0,
-                reinterpret_cast<sockaddr *>(&address), sizeof(address));
+  return send_datagram(buffer.data(), buffer.size(), address);
 }
 
 template <game::forEachClientIterator_t &ForEachClientIterator>
@@ -431,19 +507,11 @@ void client_listing_command(const command::params &params) {
     if (curr_chunk_size) {
       const std::string_view chunk =
           complete_listing_view.substr(i, curr_chunk_size);
-      fprintf(stdout, "%s", chunk.data());
-      fflush(stdout);
-
-      game::com::Com_Printf(game::consoleChannel_e::CHANNEL_INFO,
-                            game::consoleLabel::DEFAULT, "%s", chunk.data());
+      game::print("{}", chunk.data());
     }
   }
 
-  fprintf(stdout, "\n");
-  fflush(stdout);
-
-  game::com::Com_Printf(game::consoleChannel_e::CHANNEL_INFO,
-                        game::consoleLabel::DEFAULT, "\n");
+  game::println(game::PrintOutput::STDOUT, "");
 }
 
 struct component final : generic_component {

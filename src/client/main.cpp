@@ -13,10 +13,12 @@
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
 #include <utils/progress_ui.hpp>
+#include <utils/string.hpp>
 
 #include <steam/steam.hpp>
 #include <steam/voice.hpp>
 
+#include "component/foreign_dlls.hpp"
 #include "component/updater.hpp"
 #include "launcher/html/html_window.hpp"
 #include "launcher/launcher.hpp"
@@ -47,11 +49,11 @@ std::pair<void *, void *> patch_steam_import(const std::string &func,
 }
 
 bool restart_app_if_necessary_stub() {
-  const std::string steam_path = steam::SteamAPI_GetSteamInstallPath();
-  if (steam_path.empty() ||
-      !utils::io::file_exists(steam_path + "/steam.exe")) {
-    game::show_error(
-        "Steam must be installed for the game to run. Please install Steam!");
+  if (steam::get_steam_install_path().empty()) {
+    game::show_error("BOIII couldn't find Steam on this PC.\n\n"
+                     "If Steam is already installed, start it once and then "
+                     "open BOIII again. Otherwise, please install Steam.",
+                     "Steam not found");
     ShellExecuteA(nullptr, "open", "https://store.steampowered.com/about/",
                   nullptr, nullptr, SW_SHOWNORMAL);
     TerminateProcess(GetCurrentProcess(), 1);
@@ -621,33 +623,36 @@ std::filesystem::path get_game_path_file() {
   return game::get_appdata_path() / "user" / "game_path.txt";
 }
 
-bool is_valid_game_folder(const std::filesystem::path &folder) {
-  return std::filesystem::exists(folder / "BlackOps3.exe") ||
-         std::filesystem::exists(folder /
-                                 "BlackOps3_UnrankedDedicatedServer.exe");
+std::filesystem::path utf8_path(const std::string &path) {
+  return std::u8string(path.begin(), path.end());
 }
 
-std::string find_steam_game_path() {
+bool is_valid_game_folder(const std::filesystem::path &folder) {
+  std::error_code ec;
+  return std::filesystem::is_regular_file(folder / "BlackOps3.exe", ec) ||
+         std::filesystem::is_regular_file(
+             folder / "BlackOps3_UnrankedDedicatedServer.exe", ec);
+}
+
+std::filesystem::path find_steam_game_path() {
   constexpr std::string_view DEFAULT_PATH =
       "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Call of Duty Black "
       "Ops III";
   if (is_valid_game_folder(DEFAULT_PATH)) {
-    return std::string(DEFAULT_PATH);
+    return DEFAULT_PATH;
   }
 
-  const std::string steam_path = steam::SteamAPI_GetSteamInstallPath();
+  const auto steam_path = steam::get_steam_install_path();
   if (!steam_path.empty()) {
-    const std::filesystem::path steamapps = std::filesystem::path(steam_path) /
-                                            "steamapps" / "common" /
-                                            "Call of Duty Black Ops III";
+    const auto steamapps =
+        steam_path / "steamapps" / "common" / "Call of Duty Black Ops III";
     if (is_valid_game_folder(steamapps)) {
-      return steamapps.string();
+      return steamapps;
     }
 
-    std::filesystem::path vdf_path =
-        std::filesystem::path(steam_path) / "steamapps" / "libraryfolders.vdf";
+    const auto vdf_path = steam_path / "steamapps" / "libraryfolders.vdf";
     std::string vdf_data;
-    if (utils::io::read_file(vdf_path.string(), &vdf_data)) {
+    if (utils::io::read_file(vdf_path, &vdf_data)) {
       std::istringstream stream(vdf_data);
       std::string line;
       while (std::getline(stream, line)) {
@@ -660,15 +665,42 @@ std::string find_steam_game_path() {
 
             std::string lib_path =
                 line.substr(first_quote + 1, last_quote - first_quote - 1);
-            const std::filesystem::path game_folder =
-                std::filesystem::path(lib_path) / "steamapps" / "common" /
-                "Call of Duty Black Ops III";
-            if (is_valid_game_folder(game_folder)) {
-              return game_folder.string();
+            lib_path = utils::string::replace(lib_path, "\\\\", "\\");
+            try {
+              const auto library_path = utf8_path(lib_path);
+              const auto game_folder = library_path / "steamapps" / "common" /
+                                       "Call of Duty Black Ops III";
+              if (is_valid_game_folder(game_folder)) {
+                return game_folder;
+              }
+            } catch (const std::system_error &) {
+              game::trace("[Steam] Invalid library path in libraryfolders.vdf");
             }
           }
         }
       }
+    }
+  }
+
+  const DWORD drives = GetLogicalDrives();
+  for (char letter = 'A'; letter <= 'Z'; ++letter) {
+    if (!(drives & (1u << (letter - 'A'))))
+      continue;
+    const std::string root = std::string(1, letter) + ":\\";
+    if (GetDriveTypeA(root.c_str()) != DRIVE_FIXED)
+      continue;
+    for (const char *relative :
+         {"SteamLibrary\\steamapps\\common\\Call of Duty Black Ops III",
+          "Steam\\steamapps\\common\\Call of Duty Black Ops III",
+          "Program Files (x86)\\Steam\\steamapps\\common\\Call of Duty Black "
+          "Ops III",
+          "Program Files\\Steam\\steamapps\\common\\Call of Duty Black Ops III",
+          "Games\\SteamLibrary\\steamapps\\common\\Call of Duty Black Ops III",
+          "Games\\Call of Duty Black Ops III", "Call of Duty Black Ops III"}) {
+      const std::filesystem::path candidate =
+          std::filesystem::path(root) / relative;
+      if (is_valid_game_folder(candidate))
+        return candidate;
     }
   }
 
@@ -677,48 +709,53 @@ std::string find_steam_game_path() {
 
 bool resolve_game_path() {
   const std::filesystem::path path_file = get_game_path_file();
+  std::wstring reason =
+      L"BlackOps3.exe isn't in the folder BOIII was started from:\n" +
+      std::filesystem::current_path().wstring();
 
-  if (is_valid_game_folder(".")) {
-    char cwd[MAX_PATH];
-    if (GetCurrentDirectoryA(sizeof(cwd), cwd) != 0u) {
-      std::error_code ec;
-      std::filesystem::create_directories(path_file.parent_path(), ec);
-      utils::io::write_file(path_file.string(), std::string(cwd));
-    }
+  if (is_valid_game_folder(".") &&
+      game::set_game_path(std::filesystem::current_path())) {
+    const std::u8string utf8 = game::get_game_path().u8string();
+    std::error_code ec;
+    std::filesystem::create_directories(path_file.parent_path(), ec);
+    utils::io::write_file(path_file, std::string(utf8.begin(), utf8.end()));
     return true;
   }
 
   {
     std::string stored_path;
-    if (utils::io::read_file(path_file.string(), &stored_path) &&
-        !stored_path.empty()) {
+    if (utils::io::read_file(path_file, &stored_path) && !stored_path.empty()) {
       while (!stored_path.empty() &&
              (stored_path.back() == '\n' || stored_path.back() == '\r' ||
               stored_path.back() == ' ')) {
         stored_path.pop_back();
       }
 
-      if (is_valid_game_folder(stored_path)) {
-        SetCurrentDirectoryA(stored_path.c_str());
+      if (is_valid_game_folder(utf8_path(stored_path)) &&
+          game::set_game_path(utf8_path(stored_path))) {
+        return true;
+      }
+      reason += L"\n\nThe saved game folder no longer has it:\n" +
+                utf8_path(stored_path).wstring();
+    }
+  }
+
+  {
+    const auto steam_game = find_steam_game_path();
+    if (!steam_game.empty()) {
+      std::error_code ec;
+      std::filesystem::create_directories(path_file.parent_path(), ec);
+      if (game::set_game_path(steam_game)) {
+        const std::u8string utf8 = game::get_game_path().u8string();
+        utils::io::write_file(path_file, std::string(utf8.begin(), utf8.end()));
         return true;
       }
     }
   }
 
-  {
-    std::string steam_game = find_steam_game_path();
-    if (!steam_game.empty()) {
-      std::error_code ec;
-      std::filesystem::create_directories(path_file.parent_path(), ec);
-      utils::io::write_file(path_file.string(), steam_game);
-      SetCurrentDirectoryA(steam_game.c_str());
-      return true;
-    }
-  }
-
   bool path_set = false;
 
-  html_window setup_window("BOIII - Game Setup", 480, 300,
+  html_window setup_window("BOIII - Game Setup", 640, 560,
                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU);
 
   std::mutex setup_folder_mutex;
@@ -784,14 +821,14 @@ bool resolve_game_path() {
           }
 
           if (!selected.empty()) {
-            if (!is_valid_game_folder(selected)) {
+            if (!is_valid_game_folder(utf8_path(selected)) ||
+                !game::set_game_path(utf8_path(selected))) {
               std::scoped_lock lock(setup_folder_mutex);
               setup_folder_result = "invalid";
             } else {
               std::error_code ec;
               std::filesystem::create_directories(path_file.parent_path(), ec);
-              utils::io::write_file(path_file.string(), selected);
-              SetCurrentDirectoryA(selected.c_str());
+              utils::io::write_file(path_file, selected);
               path_set = true;
               {
                 std::scoped_lock lock(setup_folder_mutex);
@@ -812,6 +849,35 @@ bool resolve_game_path() {
       });
 
   setup_window.get_html_frame()->register_callback(
+      "getSetupReason",
+      [&reason](const std::vector<html_argument> & /*params*/) -> CComVariant {
+        return {reason.c_str()};
+      });
+
+  setup_window.get_html_frame()->register_callback(
+      "setGamePath",
+      [&path_set, &setup_window,
+       &path_file](const std::vector<html_argument> &params) -> CComVariant {
+        if (params.empty() || !params[0].is_string())
+          return {"invalid"};
+        std::string selected = params[0].get_string();
+        utils::string::trim(selected);
+        if (selected.size() >= 2 && selected.front() == '"' &&
+            selected.back() == '"')
+          selected = selected.substr(1, selected.size() - 2);
+        if (selected.empty() || !is_valid_game_folder(utf8_path(selected)) ||
+            !game::set_game_path(utf8_path(selected)))
+          return {"invalid"};
+        std::error_code ec;
+        std::filesystem::create_directories(path_file.parent_path(), ec);
+        utils::io::write_file(path_file, selected);
+        path_set = true;
+        PostMessage(static_cast<HWND>(*setup_window.get_window()), WM_CLOSE, 0,
+                    0);
+        return {"ok"};
+      });
+
+  setup_window.get_html_frame()->register_callback(
       "getFolderPickerResult",
       [&setup_folder_done, &setup_folder_mutex, &setup_folder_result](
           const std::vector<html_argument> & /*params*/) -> CComVariant {
@@ -826,50 +892,110 @@ bool resolve_game_path() {
 <!DOCTYPE html>
 <html>
 <head>
+<meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
 body {
-	background: #1a1a1a; color: #e0e0e0; font-family: 'Segoe UI', sans-serif;
-	display: flex; flex-direction: column; align-items: center; justify-content: center;
-	height: 100vh; padding: 30px; user-select: none;
+	display: flex; flex-direction: column; justify-content: center;
+	padding: 28px 34px; color: #f4f4f5; cursor: default;
+	font-family: "Segoe UI", "Noto Sans", "Liberation Sans", "DejaVu Sans", Tahoma, Arial, sans-serif;
+	background: #0b0b0d;
+	background: radial-gradient(circle at 85% 0%, rgba(249,115,22,.22), rgba(11,11,13,0) 55%), #0b0b0d;
+	-webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none;
 }
-.icon { font-size: 42px; margin-bottom: 12px; }
-h2 { font-size: 17px; font-weight: 600; margin-bottom: 8px; color: #fff; }
-p { font-size: 13px; color: #aaa; text-align: center; line-height: 1.5; margin-bottom: 20px; }
+.logo { font-size: 15px; font-weight: 800; letter-spacing: .06em; color: rgba(244,240,235,.88); }
+.logo em { font-style: normal; color: #f97316; text-shadow: 0 0 10px rgba(249,115,22,.6); }
+h1 { margin-top: 14px; font-size: 22px; font-weight: 700; }
+p { margin-top: 6px; font-size: 13px; line-height: 1.55; color: #b6b6bd; }
+#reason { margin-top: 14px; padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #fca5a5; background: rgba(248,113,113,.07); border: 1px solid rgba(248,113,113,.22); border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
+#reason:empty { display: none; }
+.row { display: flex; margin-top: 20px; }
+input {
+	flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 12.5px; color: #f4f4f5;
+	font-family: Consolas, "DejaVu Sans Mono", monospace;
+	background: rgba(8,8,10,.8); border: 1px solid rgba(255,255,255,.15); border-radius: 8px; outline: none;
+}
+input:focus { border-color: #f97316; box-shadow: 0 0 0 3px rgba(249,115,22,.16); }
 button {
-	background: #2d7d2d; color: #fff; border: none; padding: 10px 28px;
-	font-size: 14px; border-radius: 4px; cursor: pointer; font-weight: 500;
+	height: 40px; padding: 0 18px; font-size: 13.5px; font-weight: 600; color: #fff; cursor: pointer;
+	font-family: inherit; border-radius: 8px;
+	background: linear-gradient(145deg, rgba(52,49,47,.9), rgba(30,28,27,.9));
+	border: 1px solid rgba(255,255,255,.12);
+	transition: border-color .15s ease, box-shadow .15s ease;
 }
-button:hover { background: #359935; }
-#status { font-size: 12px; color: #e74c3c; margin-top: 12px; min-height: 18px; }
+button:hover { border-color: rgba(249,115,22,.5); box-shadow: 0 0 14px rgba(249,115,22,.22); }
+button:disabled { opacity: .5; cursor: default; box-shadow: none; }
+.primary {
+	width: 100%; height: 46px; margin-top: 22px; font-size: 14.5px;
+	background: linear-gradient(145deg, rgba(249,115,22,.75), rgba(200,40,20,.6));
+	border-color: rgba(251,146,60,.85); box-shadow: 0 0 18px rgba(249,115,22,.28);
+}
+.primary:hover { box-shadow: 0 0 26px rgba(249,115,22,.5); border-color: #fdba74; }
+.row button { margin-left: 8px; }
+.or { margin-top: 18px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #7d7d87; }
+#status { min-height: 18px; margin-top: 12px; font-size: 12.5px; color: #f87171; }
+#status.ok { color: #4ade80; }
 </style>
 </head>
 <body>
-<div class="icon">&#9888;</div>
-<h2>Game Not Found</h2>
-<p>Could not locate Black Ops 3 installation.<br>Please select your game folder to continue.</p>
-<button id="selectBtn" onclick="doSelect()">Set Game Path</button>
+<div class="logo">BO<em>3</em></div>
+<h1>Select your game folder</h1>
+<p>Pick the folder that contains <b>BlackOps3.exe</b>, usually <span style="color:#d4d4d8">steamapps\common\Call of Duty Black Ops III</span>.</p>
+<p id="reason"></p>
+<button type="button" class="primary" id="selectBtn">Browse for folder</button>
+<div class="or">Or paste the path</div>
+<div class="row">
+<input type="text" id="pathInput" placeholder="D:\SteamLibrary\steamapps\common\Call of Duty Black Ops III" spellcheck="false" autocomplete="off">
+<button type="button" id="useBtn">Use path</button>
+</div>
 <div id="status"></div>
 <script>
-function doSelect() {
-	var btn = document.getElementById('selectBtn');
-	var r = window.external.openFolderPicker();
+function call(name, arg) {
+	try {
+		if (window.chrome && window.chrome.webview && window.chrome.webview.hostObjects) {
+			var bridge = window.chrome.webview.hostObjects.sync.external;
+			bridge.__request = JSON.stringify({ name: name, args: arg === undefined ? [] : [arg] });
+			return bridge.__response;
+		}
+		if (window.external) return arg === undefined ? window.external[name]() : window.external[name](arg);
+	} catch (e) {}
+	return null;
+}
+function setStatus(text, ok) {
+	var el = document.getElementById('status');
+	el.className = ok ? 'ok' : '';
+	el.innerText = text;
+}
+var NOT_GAME = 'That folder does not contain BlackOps3.exe.';
+document.getElementById('reason').innerText = call('getSetupReason') || '';
+document.getElementById('selectBtn').onclick = function () {
+	var btn = this;
+	var r = call('openFolderPicker');
 	if (r === 'busy') return;
 	btn.disabled = true;
-	document.getElementById('status').innerText = '';
-	var poll = setInterval(function() {
-		var result = window.external.getFolderPickerResult();
+	setStatus('');
+	var poll = setInterval(function () {
+		var result = call('getFolderPickerResult');
 		if (result === 'pending') return;
 		clearInterval(poll);
 		btn.disabled = false;
-		if (result === 'invalid') {
-			document.getElementById('status').innerText = 'Selected folder does not contain BlackOps3.exe';
-		} else if (result === 'cancelled') {
-			document.getElementById('status').innerText = '';
-		}
+		if (result === 'invalid') setStatus(NOT_GAME);
+		else if (result && result !== 'cancelled') setStatus('Game found, starting...', true);
 	}, 200);
+};
+function usePath() {
+	var value = document.getElementById('pathInput').value;
+	if (!value.replace(/\s+/g, '')) { setStatus('Paste the path to your game folder first.'); return; }
+	var r = call('setGamePath', value);
+	if (r === 'ok') setStatus('Game found, starting...', true);
+	else setStatus(NOT_GAME);
 }
+document.getElementById('useBtn').onclick = usePath;
+document.getElementById('pathInput').onkeydown = function (e) {
+	if ((e.keyCode || e.which) === 13) usePath();
+};
 </script>
 </body>
 </html>
@@ -1039,18 +1165,42 @@ int main(int argc, char *argv[]) {
 
       if (!is_server &&
           (initial_update_required() || !launcher::is_game_process_running())) {
-        updater::update(initial_update_required());
+        const bool forced = initial_update_required();
+        updater::update(forced);
+        if (forced && !initial_update_required()) {
+          if (const std::string error = updater::get_last_error();
+              !error.empty() && !game::is_headless()) {
+            utils::progress_ui::show_error("Updater Error", error,
+                                           "The update couldn't finish");
+          }
+        }
       }
 
-      if (initial_update_required()) {
+      while (initial_update_required()) {
         const std::string data_path_str =
             game::get_data_path().generic_string();
-        const char *err = utils::string::va(
-            "Missing required data in %s; Initial data download has failed. "
-            "BOIII needs an active internet connection "
-            "for the first time you launch it.",
-            data_path_str.c_str());
-        throw std::runtime_error(err);
+        std::string reason = updater::get_last_error();
+        if (reason.empty()) {
+          reason = "The download finished but the launcher files are still "
+                   "missing. An antivirus may have removed or quarantined "
+                   "them; check its history and allow BOIII.";
+        }
+        const std::string message =
+            "BOIII couldn't download the files it needs to start into " +
+            data_path_str + ".\n\n" + reason +
+            "\n\nPress Retry to download them again, or Cancel to close.";
+
+        if (is_server || game::is_headless()) {
+          throw std::runtime_error(message);
+        }
+
+        if (MessageBoxA(nullptr, message.c_str(), "BOIII Download Failed",
+                        MB_RETRYCANCEL | MB_ICONERROR | MB_SETFOREGROUND |
+                            MB_TOPMOST) != IDRETRY) {
+          return 0;
+        }
+
+        updater::update(true);
       }
 
       if (!is_server) {
@@ -1063,6 +1213,7 @@ int main(int argc, char *argv[]) {
         }
 
         ensure_compatible_client_binary(client_binary);
+        foreign_dlls::check();
       }
 
       if (!component_loader::activate(is_server)) {

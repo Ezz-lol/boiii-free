@@ -103,6 +103,7 @@ end)
 guarded(CoD.AARUtility, "SetCurrLevelModels")
 guarded(CoD.AARUtility, "SetNextLevelModels")
 guarded(CoD.AARUtility, "DoXPBarAnimation")
+guarded(CoD.CraftUtility and CoD.CraftUtility.Gunsmith, "AnyNewWeaponsOrAttachmentsForGroup", false)
 
 DataSources.OptionPCVoiceInputDevice = DataSourceHelpers.ListSetup("PC.OptionPCVoiceInputDevice", function()
   local devices = {
@@ -192,6 +193,23 @@ if DataSources.OptionVoiceVoice then
   DataSources.OptionVoiceVoice.getWidgetTypeForItem = widgetTypeForItem
 end
 
+if CoD.LobbyBase and CoD.LobbyBase.NavigateToLobby and game.refusemissingmode then
+  local modePrefixes = {
+    [Enum.LobbyMainMode.LOBBY_MAINMODE_ZM] = "zm_",
+    [Enum.LobbyMainMode.LOBBY_MAINMODE_MP] = "mp_",
+    [Enum.LobbyMainMode.LOBBY_MAINMODE_CP] = "cp_",
+  }
+  local navigateToLobby = CoD.LobbyBase.NavigateToLobby
+  CoD.LobbyBase.NavigateToLobby = function(menu, target, ...)
+    local uiTarget = LobbyData:UITargetFromName(target)
+    local prefix = uiTarget and modePrefixes[uiTarget.mainMode]
+    if prefix and game.refusemissingmode(prefix) then
+      return
+    end
+    return navigateToLobby(menu, target, ...)
+  end
+end
+
 if CoD.LobbyBase and CoD.LobbyBase.ShouldBeginLAN then
   local shouldBeginLAN = CoD.LobbyBase.ShouldBeginLAN
   CoD.LobbyBase.ShouldBeginLAN = function(controller)
@@ -204,6 +222,36 @@ if CoD.LobbyBase and CoD.LobbyBase.ShouldBeginLAN then
       return false
     end
     return shouldBeginLAN(controller)
+  end
+end
+
+if CoD.LobbyBase and CoD.LobbyBase.UGCActivity and ModStack then
+  local ugcActivity = CoD.LobbyBase.UGCActivity
+  CoD.LobbyBase.UGCActivity = function(element, event)
+    if not event.modName or event.modName == "" then
+      return ugcActivity(element, event)
+    end
+    local name = event.modName
+    local entries = Engine.Mods_Lists_GetInfoEntries(
+      LuaEnums.MODS_BASE_PATH,
+      0,
+      Engine.Mods_Lists_GetInfoEntriesCount(LuaEnums.MODS_BASE_PATH)
+    )
+    for _, entry in pairs(entries or {}) do
+      if entry.ugcName == event.modName and entry.name then
+        name = entry.name
+      end
+    end
+    if event.type == "load" or event.type == "loaded" then
+      local count = 1
+      for _ in string.gmatch(ModStack.Get(event.modName), "[^,]+") do
+        count = count + 1
+      end
+      if count > 1 then
+        name = tostring(count) .. " mods"
+      end
+    end
+    return ugcActivity(element, { type = event.type, modName = name })
   end
 end
 

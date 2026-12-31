@@ -6,7 +6,7 @@
 #include <game/utils.hpp>
 #include <utils/hook.hpp>
 
-#include <mmeapi.h>
+#include <mmsystem.h>
 
 namespace scrvar {
 
@@ -83,6 +83,8 @@ void ScrVar_EvalArray_DefaultUndefined(scriptInstance_t inst,
 
       return ScrVar_EvalArray_hook.invoke<void>(inst, value, index);
     } else {
+      ScrVar_ReleaseValue(inst, value);
+      ScrVar_ReleaseValue(inst, index);
       index->u.pointerValue = 0;
       index->type = ScrVarType::UNDEFINED;
     }
@@ -176,7 +178,7 @@ void ScrVar_AddArrayKeys_ObjectKeys(const scriptInstance_t inst,
                                     const ScrVarIndex_t parentId) {
   Scr_MakeArray(inst);
 
-  volatile ScrVar_t *vars = vm::gScrVarGlob->instance[inst].scriptVariables;
+  volatile ScrVar_t *vars = vm::gScrVarGlob->instance[+inst].scriptVariables;
   const ScrVarType type = vars[parentId].value.type;
   if (type < ScrVarType::THREAD || type > ScrVarType::REMOVED_THREAD) {
     return;

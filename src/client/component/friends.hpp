@@ -27,6 +27,11 @@ struct recent_player {
   int64_t last_seen{};
 };
 
+struct friend_request {
+  game::XUID steam_id{};
+  std::string name;
+};
+
 struct friend_server_info {
   game::XUID steam_id{};
   std::string address;
@@ -36,6 +41,7 @@ struct friend_server_info {
 
 void add_friend(uint64_t steam_id, const std::string &name);
 void remove_friend(uint64_t steam_id);
+void send_friend_request(uint64_t steam_id, const std::string &name);
 bool is_friend(uint64_t steam_id);
 void reload_from_disk();
 
@@ -50,6 +56,11 @@ bool has_invited_us(uint64_t steam_id);
 std::vector<recent_player> get_recent_players();
 size_t get_recent_count();
 std::string get_known_name(uint64_t steam_id);
+
+std::vector<friend_request> get_friend_requests();
+bool has_friend_request(uint64_t steam_id);
+void answer_friend_request(uint64_t steam_id, bool accept);
+void sync_requests_soon();
 
 bool connect_to_friend(uint64_t steam_id);
 void refresh_presence();

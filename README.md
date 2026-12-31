@@ -1,6 +1,11 @@
 # Ezz BOIII ☄️: Call of Duty® Black Ops III Client
 
+[![discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Finvites%2Fezz%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=members&logo=discord&logoColor=white&color=5865F2)](https://dc.ezz.lol)
+[![website](https://img.shields.io/badge/Website-ezz.lol-f97316)](https://ezz.lol)
+[![forum](https://img.shields.io/badge/Forum-forum.ezz.lol-8b5cf6)](https://forum.ezz.lol)
 [![github](https://img.shields.io/badge/GitHub-Repository-blue)](https://github.com/Ezz-lol/boiii-free)
+
+![Ezz BOIII](docs/images/banner.jpg)
 
 ---
 
@@ -15,15 +20,17 @@
 - [About BOIII](#about-boiii)
 - [Client Download](#client-download)
 - [Prerequisites](#prerequisites)
+- [Getting the Game](#getting-the-game)
 - [Install Instructions](#install-instructions)
 - [Loading Mods & Custom Maps](#loading-mods--custom-maps)
+  - [Mod Stacker](#mod-stacker)
 - [Workshop Downloader](#workshop-downloader)
 - [Command Line Arguments](#command-line-arguments)
+- [Playing with Friends](#playing-with-friends)
 - [Hosting a Dedicated Server](#hosting-a-dedicated-server)
   - [Requirements](#requirements)
   - [Server Setup](#server-setup)
   - [Connecting](#connecting)
-  - [Port Forwarding Alternatives](#port-forwarding-alternatives)
 - [Zombies Server Setup](#zombies-server-setup)
 - [Compile from Source](#compile-from-source)
 - [GSC Scripting Additions](#gsc-scripting-additions)
@@ -45,6 +52,10 @@ that enhances the multiplayer and zombies experience.
 - 🔧 Dedicated server hosting
 - 🎨 Steam Workshop integration
 
+![The Ezz BOIII launcher](docs/images/launcher-home.jpg)
+
+![In-game Zombies lobby](docs/images/ingame-zombies-lobby.jpg)
+
 ---
 
 ## Client Download
@@ -55,7 +66,6 @@ that enhances the multiplayer and zombies experience.
 **Available Downloads:**
 
 - `boiii.exe` - Main BOIII client executable
-- `BOIII-Full.zip` - Complete package with all files
 - Source code available on GitHub
 
 **Quick Links:**
@@ -69,9 +79,21 @@ that enhances the multiplayer and zombies experience.
 ## Prerequisites
 
 - **Operating System:** Windows 10/11 (64-bit)
-- **Game Files:** Call of Duty: Black Ops III installation
+- **Game:** Call of Duty: Black Ops III installed through Steam
 - **Storage:** ~60GB free space (for full game + DLC)
 - **Required:** Steam
+
+---
+
+## Getting the Game
+
+Ezz BOIII runs on top of your Steam copy of Black Ops III. You can get it from
+the
+[Steam Store](https://store.steampowered.com/app/311210/Call_of_Duty_Black_Ops_III/).
+Once it's installed, follow the [Install Instructions](#install-instructions).
+
+If you run into trouble, join our [Discord](https://dc.ezz.lol) and ask for
+help!
 
 ---
 
@@ -90,23 +112,11 @@ that enhances the multiplayer and zombies experience.
 
 ---
 
-## Where Can I Get the Game?
-
-### Option 1: Steam
-
-Purchase and download from
-[Steam Store](https://store.steampowered.com/app/311210/Call_of_Duty_Black_Ops_III/)
-💰 \
-If you struggle with this step, join our [Discord](https://dc.ezz.lol) and ask
-for help!
-
----
-
 ## Loading Mods & Custom Maps
 
 > [!TIP]
 >
-> **Default Workshop Location (Steam):**
+> **Default Workshop Location (Steam):** >
 > `C:/Program Files (x86)/Steam/steamapps/workshop/content/311210/`
 >
 > **BOIII comes with a built-in Workshop Downloader** - see the
@@ -115,8 +125,9 @@ for help!
 **Installation Steps:**
 
 1. **Download Mods/Maps**
+
    - Use the built-in BOIII Workshop Downloader
-   - Or copy from your Steam workshop folder (if you own the game)
+   - Or copy from your Steam Workshop folder
    - Or use external workshop downloaders
 
 2. **Create Folders** (if they don't exist):
@@ -128,6 +139,7 @@ for help!
    ```
 
 3. **Place Files:**
+
    - **Mods:** Extract to `mods/` folder
      - Example: `mods/zombie_mod_v2/zone/`
      - The folder structure should be: `mods/[MOD_NAME]/zone/`
@@ -156,12 +168,31 @@ for help!
 
 ---
 
+### Mod Stacker
+
+BOIII can load several mods at once. Open **Mods** from the main menu, add the
+mods you want and set their load order. When two mods change the same thing, the
+one higher in the list wins. Press **Load All** to apply.
+
+![In-game mod stacker](docs/images/ingame-mod-stacker.jpg)
+
+---
+
 ## Workshop Downloader
 
 **BOIII has a built-in Steam Workshop Downloader!** 🎉
 
-You can download Steam Workshop content directly through the BOIII client
-without needing Steam ownership.
+You can download Steam Workshop content directly through the BOIII client,
+without subscribing to each item on Steam.
+
+| Browse and download                                 | Manage your library                               |
+| --------------------------------------------------- | ------------------------------------------------- |
+| ![Workshop page](docs/images/launcher-workshop.jpg) | ![Library page](docs/images/launcher-library.jpg) |
+
+The same Workshop browser is also available in-game from the main menu, with
+search, filters and a download queue:
+
+![In-game Workshop](docs/images/ingame-workshop.jpg)
 
 **How to use:**
 
@@ -188,8 +219,8 @@ Launch BOIII with these arguments for extra features:
 | Argument              | Description                                                                                                                                                                                                                                  |
 | :-------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-unsafe-lua`         | Allow mods to use unsafe Lua functions (required for some mods like All-Around Enhancement).                                                                                                                                                 |
+| `-unsafe-gsc-network` | Allow GSC scripts to use HTTP and MySQL on your game. Always allowed on dedicated servers.                                                                                                                                                   |
 | `-dedicated`          | Launch as a dedicated server.                                                                                                                                                                                                                |
-| `-nosteam`            | Bypass Steam entirely.                                                                                                                                                                                                                       |
 | `-nointro`            | Skip intro videos.                                                                                                                                                                                                                           |
 | `-windowed`           | Launch in windowed mode.                                                                                                                                                                                                                     |
 | `-borderless`         | Launch in borderless fullscreen mode.                                                                                                                                                                                                        |
@@ -239,6 +270,32 @@ boiii.exe -nointro -console -unsafe-lua
 
 ---
 
+## Playing with Friends
+
+You don't need a VPN or port forwarding to play with friends. Use the built-in
+friends system instead:
+
+![Friends page](docs/images/launcher-friends.jpg)
+
+1. **Add each other.** In the launcher, open **Friends** and send a request with
+   your friend's code (or their name while they're online). They accept it in
+   the launcher or in game under **Social > Requests**.
+2. **The host opens their party.** Select **Party is closed** to switch it to
+   **Party is open**. It's in **Social > Manage Party**, the lobby menu and the
+   pause menu.
+3. **Join your friend.** Use **Social > Friends**, the **Friends** tab of the
+   **Server Browser**, the **Join** button in the launcher or **Join** on
+   Discord. You can join while they're in a lobby or mid-match.
+4. **Or invite them.** Select your friend in **Social > Friends** and choose
+   **Invite to Party**.
+
+![Friends in the same party](docs/images/ingame-friends-party.jpg)
+
+The full guide with screenshots and troubleshooting is in
+[docs/friends.md](docs/friends.md).
+
+---
+
 ## Hosting a Dedicated Server
 
 ### Requirements
@@ -275,11 +332,13 @@ and overall preferred approach.
 2. **Add BOIII files** to your server directory
 
 3. **Configure server settings:**
+
    - Edit `zone/dedicated.cfg`
    - Set server name, map rotation, game mode
    - Configure player count and rules
 
 4. **Setup firewall rules:**
+
    - Allow UDP port 27017 (or your custom port)
    - Allow TCP port 27017 (optional but recommended)
 
@@ -319,24 +378,6 @@ and overall preferred approach.
 > Find your local IP: Press `Win + R`, type `cmd`, then type `ipconfig`
 >
 > Find your WAN IP: Visit [WhatIsMyIP.com](https://www.whatismyip.com/)
-
-### Port Forwarding Alternatives
-
-Don't want to mess with port forwarding? Use these VPN tools to play with
-friends! 😎
-
-**Recommended Options:**
-
-- **ZeroTier** (Best for gaming)
-- **Radmin VPN** (Easy setup)
-- **Hamachi** (Classic choice)
-
-**Setup:**
-
-1. Download and install your chosen VPN tool
-2. Create/join a network
-3. Start your BOIII server
-4. Friends connect using your VPN IP: `/connect VPN_IP:27017`
 
 ---
 
@@ -398,49 +439,54 @@ Want to build Ezz BOIII yourself? Here's how! 🔨
 
 ### Prerequisites
 
-- [Visual Studio 2022 or newer](https://visualstudio.microsoft.com/downloads/)
-  (Community Edition is free), with the **Desktop development with C++**
-  workload
-- [Ninja](https://github.com/ninja-build/ninja) for optimized and efficient
-  build execution
 - [Git](https://git-scm.com/downloads)
-- Windows 10/11 SDK
-- [clang-format](https://releases.llvm.org/) (for C/C++ formatting — install via
-  VS "C++ Clang tools" component or standalone LLVM)
-- [StyLua](https://github.com/JohnnyMorganz/StyLua/releases) (for Lua
-  formatting)
-- VS Build Tools
-  ([vs config you can import to quickly get the right ones](https://app.filen.io/#/d/52faaefc-2331-4904-897f-97bc2b36e4f1%23373366412d6a5456715853426253475063347531343161793171796d726d7445))<img width="1128" height="399" alt="image" src="https://github.com/user-attachments/assets/8f3a7a4d-b933-4d47-a193-c67260b96f16" />
+- [Visual Studio 2022 or newer](https://visualstudio.microsoft.com/downloads/)
+  (Community is free) with the **Desktop development with C++** workload
+- For the MSBuild option only: the **C++ Clang tools for Windows** component in
+  Visual Studio. The build script offers to add it.
+
+Everything else (LLVM 23, Premake and Ninja) is downloaded automatically into
+`.tools/` the first time you build, unless a suitable version is already
+installed.
 
 ### Build Steps
+
+![build.bat menu](docs/images/builder.png)
 
 1. **Clone the repository:**
 
    ```bash
-   git clone https://github.com/Ezz-lol/boiii-free.git
+   git clone --recursive https://github.com/Ezz-lol/boiii-free.git
    cd boiii-free
    ```
 
-2. **Generate project files:**
+   Download it with git, not as a ZIP. The ZIP does not include the
+   dependencies.
 
-   ```bash
-   generate.bat
-   ```
+2. **Run `build.bat`** (double-click it or run it from a terminal) and pick an
+   option:
 
-   This initializes all Git submodules and downloads the pinned Premake version
-   automatically.
+   | Option                          | What it does                                |
+   | ------------------------------- | ------------------------------------------- |
+   | Build Release                   | Builds `boiii.exe` with Ninja (recommended) |
+   | Build Debug                     | Same, with a debug build                    |
+   | Build Release (msbuild)         | Builds through the Visual Studio solution   |
+   | Build Debug (msbuild)           | Same, with a debug build                    |
+   | Generate Visual Studio solution | Creates `build/boiii.sln` to open in VS     |
+   | Update submodules only          | Re-downloads missing or broken dependencies |
+   | Clean build output              | Deletes the `build/` folder                 |
 
-   To generate the project and build `Release|x64` entirely from the command
-   line, run `build.bat` instead. The script pauses at the end so you can review
-   the build result.
+   Every build option fetches all submodules first, so a clone made without
+   `--recursive` works too.
 
-3. **Open in Visual Studio:**
-   - Open `build/boiii.sln`
-   - Set configuration to `Release` and platform to `x64`
-   - Build the solution (Ctrl+Shift+B)
+   From a terminal you can skip the menu: `build.bat release`, `debug`,
+   `msbuild`, `msbuild-debug`, `vs`, `deps` or `clean`.
 
-4. **Find your build:**
-   - Output will be in `build/bin/x64/Release/`
+3. **Find your build** in `build/bin/x64/Release/boiii.exe`.
+
+On Linux, `./build.sh` shows the same kind of menu and cross-compiles inside the
+Docker image (needs docker or nerdctl). On Windows, `build.sh` opens the same
+menu as `build.bat`.
 
 ---
 
@@ -478,9 +524,8 @@ It is not intended to be used to harm others or violate any terms of service.
 **Project maintainers are not responsible or liable for misuse of the software.
 Use responsibly.**
 
-This is a non-profit, community-driven project. We do not condone piracy. If you
-enjoy the game, please consider supporting the developers by purchasing it
-legally.
+This is a non-profit, community-driven project, made to be used with your own
+copy of the game.
 
 ---
 

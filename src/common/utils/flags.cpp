@@ -95,10 +95,6 @@ int32_t parse_flags(int argc, char *argv[]) {
       .help("Launch a dedicated server on the beta update channel")
       .default_value(false)
       .implicit_value(true);
-  program.add_argument("-nosteam", "--nosteam")
-      .help("Bypass Steam entirely")
-      .default_value(false)
-      .implicit_value(true);
   program.add_argument("-nointro", "--nointro")
       .help("Skip intro videos")
       .default_value(false)

@@ -8,6 +8,7 @@
 namespace game {
 namespace scr {
 namespace var {
+WEAK symbol<uint32_t> max_script_variables{0x0, 0x1426BDE04};
 WEAK symbol<ScrVarIndex_t(scriptInstance_t inst)> ScrVar_AllocArray{
     0x1412D94A0, 0x140165A50};
 WEAK symbol<void(scriptInstance_t inst, ScrVarIndex_t parentId)>
@@ -90,7 +91,7 @@ WEAK symbol<void(scriptInstance_t inst, ScrVarIndex_t id)> ScrVar_ClearWaitTime{
     0x1412DB790, 0x0};
 WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, EntRefUnion entRefUnion,
                           uint32_t classnum, LocalClientNum_t clientNum)>
-    ScrVar_FindEntityId{0x1412DE1D0, 0x0};
+    ScrVar_FindEntityId{0x1412DE1D0, 0x14016A830};
 WEAK symbol<uint32_t(scriptInstance_t inst, ScrVarCanonicalName_t canonId,
                      ScrVarType_t *type)>
     ScrVar_FindField{0x1412DE270, 0x0};
@@ -110,6 +111,9 @@ WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, EntRefUnion entRefUnion,
 WEAK symbol<scr_entref_t *(scr_entref_t *retstr, scriptInstance_t inst,
                            ScrVarIndex_t entId)>
     ScrVar_GetEntityIdRef{0x1412DE760, 0x14016ADC0};
+WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, ScrVarIndex_t parentId,
+                          ScrVarCanonicalName_t name)>
+    ScrVar_GetVariableByCanonicalString{0x1412DEC80, 0x14016B2E0};
 WEAK symbol<ScrVarIndex_t(scriptInstance_t inst, ScrVarIndex_t parentId,
                           ScrVarNameIndex_t nameIndex)>
     ScrVar_GetVariableByIndex{0x1412DED90, 0x0};
@@ -200,13 +204,13 @@ WEAK symbol<ScrVarTypePool<const char *>> var_typename{0x143267240,
                                                        0x14107C040};
 inline constexpr bool valid_scrvar_index(scriptInstance_t inst,
                                          ScrVarIndex_t index) {
-  return index < SCRIPTVARIABLE_POOL_SIZE.instance[inst];
+  return index < SCRIPTVARIABLE_POOL_SIZE.instance[+inst];
 }
 
 inline ScrVarIndex_t scrvar_index(scriptInstance_t inst,
                                   volatile ScrVar_t *var) {
   uintptr_t scriptVariablesPtr = reinterpret_cast<uintptr_t>(
-      vm::gScrVarGlob->instance[inst].scriptVariables);
+      vm::gScrVarGlob->instance[+inst].scriptVariables);
   uintptr_t varPtr = reinterpret_cast<uintptr_t>(var);
   return static_cast<ScrVarIndex_t>((varPtr - scriptVariablesPtr) /
                                     sizeof(ScrVar_t));
@@ -256,7 +260,7 @@ inline volatile ScrVar_t *ScrVar_t::deref(scriptInstance_t inst) volatile {
   switch (value.type) {
   case ScrVarType::POINTER:
     if (valid_scrvar_index(inst, value.u.pointerValue)) {
-      return &vm::gScrVarGlob->instance[inst]
+      return &vm::gScrVarGlob->instance[+inst]
                   .scriptVariables[value.u.pointerValue];
     }
     break;
@@ -291,7 +295,7 @@ inline bool ScrVarValue_t::array_like(scriptInstance_t inst) volatile {
 inline volatile ScrVar_t *
 ScrVar_t::next_sibling(scriptInstance_t inst) volatile {
   if (valid_scrvar_index(inst, nextSibling)) {
-    return &vm::gScrVarGlob->instance[inst].scriptVariables[nextSibling];
+    return &vm::gScrVarGlob->instance[+inst].scriptVariables[nextSibling];
   }
 
   return nullptr;

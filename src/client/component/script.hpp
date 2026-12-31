@@ -14,8 +14,8 @@ struct hash_info {
 typedef concurrent_hash_map<std::string, ScriptParseTree *> loadedScriptMap_t;
 extern loadedScriptMap_t loaded_scripts;
 
-typedef concurrent_hash_map<std::string, RawFile *> loadedRawFileMap_t;
-extern loadedRawFileMap_t loaded_rawfiles;
+typedef concurrent_hash_map<std::string, XAsset> loadedAssetMap_t;
+extern loadedAssetMap_t loaded_assets;
 
 typedef concurrent_hash_map<uint32_t, std::vector<hash_info>>
     scriptHashNameMap_t;
@@ -27,11 +27,11 @@ extern scriptSourceMap_t script_sources;
 typedef concurrent_hash_map<std::string, std::vector<uint8_t>> scriptGdbMap_t;
 extern scriptGdbMap_t script_gdbs;
 
-void load_rawfiles();
-void print_script_log(const char *message);
+void load_assets();
+void print_asset_log(const std::string_view &message);
 
 ScriptParseTree *get_loaded_script(const std::string &name);
-RawFile *get_loaded_rawfile(const std::string &name);
+XAsset get_loaded_asset(const std::string &name);
 
 template <typename F>
 concept LoadedScriptCallback = std::is_invocable_v<F, const ScriptParseTree &>;
@@ -59,6 +59,13 @@ uint8_t *find_export_address(const std::string &script_name,
                              int expected_params = -1);
 std::vector<script_frame> get_script_frames(scriptInstance_t inst,
                                             const uint8_t *pos = nullptr);
-std::vector<std::string> get_script_callstack(scriptInstance_t inst,
-                                              const uint8_t *pos = nullptr);
+std::string callstack_text(scriptInstance_t inst);
+std::string scripts_identifier();
+
+struct variable_usage {
+  uint32_t used;
+  uint32_t threads;
+};
+std::optional<variable_usage> get_variable_usage(scriptInstance_t inst);
+std::string function_name(scriptInstance_t inst, const uint8_t *pos);
 } // namespace script

@@ -18,6 +18,8 @@ bool is_any_download_active();
 bool is_xzone_loaded(const char *zone_name);
 bool are_xzones_loading();
 
+void offer_lobby_usermap(const std::string &id);
+
 int get_workshop_retry_attempts();
 
 std::string get_mod_publisher_id();
@@ -26,6 +28,7 @@ bool check_valid_usermap_id(const std::string_view &mapname,
                             const std::string_view &pub_id,
                             const std::string_view &workshop_id,
                             const std::string_view &base_uri = {});
+bool check_valid_mod_stack(const std::string &list);
 bool check_valid_mod_id(const std::string_view &pub_id,
                         const std::string_view &workshop_id,
                         const std::string_view &base_uri = {});
@@ -34,9 +37,16 @@ struct content_info {
   uint64_t built{};
 };
 content_info mod_content(const std::string_view &id);
+void clear_content_cache();
 content_info usermap_content(const std::string_view &mapname);
 content_info loaded_mod_content();
 content_info loaded_usermap_content();
+bool check_matching_content(const std::string_view &mod,
+                            const content_info &server_mod,
+                            const std::string_view &mapname,
+                            const std::string_view &workshop_id,
+                            const content_info &server_map,
+                            const std::string_view &base_uri);
 bool mod_switch_requires_fs_reinitialization(
     const std::string_view &current_mod, const std::string_view &new_mod);
 bool mod_load_requires_fs_reinitialization(std::string_view &mod_name);
@@ -131,6 +141,7 @@ struct download_job {
   const std::atomic<bool> *cancel{};
   const std::atomic<bool> *pause{};
   std::function<void(const download_status &)> report;
+  std::function<void()> release_files;
 };
 
 download_result download_item(const download_job &job,
@@ -147,11 +158,25 @@ bool download_from_steam(const std::string_view &workshop_id,
                          const std::filesystem::path &destination,
                          const download_job &job, cdn_progress &progress);
 
+struct steam_item_info {
+  std::string title;
+  std::uint64_t time_updated{};
+};
+std::map<std::string, steam_item_info>
+steam_item_details(const std::vector<std::string> &ids);
+
 void start_download(const std::string_view &id, game::ZoneType zoneType);
 bool cancel_download();
 
 namespace queue {
-enum class item_state { queued, downloading, done, failed, cancelled };
+enum class item_state {
+  queued,
+  downloading,
+  done,
+  failed,
+  cancelled,
+  unfinished
+};
 
 struct entry {
   std::string id;
@@ -190,6 +215,7 @@ void request_catalog_page(const std::string_view &query, int page,
                           const std::string_view &sort = {});
 std::vector<item_details> get_catalog_page();
 catalog_status get_catalog_status();
-void request_preview(const std::string_view &id, const std::string_view &url);
+void request_preview(const std::string_view &id, const std::string_view &url,
+                     std::uint64_t time_updated = 0);
 void set_preview_cover(const std::string_view &id);
 } // namespace workshop

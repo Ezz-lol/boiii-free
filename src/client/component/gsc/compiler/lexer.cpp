@@ -8,8 +8,8 @@ namespace {
 struct lexer_state {
   const std::string &source;
   size_t pos{};
-  int line{};
-  int column{};
+  int line{1};
+  int column{1};
 
   lexer_state(const std::string &src) : source(src) {}
 
@@ -373,6 +373,17 @@ lexer_result tokenize(const std::string &source) {
         tok.type = token_type::t_precache;
         tok.value = "#precache";
         result.tokens.push_back(std::move(tok));
+        continue;
+      }
+      if (directive == "line") {
+        while (s.peek() == ' ') {
+          s.advance();
+        }
+        int next_line = 0;
+        while (std::isdigit(static_cast<unsigned char>(s.peek())) != 0) {
+          next_line = next_line * 10 + (s.advance() - '0');
+        }
+        s.line = next_line;
         continue;
       }
       if (directive == "insert") {

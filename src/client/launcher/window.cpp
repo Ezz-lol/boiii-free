@@ -82,6 +82,18 @@ window::window(
   }
 
   SetForegroundWindow(this->handle_);
+  const HWND foreground = GetForegroundWindow();
+  if (foreground != this->handle_) {
+    const DWORD foreground_thread =
+        GetWindowThreadProcessId(foreground, nullptr);
+    const DWORD current_thread = GetCurrentThreadId();
+    if (foreground_thread && foreground_thread != current_thread &&
+        AttachThreadInput(current_thread, foreground_thread, TRUE)) {
+      BringWindowToTop(this->handle_);
+      SetForegroundWindow(this->handle_);
+      AttachThreadInput(current_thread, foreground_thread, FALSE);
+    }
+  }
 }
 
 window::~window() {

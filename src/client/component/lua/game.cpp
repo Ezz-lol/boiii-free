@@ -1,10 +1,13 @@
 #include <std_include.hpp>
 
+#include <game/impl/db/db.hpp>
 #include <game/ui_scripting/execution.hpp>
 #include <game/utils.hpp>
 
+#include <component/bots.hpp>
 #include <component/currency.hpp>
 #include <component/discord.hpp>
+#include <component/error_help.hpp>
 #include <component/friends.hpp>
 #include <component/getinfo.hpp>
 #include <component/gpu.hpp>
@@ -14,6 +17,7 @@
 #include <component/network.hpp>
 #include <component/scheduler.hpp>
 #include <component/server_list.hpp>
+#include <component/theater.hpp>
 #include <component/toast.hpp>
 #include <component/workshop/workshop.hpp>
 #include <loader/component_loader.hpp>
@@ -46,20 +50,11 @@ template <typename F> luaReturnCount_e call(lua_State *luaVM, F f) {
 }
 
 bool is_mod_rawfile(const std::string &name) {
-  const void *data =
-      DB_FindXAssetHeader(XAssetType::RAWFILE, name.c_str(), false, 0).data;
-  if (!data) {
-    return false;
-  }
-  for (const pool::XAssetEntryPoolEntry &item : pool::g_assetEntryPool->pool) {
-    const XAssetEntry &entry = item.entry;
-    if (entry.inuse && entry.asset.type == XAssetType::RAWFILE &&
-        entry.asset.header.data == data) {
-      return (*xzone::g_zoneNames)[entry.zoneIndex].zoneType ==
+  const XAssetEntry *entry =
+      game::db::xasset::DB_FindXAssetEntry(XAssetType::RAWFILE, name.c_str());
+  return entry && entry->zoneIndex &&
+         (*xzone::g_zoneNames)[entry->zoneIndex].zoneType ==
              game::ZoneType::MOD;
-    }
-  }
-  return false;
 }
 
 table social_player(const game::XUID id, const std::string &name) {
@@ -71,6 +66,7 @@ table social_player(const game::XUID id, const std::string &name) {
   player.set("status", entry ? static_cast<int>(entry->state) : 0);
   player.set("server", entry ? entry->server_address : std::string());
   player.set("invited", friends::has_invited_us(id));
+  player.set("request", !entry && friends::has_friend_request(id));
   return player;
 }
 
@@ -147,7 +143,34 @@ luaReturnCount_e getrecentcount(lua_State *luaVM) {
 }
 
 luaReturnCount_e refreshfriends(lua_State *luaVM) {
-  return call(luaVM, [] { friends::refresh_presence(); });
+  return call(luaVM, [] {
+    friends::refresh_presence();
+    friends::sync_requests_soon();
+  });
+}
+
+luaReturnCount_e getfriendrequestcount(lua_State *luaVM) {
+  return call(luaVM, []() -> int32_t {
+    return static_cast<int32_t>(friends::get_friend_requests().size());
+  });
+}
+
+luaReturnCount_e getfriendrequest(lua_State *luaVM) {
+  return call(luaVM, [](const int index) -> table {
+    const std::vector<friends::friend_request> requests =
+        friends::get_friend_requests();
+    if (index < 0 || index >= static_cast<int>(requests.size()))
+      return table();
+    return social_player(requests[index].steam_id, requests[index].name);
+  });
+}
+
+luaReturnCount_e answerfriendrequest(lua_State *luaVM) {
+  return call(luaVM, [](const std::string &id_str, const bool accept) {
+    const uint64_t id = std::strtoull(id_str.c_str(), nullptr, 10);
+    if (id)
+      friends::answer_friend_request(id, accept);
+  });
 }
 
 luaReturnCount_e addfriend(lua_State *luaVM) {
@@ -159,7 +182,7 @@ luaReturnCount_e addfriend(lua_State *luaVM) {
                 } catch (...) {
                   return;
                 }
-                friends::add_friend(steam_id, name);
+                friends::send_friend_request(steam_id, name);
               });
 }
 
@@ -223,6 +246,12 @@ luaReturnCount_e connectsocialfriend(lua_State *luaVM) {
     } catch (...) {
       return false;
     }
+  });
+}
+
+luaReturnCount_e isarenamode(lua_State *luaVM) {
+  return call(luaVM, [] {
+    return game::com::Com_SessionMode_GetGameMode() == game::eGameModes::LEAGUE;
   });
 }
 
@@ -464,6 +493,15 @@ luaReturnCount_e getworkshopdownload(lua_State *luaVM) {
   });
 }
 
+luaReturnCount_e refusemissingmode(lua_State *luaVM) {
+  const std::string prefix = lua_gettop(luaVM) > 0 && lua_isstring(luaVM, 1)
+                                 ? lua_tostring(luaVM, 1)
+                                 : "";
+  lua_pushboolean(luaVM,
+                  error_help::refuse_missing_mode(prefix) ? htrue : hfalse);
+  return luaReturnCount_e::ONE;
+}
+
 luaReturnCount_e offercustommap(lua_State *luaVM) {
   const std::string id = lua_gettop(luaVM) > 0 && lua_isstring(luaVM, 1)
                              ? lua_tostring(luaVM, 1)
@@ -471,8 +509,8 @@ luaReturnCount_e offercustommap(lua_State *luaVM) {
   const bool numeric = !id.empty() && utils::string::is_numeric(id);
   static std::string offered;
   if (numeric && std::exchange(offered, id) != id) {
-    scheduler::once([id] { workshop::check_valid_usermap_id(id, id, id, {}); },
-                    scheduler::pipeline::async);
+    scheduler::once([id] { workshop::offer_lobby_usermap(id); },
+                    scheduler::pipeline::main);
   }
   lua_pushboolean(luaVM, numeric ? htrue : hfalse);
   return luaReturnCount_e::ONE;
@@ -510,6 +548,28 @@ luaReturnCount_e getworkshopqueue(lua_State *luaVM) {
       row.set("file_size", static_cast<double>(entry.file_size));
       row.set("state", std::string(workshop::queue::state_name(entry.state)));
       row.set("position", entry.position);
+      result.set(index++, row);
+    }
+    return result;
+  });
+}
+
+luaReturnCount_e getfilms(lua_State *luaVM) {
+  return call(luaVM, []() -> table {
+    table result{};
+    int index = 1;
+    for (const theater::film &film : theater::get_films()) {
+      table row{};
+      row.set("id", std::to_string(film.id));
+      row.set("size", std::to_string(film.size));
+      row.set("summarySize", static_cast<int32_t>(film.summary_size));
+      row.set("clip", film.clip);
+      row.set("mode", film.mode);
+      row.set("duration", film.duration);
+      row.set("map", film.map);
+      row.set("gametype", film.gametype);
+      row.set("author", film.author);
+      row.set("created", film.created);
       result.set(index++, row);
     }
     return result;
@@ -625,6 +685,18 @@ luaReturnCount_e getclientoverridetag(lua_State *luaVM) {
   });
 }
 
+luaReturnCount_e getscoreboardbotname(lua_State *luaVM) {
+  return call(luaVM, [](const game::ClientNum_t client_num) -> std::string {
+    return bots::get_scoreboard_name(client_num);
+  });
+}
+
+luaReturnCount_e getscoreboardbottag(lua_State *luaVM) {
+  return call(luaVM, [](const game::ClientNum_t client_num) -> std::string {
+    return bots::get_scoreboard_tag(client_num);
+  });
+}
+
 luaReturnCount_e getrawservercount(lua_State *luaVM) {
   return call(luaVM, []() -> int32_t {
     return steam::get_raw_internet_server_count();
@@ -659,12 +731,14 @@ luaReturnCount_e addrawserverfavorite(lua_State *luaVM) {
 luaReturnCount_e getrawserverinfo(lua_State *luaVM) {
   return call(luaVM, [](const int32_t index) -> table {
     table t = table();
+    bool arena = false;
     const steam::gameserveritem_t *item =
-        steam::get_raw_internet_server_item(index);
+        steam::get_raw_internet_server_item(index, &arena);
     if (!item) {
       return t;
     }
 
+    t.set("arena", arena);
     t.set("name", std::string(item->m_szServerName));
     t.set("map", std::string(item->m_szMap));
     t.set("desc", std::string(item->m_szGameDescription));
@@ -708,10 +782,18 @@ public:
   void post_unpack() override {
     static constexpr const luaL_Reg GameLibrary[] = {
         lua_state::luaL_LoggedReg<"game", "getfriendcount", getfriendcount>(),
+        lua_state::luaL_LoggedReg<"game", "refusemissingmode",
+                                  refusemissingmode>(),
         lua_state::luaL_LoggedReg<"game", "getfriend", getfriend>(),
         lua_state::luaL_LoggedReg<"game", "getrecentplayer", getrecentplayer>(),
         lua_state::luaL_LoggedReg<"game", "getrecentcount", getrecentcount>(),
         lua_state::luaL_LoggedReg<"game", "refreshfriends", refreshfriends>(),
+        lua_state::luaL_LoggedReg<"game", "getfriendrequestcount",
+                                  getfriendrequestcount>(),
+        lua_state::luaL_LoggedReg<"game", "getfriendrequest",
+                                  getfriendrequest>(),
+        lua_state::luaL_LoggedReg<"game", "answerfriendrequest",
+                                  answerfriendrequest>(),
         lua_state::luaL_LoggedReg<"game", "addfriend", addfriend>(),
         lua_state::luaL_LoggedReg<"game", "removefriend", removefriend>(),
         lua_state::luaL_LoggedReg<"game", "invitefriend", invitefriend>(),
@@ -721,6 +803,7 @@ public:
         lua_state::luaL_LoggedReg<"game", "connectsocialfriend",
                                   connectsocialfriend>(),
         lua_state::luaL_LoggedReg<"game", "ishost", ishost>(),
+        lua_state::luaL_LoggedReg<"game", "isarenamode", isarenamode>(),
         lua_state::luaL_LoggedReg<"game", "purchasecodpoints",
                                   purchasecodpoints>(),
         lua_state::luaL_LoggedReg<"game", "setstoreprice", setstoreprice>(),
@@ -765,6 +848,7 @@ public:
                                   queueworkshopitem>(),
         lua_state::luaL_LoggedReg<"game", "getworkshopqueue",
                                   getworkshopqueue>(),
+        lua_state::luaL_LoggedReg<"game", "getfilms", getfilms>(),
         lua_state::luaL_LoggedReg<"game", "getworkshopqueuegeneration",
                                   getworkshopqueuegeneration>(),
         lua_state::luaL_LoggedReg<"game", "getworkshopqueueposition",
@@ -798,6 +882,10 @@ public:
                                   getclientoverridename>(),
         lua_state::luaL_LoggedReg<"game", "getclientoverridetag",
                                   getclientoverridetag>(),
+        lua_state::luaL_LoggedReg<"game", "getscoreboardbotname",
+                                  getscoreboardbotname>(),
+        lua_state::luaL_LoggedReg<"game", "getscoreboardbottag",
+                                  getscoreboardbottag>(),
         lua_state::luaL_LoggedReg<"game", "getrawservercount",
                                   getrawservercount>(),
         lua_state::luaL_LoggedReg<"game", "isserverlistrefreshing",
