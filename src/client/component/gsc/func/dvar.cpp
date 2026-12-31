@@ -7,6 +7,7 @@
 #include <game/impl/sv/sv.hpp>
 #include <game/utils.hpp>
 
+#include <component/auth.hpp>
 #include <component/client_command.hpp>
 #include <component/game_event.hpp>
 #include <component/scheduler.hpp>
@@ -180,6 +181,15 @@ void func(scriptInstance_t inst) {
 void gscr_getclientdvar(scriptInstance_t inst, scr_entref_t *entref) {
   const auto client_num = static_cast<ClientNum_t>(entref->u.entnum);
   const std::string name = utils::string::to_lower(Scr_GetString(inst, 0));
+  if (game::validate(client_num) && name == "boiii_version") {
+    const std::string version = auth::get_client_version(client_num);
+    if (version.empty()) {
+      Scr_AddUndefined(inst);
+    } else {
+      push_string(inst, version.c_str());
+    }
+    return;
+  }
   if (!game::validate(client_num) || !is_shared_dvar(name)) {
     Scr_ParamError(inst, 0, "'%s' can't be read from a client", name.c_str());
     return;

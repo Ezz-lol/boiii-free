@@ -27,10 +27,13 @@
 
 #include <game/fragment_handler.hpp>
 
+#include <version.hpp>
+
 namespace auth {
 game::EngineDependentDvar password;
 game::lobby::LobbyClientPool<game::XUID> client_xuids{};
 std::mutex client_xuids_mutex;
+std::unordered_map<game::XUID, std::string> client_versions;
 
 std::optional<int32_t> try_parse_int(const std::string_view &str) {
   int32_t value = 0;
@@ -321,7 +324,7 @@ std::string serialize_connect_data(game::ControllerIndex_t controllerIndex,
   std::string connect_string(data);
   const size_t info_end = connect_string.rfind('"');
   if (info_end != std::string::npos && info_end > connect_string.find('"')) {
-    connect_string.insert(info_end, "\\weaponkits\\1");
+    connect_string.insert(info_end, "\\weaponkits\\1\\boiii_version\\" VERSION);
   }
   buffer.write_string(connect_string);
 
@@ -610,6 +613,7 @@ void dispatch_connect_packet(const game::net::netadr_t &target,
 
   profile_infos::add_and_distribute_profile_info(target, xuid, info);
 
+  client_versions[xuid] = info_string.get("boiii_version").substr(0, 32);
   game::sv::SV_DirectConnect(target);
   handle_new_player(target);
 }
@@ -819,6 +823,11 @@ game::XUID get_guid(const game::ClientNum_t client_num) {
   return 0;
 }
 
+std::string get_client_version(const game::ClientNum_t client_num) {
+  const auto it = client_versions.find(get_guid(client_num));
+  return it != client_versions.end() ? it->second : std::string{};
+}
+
 void clear_stored_guids() {
   {
     std::scoped_lock lock(client_xuids_mutex);
@@ -884,6 +893,8 @@ struct component final : generic_component {
         [] {
           password = game::register_dvar_string(
               "password", "", game::dvarFlags_e::USERINFO, "password");
+          game::register_dvar_string("boiii_version", VERSION,
+                                     game::dvarFlags_e::ROM, "BOIII version");
         },
         scheduler::pipeline::main);
 
