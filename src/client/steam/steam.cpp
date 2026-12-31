@@ -3,7 +3,6 @@
 #include "steam.hpp"
 
 #include <utils/flags.hpp>
-#include <utils/io.hpp>
 #include <utils/nt.hpp>
 
 #include "../component/steam_proxy.hpp"
@@ -17,19 +16,19 @@ std::vector<callbacks::result> callbacks::results_;
 std::vector<callbacks::base *> callbacks::callback_list_;
 
 uint64_t callbacks::register_call() {
-  std::lock_guard<std::recursive_mutex> _(mutex_);
+  std::scoped_lock<std::recursive_mutex> _(mutex_);
   calls_[++call_id_] = false;
   return call_id_;
 }
 
 void callbacks::register_callback(base *handler, const int32_t callback) {
-  std::lock_guard<std::recursive_mutex> _(mutex_);
+  std::scoped_lock<std::recursive_mutex> _(mutex_);
   handler->set_i_callback(callback);
   callback_list_.push_back(handler);
 }
 
 void callbacks::unregister_callback(base *handler) {
-  std::lock_guard<std::recursive_mutex> _(mutex_);
+  std::scoped_lock<std::recursive_mutex> _(mutex_);
   for (auto i = callback_list_.begin(); i != callback_list_.end();) {
     if (*i == handler) {
       i = callback_list_.erase(i);
@@ -40,12 +39,12 @@ void callbacks::unregister_callback(base *handler) {
 }
 
 void callbacks::register_call_result(const uint64_t call, base *result) {
-  std::lock_guard<std::recursive_mutex> _(mutex_);
+  std::scoped_lock<std::recursive_mutex> _(mutex_);
   result_handlers_[call] = result;
 }
 
 void callbacks::unregister_call_result(const uint64_t call, base * /*result*/) {
-  std::lock_guard<std::recursive_mutex> _(mutex_);
+  std::scoped_lock<std::recursive_mutex> _(mutex_);
   const auto i = result_handlers_.find(call);
   if (i != result_handlers_.end()) {
     result_handlers_.erase(i);
@@ -54,7 +53,7 @@ void callbacks::unregister_call_result(const uint64_t call, base * /*result*/) {
 
 void callbacks::return_call(void *data, const int32_t size, const int32_t type,
                             const uint64_t call) {
-  std::lock_guard<std::recursive_mutex> _(mutex_);
+  std::scoped_lock<std::recursive_mutex> _(mutex_);
 
   result result{};
   result.call = call;
@@ -68,7 +67,7 @@ void callbacks::return_call(void *data, const int32_t size, const int32_t type,
 }
 
 void callbacks::run_callbacks() {
-  std::lock_guard<std::recursive_mutex> _(mutex_);
+  std::scoped_lock<std::recursive_mutex> _(mutex_);
 
   for (const auto &result : results_) {
     if (result_handlers_.contains(result.call)) {
@@ -92,7 +91,7 @@ void callbacks::run_callbacks() {
 bool SteamAPI_RestartAppIfNecessary() { return false; }
 
 bool SteamAPI_Init() {
-  const std::filesystem::path steam_path = SteamAPI_GetSteamInstallPath();
+  const std::filesystem::path steam_path = get_steam_install_path();
   if (steam_path.empty())
     return true;
 
@@ -128,24 +127,41 @@ void SteamAPI_UnregisterCallback(callbacks::base *handler) {
   callbacks::unregister_callback(handler);
 }
 
-const char *SteamAPI_GetSteamInstallPath() {
-  static std::string install_path{};
+std::filesystem::path get_steam_install_path() {
+  static std::mutex mutex;
+  static std::filesystem::path install_path;
+  const std::scoped_lock lock(mutex);
   if (!install_path.empty()) {
-    return install_path.data();
+    return install_path;
   }
 
-  HKEY reg_key;
-  if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\WOW6432Node\\Valve\\Steam",
-                    0, KEY_QUERY_VALUE, &reg_key) == ERROR_SUCCESS) {
-    char path[MAX_PATH] = {0};
-    DWORD length = sizeof(path);
-    RegQueryValueExA(reg_key, "InstallPath", nullptr, nullptr,
-                     reinterpret_cast<BYTE *>(path), &length);
-    RegCloseKey(reg_key);
-
-    install_path = path;
+  const std::tuple<HKEY, const wchar_t *, const wchar_t *> keys[] = {
+      {HKEY_LOCAL_MACHINE, L"Software\\WOW6432Node\\Valve\\Steam",
+       L"InstallPath"},
+      {HKEY_LOCAL_MACHINE, L"Software\\Valve\\Steam", L"InstallPath"},
+      {HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"},
+  };
+  for (const auto &[root, key, value] : keys) {
+    wchar_t buffer[MAX_PATH]{};
+    DWORD size = sizeof(buffer);
+    if (RegGetValueW(root, key, value, RRF_RT_REG_SZ, nullptr, buffer, &size) !=
+            ERROR_SUCCESS ||
+        !*buffer) {
+      continue;
+    }
+    std::filesystem::path path(buffer);
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path / "steam.exe", ec)) {
+      install_path = std::move(path.make_preferred());
+      break;
+    }
   }
+  return install_path;
+}
 
+const char *SteamAPI_GetSteamInstallPath() {
+  static std::string install_path;
+  install_path = get_steam_install_path().string();
   return install_path.data();
 }
 

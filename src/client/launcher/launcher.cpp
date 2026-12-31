@@ -8,6 +8,8 @@
 #include <utils/string.hpp>
 
 #include "component/auth.hpp"
+#include "component/friend_requests.hpp"
+#include "component/steam_account.hpp"
 #include "component/workshop/workshop.hpp"
 #include "html/html_window.hpp"
 #include "launcher.hpp"
@@ -32,11 +34,13 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <thread>
 #include <tlhelp32.h>
+#include <unordered_map>
 
 // XXH3 via single-header xxhash library (must be at file scope)
 #define XXH_INLINE_ALL
@@ -130,6 +134,31 @@ std::string launcher_binds_json() {
   return {buffer.GetString(), buffer.GetSize()};
 }
 
+bool is_flag_dvar(const std::string_view name) {
+  return std::ranges::any_of(game::ALL_SETTINGS,
+                             [name](const game::flag_setting *setting) {
+                               return name == setting->dvar_name;
+                             });
+}
+
+void restore_renamed_videos(const std::filesystem::path &video_dir) {
+  std::error_code ec;
+  std::vector<std::filesystem::path> renamed;
+  for (const std::filesystem::directory_entry &entry :
+       std::filesystem::directory_iterator(video_dir, ec)) {
+    const std::filesystem::path &file = entry.path();
+    if (file.extension() == ".bak" && file.stem().extension() == ".mkv") {
+      renamed.push_back(file);
+    }
+  }
+  for (const std::filesystem::path &file : renamed) {
+    const std::filesystem::path restored = file.parent_path() / file.stem();
+    if (!std::filesystem::exists(restored, ec)) {
+      std::filesystem::rename(file, restored, ec);
+    }
+  }
+}
+
 std::mutex library_list_mutex;
 std::string library_list_cache;
 std::atomic<bool> library_list_loading{false};
@@ -147,14 +176,14 @@ std::atomic<bool> remove_running{false};
 
 void set_remove_status(const std::string &msg, double pct,
                        const std::string &details = "") {
-  std::lock_guard lock(remove_status_mutex);
+  std::scoped_lock lock(remove_status_mutex);
   remove_status_message = msg;
   remove_progress_percent = pct;
   remove_progress_details = details;
 }
 
 void reset_remove_status() {
-  std::lock_guard lock(remove_status_mutex);
+  std::scoped_lock lock(remove_status_mutex);
   remove_status_message.clear();
   remove_progress_percent = 0.0;
   remove_progress_details.clear();
@@ -165,68 +194,79 @@ std::string verify_status_message;
 double verify_progress_percent = 0.0;
 std::string verify_progress_details;
 std::vector<std::string> verify_changed_files;
+std::string verify_summary;
 std::atomic<bool> verify_running{false};
 std::atomic<bool> verify_cancel_requested{false};
 
 void set_verify_status(const std::string &msg, double pct,
                        const std::string &details) {
-  std::lock_guard lock(verify_mutex);
+  std::scoped_lock lock(verify_mutex);
   verify_status_message = msg;
   verify_progress_percent = pct;
   verify_progress_details = details;
 }
 
 void reset_verify_status() {
-  std::lock_guard lock(verify_mutex);
+  std::scoped_lock lock(verify_mutex);
   verify_status_message.clear();
   verify_progress_percent = 0.0;
   verify_progress_details.clear();
   verify_changed_files.clear();
+  verify_summary.clear();
 }
 
-std::string compute_file_xxh3(const std::filesystem::path &file_path) {
+std::string
+compute_file_xxh3(const std::filesystem::path &file_path,
+                  const std::uint64_t expected_size,
+                  const std::function<bool(std::size_t)> &on_read = {}) {
   std::ifstream file_stream(file_path, std::ios::binary);
   if (!file_stream.is_open())
     return {};
 
-  file_stream.seekg(0, std::ios::end);
-  const size_t file_size = static_cast<std::size_t>(file_stream.tellg());
-  file_stream.seekg(0, std::ios::beg);
-
-  if (file_size == 0)
-    return {};
-
-  XXH3_state_t *state = XXH3_createState();
+  const std::unique_ptr<XXH3_state_t, decltype(&XXH3_freeState)> state(
+      XXH3_createState(), &XXH3_freeState);
   if (!state)
     return {};
+  XXH3_64bits_reset(state.get());
 
-  XXH3_64bits_reset(state);
-
-  constexpr std::size_t read_buffer_size = 16ull * 1024ull * 1024ull; // 16MB
-  std::string buffer;
-  buffer.resize(read_buffer_size);
-
-  size_t bytes_to_read = file_size;
-  while (bytes_to_read > 0) {
-    const size_t read_size = std::min(bytes_to_read, read_buffer_size);
-    file_stream.read(buffer.data(), read_size);
-    XXH3_64bits_update(state, buffer.data(), read_size);
-    bytes_to_read -= read_size;
+  constexpr std::size_t read_buffer_size = 4ull * 1024ull * 1024ull;
+  std::string buffer(read_buffer_size, '\0');
+  std::uint64_t total_read = 0;
+  while (file_stream) {
+    file_stream.read(buffer.data(), read_buffer_size);
+    const auto got = static_cast<std::size_t>(file_stream.gcount());
+    if (got == 0)
+      break;
+    total_read += got;
+    XXH3_64bits_update(state.get(), buffer.data(), got);
+    if (on_read && !on_read(got))
+      return {};
   }
+  if (file_stream.bad() || total_read == 0 || total_read != expected_size)
+    return {};
 
-  const XXH64_hash_t hash_value = XXH3_64bits_digest(state);
-  XXH3_freeState(state);
-
-  // Output as uppercase hex in native (little-endian) byte order
+  const XXH64_hash_t hash_value = XXH3_64bits_digest(state.get());
   static const char hex[] = "0123456789ABCDEF";
   std::string result;
   result.reserve(16);
-  const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&hash_value);
+  const auto *bytes = reinterpret_cast<const uint8_t *>(&hash_value);
   for (int i = 0; i < 8; i++) {
     result += hex[bytes[i] >> 4];
     result += hex[bytes[i] & 0x0F];
   }
   return result;
+}
+
+std::string format_eta(const double seconds) {
+  if (seconds < 0 || seconds > 359999)
+    return "--";
+  const auto total = static_cast<std::uint64_t>(seconds + 0.5);
+  if (total >= 3600)
+    return std::to_string(total / 3600) + "h " +
+           std::to_string((total % 3600) / 60) + "m";
+  if (total >= 60)
+    return std::to_string(total / 60) + "m " + std::to_string(total % 60) + "s";
+  return std::to_string(total) + "s";
 }
 
 void verify_game_thread(const std::string &modes_csv) {
@@ -422,8 +462,45 @@ void verify_game_thread(const std::string &modes_csv) {
       }
     }
 
-    // Verify each file against disk
     std::uint32_t total = static_cast<std::uint32_t>(files_to_check.size());
+    std::uint64_t total_bytes = 0;
+    for (const manifest_entry &fe : files_to_check)
+      total_bytes += fe.expected_size;
+    std::uint64_t bytes_done = 0;
+    const auto verify_started = std::chrono::steady_clock::now();
+    auto last_report = verify_started - std::chrono::seconds(1);
+
+    const auto report_progress = [&](const std::string &fname,
+                                     const std::uint32_t index,
+                                     const std::uint64_t done,
+                                     const bool force) {
+      const auto now = std::chrono::steady_clock::now();
+      if (!force && now - last_report < std::chrono::milliseconds(120))
+        return;
+      last_report = now;
+      const double pct =
+          total_bytes ? static_cast<double>(done) /
+                            static_cast<double>(total_bytes) * 100.0
+                      : static_cast<double>(index) /
+                            static_cast<double>(std::max(total, 1u)) * 100.0;
+      const double elapsed =
+          std::chrono::duration<double>(now - verify_started).count();
+      std::string details = fname + " | " +
+                            ::workshop::human_readable_size(done) + " / " +
+                            ::workshop::human_readable_size(total_bytes);
+      if (elapsed > 1.0 && done > 0) {
+        const double speed = static_cast<double>(done) / elapsed;
+        details +=
+            " | " +
+            ::workshop::human_readable_size(static_cast<std::uint64_t>(speed)) +
+            "/s | ETA " +
+            format_eta(static_cast<double>(total_bytes - done) / speed);
+      }
+      details +=
+          " | File " + std::to_string(index + 1) + "/" + std::to_string(total);
+      set_verify_status("Verifying (" + mode_label + ")...",
+                        std::min(pct, 99.9), details);
+    };
     std::uint32_t ok_count = 0;
     std::uint32_t missing_count = 0;
     std::uint32_t size_mismatch_count = 0;
@@ -441,15 +518,13 @@ void verify_game_thread(const std::string &modes_csv) {
       }
 
       const manifest_entry &fe = files_to_check[i];
-      double pct = static_cast<double>(i) / static_cast<double>(total) * 100.0;
+      const std::uint64_t file_start = bytes_done;
 
       std::string fname = fe.path;
       const size_t slash = fname.rfind('/');
       if (slash != std::string::npos)
         fname = fname.substr(slash + 1);
-      set_verify_status("Verifying (" + mode_label + ")...", pct,
-                        fname + " (" + std::to_string(i + 1) + "/" +
-                            std::to_string(total) + ")");
+      report_progress(fname, i, bytes_done, true);
 
       component_stats &cs = comp_stats[fe.component];
       if (cs.display_name.empty())
@@ -485,11 +560,28 @@ void verify_game_thread(const std::string &modes_csv) {
                                       " (wrong size - " + cs.display_name +
                                       ")");
         } else if (!fe.expected_hash.empty()) {
-          const std::string actual_hash = compute_file_xxh3(full_path);
+          std::uint64_t hashed = 0;
+          const std::string actual_hash = compute_file_xxh3(
+              full_path, fe.expected_size, [&](const std::size_t got) {
+                hashed += got;
+                report_progress(fname, i, file_start + hashed, false);
+                return !verify_cancel_requested.load();
+              });
+          if (verify_cancel_requested) {
+            set_verify_status("Cancelled", 0.0, "");
+            verify_running = false;
+            return;
+          }
           if (actual_hash.empty()) {
-            // hash computation failed (IO error) -- size matched, treat as ok
-            ok_count++;
-            cs.ok++;
+            if (is_dlc_or_zc) {
+              warn_hash_count++;
+            } else {
+              hash_mismatch_count++;
+            }
+            cs.hash_mismatch++;
+            problematic_files.push_back("[" + severity + "] " + fe.path +
+                                        " (unreadable - " + cs.display_name +
+                                        ")");
           } else if (actual_hash != fe.expected_hash) {
             if (is_dlc_or_zc) {
               warn_hash_count++;
@@ -508,6 +600,7 @@ void verify_game_thread(const std::string &modes_csv) {
           cs.ok++;
         }
       }
+      bytes_done = file_start + fe.expected_size;
     }
 
     const std::uint32_t error_total =
@@ -567,9 +660,53 @@ void verify_game_thread(const std::string &modes_csv) {
       }
     }
 
+    rapidjson::StringBuffer summary_buffer;
+    rapidjson::Writer<rapidjson::StringBuffer> summary(summary_buffer);
+    const auto write_counts = [&summary](const std::uint32_t missing,
+                                         const std::uint32_t wrong_size,
+                                         const std::uint32_t corrupt) {
+      summary.Key("missing");
+      summary.Uint(missing);
+      summary.Key("wrongSize");
+      summary.Uint(wrong_size);
+      summary.Key("corrupt");
+      summary.Uint(corrupt);
+    };
+    summary.StartObject();
+    summary.Key("total");
+    summary.Uint(total);
+    summary.Key("ok");
+    summary.Uint(ok_count);
+    summary.Key("required");
+    summary.StartObject();
+    write_counts(missing_count, size_mismatch_count, hash_mismatch_count);
+    summary.EndObject();
+    summary.Key("optional");
+    summary.StartObject();
+    write_counts(warn_missing_count, warn_size_count, warn_hash_count);
+    summary.EndObject();
+    summary.Key("components");
+    summary.StartArray();
+    for (const auto &[comp_key, cs] : comp_stats) {
+      if (cs.missing == 0 && cs.size_mismatch == 0 && cs.hash_mismatch == 0) {
+        continue;
+      }
+      summary.StartObject();
+      summary.Key("name");
+      summary.String(cs.display_name.c_str());
+      summary.Key("optional");
+      summary.Bool(comp_key == "dlc" || comp_key == "zc");
+      write_counts(cs.missing, cs.size_mismatch, cs.hash_mismatch);
+      summary.EndObject();
+    }
+    summary.EndArray();
+    summary.EndObject();
+
     {
-      std::lock_guard lock(verify_mutex);
+      std::scoped_lock lock(verify_mutex);
       verify_changed_files = std::move(problematic_files);
+      verify_summary.assign(summary_buffer.GetString(),
+                            summary_buffer.GetSize());
     }
     set_verify_status(result_msg, 100.0, "Done");
 
@@ -641,6 +778,271 @@ bool is_safe_workshop_item_path(const std::filesystem::path &target) {
       return true;
   }
   return false;
+}
+
+struct friend_job_state {
+  std::mutex mutex;
+  bool busy{};
+  bool ok{};
+  bool changed{};
+  std::vector<friend_requests::request_entry> incoming;
+  std::vector<friend_requests::request_entry> outgoing;
+  std::string last_action;
+  std::string last_status;
+  uint64_t last_target{};
+  std::vector<friend_requests::presence> presence;
+  std::unordered_map<uint64_t, std::string> avatars;
+  std::string self_avatar;
+};
+
+friend_job_state friend_jobs;
+
+constexpr const char *AVATAR_CACHE_FILE =
+    "boiii_players/user/avatar_cache.json";
+constexpr int64_t AVATAR_CACHE_LIFETIME = 60 * 60 * 24;
+
+std::mutex avatar_mutex;
+std::unordered_map<uint64_t, std::pair<std::string, int64_t>> avatar_cache;
+bool avatar_cache_loaded{};
+
+void load_avatar_cache() {
+  if (avatar_cache_loaded)
+    return;
+  avatar_cache_loaded = true;
+  std::string data;
+  rapidjson::Document doc;
+  if (!utils::io::read_file(AVATAR_CACHE_FILE, &data) ||
+      doc.Parse(data.c_str()).HasParseError() || !doc.IsObject())
+    return;
+  for (auto it = doc.MemberBegin(); it != doc.MemberEnd(); ++it) {
+    if (!it->value.IsObject() || !it->value.HasMember("url") ||
+        !it->value["url"].IsString() || !it->value.HasMember("time") ||
+        !it->value["time"].IsInt64())
+      continue;
+    avatar_cache[std::strtoull(it->name.GetString(), nullptr, 10)] = {
+        it->value["url"].GetString(), it->value["time"].GetInt64()};
+  }
+}
+
+void save_avatar_cache() {
+  rapidjson::StringBuffer buffer;
+  rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+  writer.StartObject();
+  for (const auto &[steam_id, entry] : avatar_cache) {
+    writer.Key(std::to_string(steam_id).c_str());
+    writer.StartObject();
+    writer.Key("url");
+    writer.String(entry.first.c_str());
+    writer.Key("time");
+    writer.Int64(entry.second);
+    writer.EndObject();
+  }
+  writer.EndObject();
+  utils::io::write_file(AVATAR_CACHE_FILE,
+                        std::string(buffer.GetString(), buffer.GetSize()));
+}
+
+std::string steam_avatar_url(const uint64_t steam_id) {
+  if (!steam_id)
+    return {};
+
+  const int64_t now = std::time(nullptr);
+  {
+    std::scoped_lock lock(avatar_mutex);
+    load_avatar_cache();
+    const auto found = avatar_cache.find(steam_id);
+    if (found != avatar_cache.end() &&
+        now - found->second.second < AVATAR_CACHE_LIFETIME)
+      return found->second.first;
+  }
+
+  std::string url;
+  const std::optional<std::string> xml =
+      utils::http::get_data("https://steamcommunity.com/profiles/" +
+                                std::to_string(steam_id) + "/?xml=1",
+                            {}, {}, 1);
+  if (xml) {
+    const std::string open = "<avatarFull><![CDATA[";
+    const size_t start = xml->find(open);
+    const size_t end =
+        start == std::string::npos ? start : xml->find("]]>", start);
+    if (start != std::string::npos && end != std::string::npos) {
+      url = xml->substr(start + open.size(), end - start - open.size());
+      if (!url.starts_with("https://"))
+        url.clear();
+    }
+  }
+
+  std::scoped_lock lock(avatar_mutex);
+  if (url.empty()) {
+    const auto found = avatar_cache.find(steam_id);
+    return found != avatar_cache.end() ? found->second.first : std::string{};
+  }
+  avatar_cache[steam_id] = {url, now};
+  save_avatar_cache();
+  return url;
+}
+
+std::optional<uint64_t> published_steam_id;
+
+std::string launcher_player_name() {
+  const std::optional<std::string> stored =
+      utils::properties::load("playerName");
+  std::string name = stored ? sanitize_player_name(*stored) : std::string{};
+  if (name.empty())
+    name = sanitize_player_name(utils::nt::get_user_name());
+  return name.empty() ? std::string("Player") : name;
+}
+
+void run_friend_job(const std::string &action, const uint64_t target,
+                    const std::string &target_name) {
+  const std::string name = launcher_player_name();
+  bool changed{};
+  std::string status = "ok";
+
+  const friend_requests::event_handler apply =
+      [&changed](const friend_requests::friend_event &event) {
+        if (event.accepted)
+          friend_requests::add_local_friend(event.id, event.name);
+        else
+          friend_requests::remove_local_friend(event.id);
+        changed = true;
+      };
+
+  if (action != "sync") {
+    if (action == "remove") {
+      friend_requests::remove_local_friend(target);
+      changed = true;
+    }
+    status = action == "sendname"
+                 ? friend_requests::send_action(action, 0, target_name)
+                 : friend_requests::send_action(action, target, name);
+  }
+
+  const friend_requests::snapshot result = friend_requests::sync(name, apply);
+
+  std::vector<uint64_t> friend_ids;
+  {
+    std::string data;
+    rapidjson::Document doc;
+    if (utils::io::read_file("boiii_players/user/friends.json", &data) &&
+        !doc.Parse(data.c_str()).HasParseError() && doc.IsArray()) {
+      for (const auto &item : doc.GetArray()) {
+        if (!item.IsObject() || !item.HasMember("steam_id"))
+          continue;
+        const auto &value = item["steam_id"];
+        const uint64_t id = value.IsUint64() ? value.GetUint64()
+                            : value.IsString()
+                                ? std::strtoull(value.GetString(), nullptr, 10)
+                                : 0;
+        if (id)
+          friend_ids.push_back(id);
+      }
+    }
+  }
+  std::vector<friend_requests::presence> presence =
+      friend_requests::lookup_presence(friend_ids);
+
+  const uint64_t own_steam_id =
+      steam_account::is_enabled() && steam_account::owns_game()
+          ? steam_account::get_steam_id()
+          : 0;
+  if (!published_steam_id || *published_steam_id != own_steam_id) {
+    if (friend_requests::send_action("steam", own_steam_id, name) == "ok")
+      published_steam_id = own_steam_id;
+  }
+
+  std::vector<uint64_t> profile_ids = friend_ids;
+  for (const auto &entry : result.incoming)
+    profile_ids.push_back(entry.id);
+  for (const auto &entry : result.outgoing)
+    profile_ids.push_back(entry.id);
+  {
+    std::string data;
+    rapidjson::Document doc;
+    if (utils::io::read_file("boiii_players/user/recent_players.json", &data) &&
+        !doc.Parse(data.c_str()).HasParseError() && doc.IsArray()) {
+      for (const auto &item : doc.GetArray()) {
+        if (profile_ids.size() >= 64)
+          break;
+        if (item.IsObject() && item.HasMember("steam_id") &&
+            item["steam_id"].IsUint64() &&
+            std::ranges::find(profile_ids, item["steam_id"].GetUint64()) ==
+                profile_ids.end())
+          profile_ids.push_back(item["steam_id"].GetUint64());
+      }
+    }
+  }
+
+  std::unordered_map<uint64_t, std::string> avatars;
+  for (const friend_requests::profile &entry :
+       friend_requests::lookup_profiles(profile_ids)) {
+    if (entry.online) {
+      const auto found = std::ranges::find_if(
+          presence, [&](const auto &item) { return item.id == entry.id; });
+      if (found == presence.end())
+        presence.push_back(
+            {entry.id, friend_requests::presence_state::online, {}});
+      else if (found->state == friend_requests::presence_state::offline)
+        found->state = friend_requests::presence_state::online;
+    }
+    const std::string url = steam_avatar_url(entry.steam_id);
+    if (!url.empty())
+      avatars[entry.id] = url;
+  }
+  const std::string self_avatar = steam_avatar_url(own_steam_id);
+
+  std::scoped_lock lock(friend_jobs.mutex);
+  friend_jobs.ok = result.ok;
+  if (result.ok) {
+    friend_jobs.incoming = result.incoming;
+    friend_jobs.outgoing = result.outgoing;
+  }
+  friend_jobs.changed = friend_jobs.changed || changed;
+  friend_jobs.presence = std::move(presence);
+  friend_jobs.avatars = std::move(avatars);
+  friend_jobs.self_avatar = self_avatar;
+  friend_jobs.last_action = action;
+  friend_jobs.last_target = target;
+  friend_jobs.last_status = action == "sync" && !result.ok ? "" : status;
+  friend_jobs.busy = false;
+}
+
+void write_request_entries(
+    rapidjson::Writer<rapidjson::StringBuffer> &writer,
+    const std::vector<friend_requests::request_entry> &entries) {
+  writer.StartArray();
+  for (const friend_requests::request_entry &entry : entries) {
+    writer.StartObject();
+    writer.Key("id");
+    writer.String(std::to_string(entry.id).c_str());
+    writer.Key("name");
+    writer.String(entry.name.c_str());
+    writer.Key("time");
+    writer.Int64(entry.time);
+    writer.EndObject();
+  }
+  writer.EndArray();
+}
+
+const char *cloud_identity_name(const auth::cloud_identity state) {
+  switch (state) {
+  case auth::cloud_identity::disabled:
+    return "disabled";
+  case auth::cloud_identity::unavailable:
+    return "unavailable";
+  case auth::cloud_identity::no_steam:
+    return "no_steam";
+  case auth::cloud_identity::not_owned:
+    return "not_owned";
+  case auth::cloud_identity::empty:
+    return "empty";
+  case auth::cloud_identity::synced:
+    return "synced";
+  case auth::cloud_identity::different:
+    return "different";
+  }
+  return "unavailable";
 }
 
 } // namespace
@@ -775,27 +1177,32 @@ std::string get_mode_files_info() {
   GetCurrentDirectoryA(sizeof(cwd), cwd);
   std::filesystem::path base(cwd);
 
-  mode_info modes[] = {{"cp_", "campaign", 0, 0},
-                       {"mp_", "multiplayer", 0, 0},
-                       {"zm_", "zombies", 0, 0}};
+  mode_info modes[] = {
+      {.prefix = "cp_", .key = "campaign", .total_size = 0, .file_count = 0},
+      {.prefix = "mp_", .key = "multiplayer", .total_size = 0, .file_count = 0},
+      {.prefix = "zm_", .key = "zombies", .total_size = 0, .file_count = 0}};
   for (const std::string_view &dir_name : SCAN_DIRECTORIES) {
     std::filesystem::path dir = base / dir_name;
-    if (!std::filesystem::exists(dir))
-      continue;
+    if (std::filesystem::exists(dir)) {
+      std::error_code ec;
+      for (const std::filesystem::directory_entry &entry :
+           std::filesystem::recursive_directory_iterator(
+               dir,
+               std::filesystem::directory_options::skip_permission_denied |
+                   std::filesystem::directory_options::follow_directory_symlink,
+               ec)) {
+        if (entry.is_regular_file(ec)) {
+          const std::u8string name = entry.path().filename().u8string();
+          const std::string filename =
+              utils::string::to_lower(std::string(name.begin(), name.end()));
 
-    std::error_code ec;
-    for (const std::filesystem::directory_entry &entry :
-         std::filesystem::recursive_directory_iterator(dir, ec)) {
-      if (!entry.is_regular_file(ec))
-        continue;
-      const std::string filename =
-          utils::string::to_lower(entry.path().filename().string());
-
-      for (mode_info &m : modes) {
-        if (filename.rfind(m.prefix, 0) == 0) {
-          m.total_size += entry.file_size(ec);
-          m.file_count++;
-          break;
+          for (mode_info &m : modes) {
+            if (filename.starts_with(m.prefix)) {
+              m.total_size += entry.file_size(ec);
+              m.file_count++;
+              break;
+            }
+          }
         }
       }
     }
@@ -816,7 +1223,7 @@ std::string get_mode_files_info() {
     w.EndObject();
   }
   w.EndObject();
-  return std::string(buf.GetString(), buf.GetSize());
+  return {buf.GetString(), buf.GetSize()};
 }
 
 std::string remove_mode_files(const std::string &prefixes_csv) {
@@ -825,26 +1232,31 @@ std::string remove_mode_files(const std::string &prefixes_csv) {
   std::filesystem::path base(cwd);
 
   std::vector<std::string> prefixes = utils::string::split(prefixes_csv, ',');
-  for (std::string &p : prefixes)
+  for (std::string &p : prefixes) {
     utils::string::trim(p);
+  }
   std::vector<std::filesystem::path> to_delete;
   for (const std::string_view &dir_name : SCAN_DIRECTORIES) {
     std::filesystem::path dir = base / dir_name;
-    if (!std::filesystem::exists(dir))
-      continue;
+    if (std::filesystem::exists(dir)) {
+      std::error_code ec;
+      for (const std::filesystem::directory_entry &entry :
+           std::filesystem::recursive_directory_iterator(
+               dir,
+               std::filesystem::directory_options::skip_permission_denied |
+                   std::filesystem::directory_options::follow_directory_symlink,
+               ec)) {
+        if (entry.is_regular_file(ec)) {
+          const std::u8string name = entry.path().filename().u8string();
+          const std::string filename =
+              utils::string::to_lower(std::string(name.begin(), name.end()));
 
-    std::error_code ec;
-    for (const std::filesystem::directory_entry &entry :
-         std::filesystem::recursive_directory_iterator(dir, ec)) {
-      if (!entry.is_regular_file(ec))
-        continue;
-      const std::string filename =
-          utils::string::to_lower(entry.path().filename().string());
-
-      for (const std::string &prefix : prefixes) {
-        if (!prefix.empty() && filename.rfind(prefix, 0) == 0) {
-          to_delete.push_back(entry.path());
-          break;
+          for (const std::string &prefix : prefixes) {
+            if (!prefix.empty() && filename.starts_with(prefix)) {
+              to_delete.push_back(entry.path());
+              break;
+            }
+          }
         }
       }
     }
@@ -875,7 +1287,7 @@ std::string remove_mode_files(const std::string &prefixes_csv) {
   w.Key("failedCount");
   w.Uint(failed_count);
   w.EndObject();
-  return std::string(buf.GetString(), buf.GetSize());
+  return {buf.GetString(), buf.GetSize()};
 }
 
 const std::filesystem::path &get_steam_workshop_path() {
@@ -896,8 +1308,9 @@ std::uint64_t get_folder_mtime_epoch(const std::filesystem::path &folder) {
     std::error_code ec;
     std::filesystem::file_time_type lwt =
         std::filesystem::last_write_time(folder, ec);
-    if (ec)
+    if (ec) {
       return 0;
+    }
     std::chrono::system_clock::time_point sctp =
         std::chrono::time_point_cast<std::chrono::system_clock::duration>(
             lwt - std::filesystem::file_time_type::clock::now() +
@@ -942,18 +1355,18 @@ bool folder_has_zone_content(const std::filesystem::path &dir) {
 
 bool try_parse_workshop_json(const std::filesystem::path &dir,
                              mod_item_info &item) {
-  std::filesystem::path zone_json = dir / "zone" / "workshop.json";
-  if (!utils::io::file_exists(zone_json.string()))
-    return false;
+  std::filesystem::path json_path = dir / "workshop.json";
+  if (!utils::io::file_exists(json_path.string()))
+    json_path = dir / "zone" / "workshop.json";
   std::string data;
-  if (!utils::io::read_file(zone_json.string(), &data))
+  if (!utils::io::read_file(json_path.string(), &data))
     return false;
   rapidjson::Document doc;
   if (doc.Parse(data.c_str()).HasParseError() || !doc.IsObject())
     return false;
   if (!doc.HasMember("Title") || !doc.HasMember("FolderName"))
     return false;
-  item.name = doc["Title"].GetString();
+  item.name = workshop::strip_color_codes(doc["Title"].GetString());
   if (doc.HasMember("Type") && doc["Type"].IsString()) {
     item.type = utils::string::to_lower(doc["Type"].GetString()) == "map"
                     ? "map"
@@ -1052,9 +1465,15 @@ std::string workshop_list_json() {
   rapidjson::Writer<rapidjson::StringBuffer> w(buf);
   w.StartArray();
   for (const mod_item_info &it : items) {
+    const auto meta = it.id.empty() ? meta_map.end() : meta_map.find(it.id);
+    std::string name = it.name;
+    if (meta != meta_map.end() && !meta->second.title.empty() &&
+        (name.empty() || name == it.folder || name == it.id)) {
+      name = meta->second.title;
+    }
     w.StartObject();
     w.Key("name");
-    w.String(it.name.c_str());
+    w.String(name.c_str());
     w.Key("folder");
     w.String(it.folder.c_str());
     w.Key("type");
@@ -1226,7 +1645,7 @@ bool handle_version_launch(const std::string &exe_name,
     const std::optional<std::string> data = utils::http::get_data(exe_url);
     if (data) {
       utils::io::write_file(executable_path, *data);
-    } else {
+    } else if (!utils::io::file_exists(executable_path)) {
       game::show_error(utils::string::va("Failed to download version: %s",
                                          exe_name.c_str()));
       return false;
@@ -1323,19 +1742,6 @@ std::string timestamp_for_file() {
   return buffer;
 }
 
-std::string strip_color_codes(const std::string &text) {
-  std::string result;
-  for (size_t i = 0; i < text.size(); ++i) {
-    if (text[i] == '^' && i + 1 < text.size() &&
-        std::isdigit(static_cast<unsigned char>(text[i + 1]))) {
-      ++i;
-      continue;
-    }
-    result += text[i];
-  }
-  return result;
-}
-
 // Zips boiii_players into the backups folder. Returns the backup's path, or
 // an empty path if there was nothing to back up or the zip couldn't be written.
 std::filesystem::path back_up_profile(const std::string &suffix = {}) {
@@ -1347,7 +1753,11 @@ std::filesystem::path back_up_profile(const std::string &suffix = {}) {
   utils::compression::zip::archive archive;
   size_t files = 0;
   for (const std::filesystem::directory_entry &entry :
-       std::filesystem::recursive_directory_iterator(profile, ec)) {
+       std::filesystem::recursive_directory_iterator(
+           profile,
+           std::filesystem::directory_options::skip_permission_denied |
+               std::filesystem::directory_options::follow_directory_symlink,
+           ec)) {
     if (!entry.is_regular_file(ec))
       continue;
     std::string data;
@@ -1408,6 +1818,68 @@ bool restore_profile(const std::filesystem::path &backup) {
     return false;
   std::filesystem::rename(staging, profile, ec);
   return !ec;
+}
+
+void register_async_callbacks(html_frame *frame) {
+  struct async_jobs {
+    std::mutex mutex;
+    std::unordered_map<int, std::optional<CComVariant>> results;
+    int next_id = 0;
+  };
+  static async_jobs jobs;
+  static const std::set<std::string> allowed = {
+      "getStorageUsage",  "runDiagnostics",         "getModeFilesInfo",
+      "backUpProfile",    "restoreProfileBackup",   "deleteOldCrashReports",
+      "clearProfileData", "workshopListUnfinished", "workshopDiscardUnfinished",
+  };
+
+  frame->register_callback(
+      "callAsync",
+      [frame](const std::vector<html_argument> &params) -> CComVariant {
+        if (params.empty() || !params[0].is_string())
+          return CComVariant(-1);
+        const std::string name = params[0].get_string();
+        if (!allowed.contains(name))
+          return CComVariant(-1);
+        auto callback = frame->get_callback(frame->get_callback_id(name));
+        if (!callback)
+          return CComVariant(-1);
+
+        std::vector<html_argument> args(params.begin() + 1, params.end());
+        int id;
+        {
+          std::scoped_lock lock(jobs.mutex);
+          id = ++jobs.next_id;
+          jobs.results.emplace(id, std::nullopt);
+        }
+        std::thread([callback = std::move(callback), args = std::move(args),
+                     id]() {
+          CComVariant result;
+          try {
+            result = callback(args).get();
+          } catch (...) {
+          }
+          std::scoped_lock lock(jobs.mutex);
+          jobs.results[id] = std::move(result);
+        }).detach();
+        return CComVariant(id);
+      });
+
+  frame->register_callback(
+      "asyncResult",
+      [](const std::vector<html_argument> &params) -> CComVariant {
+        if (params.empty() || !params[0].is_number())
+          return CComVariant("__gone");
+        std::scoped_lock lock(jobs.mutex);
+        const auto it = jobs.results.find(params[0].get_number());
+        if (it == jobs.results.end())
+          return CComVariant("__gone");
+        if (!it->second)
+          return CComVariant("__pending");
+        CComVariant result = std::move(*it->second);
+        jobs.results.erase(it);
+        return result;
+      });
 }
 } // namespace
 
@@ -1505,6 +1977,64 @@ bool is_game_process_running() {
   return false;
 }
 
+bool launcher_ui_differs() {
+  const auto root = game::get_appdata_path();
+  const auto collect = [](const std::filesystem::path &dir) {
+    std::map<std::string, std::string> files;
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(dir, ec), end;
+         !ec && it != end; it.increment(ec)) {
+      if (!it->is_regular_file(ec)) {
+        continue;
+      }
+      std::string content;
+      utils::io::read_file(it->path(), &content);
+      files[std::filesystem::relative(it->path(), dir, ec).generic_string()] =
+          std::move(content);
+    }
+    return files;
+  };
+  const auto release = collect(root / "data" / "launcher");
+  const auto beta = collect(root / "beta_data" / "launcher");
+  return release.empty() || beta.empty() || release != beta;
+}
+
+bool restart_launcher_process() {
+  const utils::nt::library self =
+      utils::nt::library::get_by_address(restart_launcher_process);
+  const std::string exe_path = self.get_path().generic_string();
+
+  std::string command_line = "\"" + exe_path + "\"";
+  int num_args = 0;
+  LPWSTR *const argv = CommandLineToArgvW(GetCommandLineW(), &num_args);
+  if (argv) {
+    for (int i = 1; i < num_args; ++i) {
+      const std::string arg = utils::string::convert(std::wstring(argv[i]));
+      const std::string lower = utils::string::to_lower(arg);
+      if (lower == "norelaunch" || lower == "update" || lower == "-launch") {
+        continue;
+      }
+      command_line += " \"" + arg + "\"";
+    }
+    LocalFree(argv);
+  }
+
+  char current_dir[MAX_PATH];
+  GetCurrentDirectoryA(sizeof(current_dir), current_dir);
+
+  STARTUPINFOA startup_info{};
+  PROCESS_INFORMATION process_info{};
+  startup_info.cb = sizeof(startup_info);
+  if (!CreateProcessA(exe_path.data(), command_line.data(), nullptr, nullptr,
+                      false, 0, nullptr, current_dir, &startup_info,
+                      &process_info)) {
+    return false;
+  }
+  CloseHandle(process_info.hThread);
+  CloseHandle(process_info.hProcess);
+  return true;
+}
+
 bool run() {
   // Use shared pointers for results to avoid capture-by-reference crashes on
   // exit
@@ -1557,7 +2087,7 @@ bool run() {
           }
           folder_picker_done = false;
           {
-            std::lock_guard lock(folder_picker_mutex);
+            std::scoped_lock lock(folder_picker_mutex);
             folder_picker_result.clear();
           }
 
@@ -1604,13 +2134,14 @@ bool run() {
             }
 
             if (!selected.empty()) {
-              const std::filesystem::path sel(selected);
+              const std::filesystem::path sel(
+                  std::u8string(selected.begin(), selected.end()));
               const bool has_client =
                   std::filesystem::exists(sel / "BlackOps3.exe");
               const bool has_server = std::filesystem::exists(
                   sel / "BlackOps3_UnrankedDedicatedServer.exe");
-              if (!has_client && !has_server) {
-                std::lock_guard lock(folder_picker_mutex);
+              if ((!has_client && !has_server) || !game::set_game_path(sel)) {
+                std::scoped_lock lock(folder_picker_mutex);
                 folder_picker_result = "invalid";
               } else {
                 const std::filesystem::path path_file =
@@ -1619,13 +2150,12 @@ bool run() {
                 std::filesystem::create_directories(path_file.parent_path(),
                                                     ec);
                 utils::io::write_file(path_file.string(), selected);
-                SetCurrentDirectoryA(selected.c_str());
 
-                std::lock_guard lock(folder_picker_mutex);
+                std::scoped_lock lock(folder_picker_mutex);
                 folder_picker_result = selected;
               }
             } else {
-              std::lock_guard lock(folder_picker_mutex);
+              std::scoped_lock lock(folder_picker_mutex);
               folder_picker_result = "cancelled";
             }
 
@@ -1642,7 +2172,7 @@ bool run() {
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
           if (!folder_picker_done.load())
             return CComVariant("pending");
-          std::lock_guard lock(folder_picker_mutex);
+          std::scoped_lock lock(folder_picker_mutex);
           return CComVariant(folder_picker_result.c_str());
         });
 
@@ -1659,7 +2189,7 @@ bool run() {
             set_remove_status("Removing mod...", -1.0, folder);
             workshop_remove_one(folder);
             {
-              std::lock_guard lock(library_list_mutex);
+              std::scoped_lock lock(library_list_mutex);
               library_list_cache.clear();
             }
             set_remove_status("Removal complete", 100.0);
@@ -1718,7 +2248,7 @@ bool run() {
             }
 
             {
-              std::lock_guard lock(library_list_mutex);
+              std::scoped_lock lock(library_list_mutex);
               library_list_cache.clear();
             }
             set_remove_status("Removal complete", 100.0,
@@ -1746,7 +2276,7 @@ bool run() {
             std::string error;
             const bool removed = workshop_remove_by_path(path, error);
             if (removed) {
-              std::lock_guard lock(library_list_mutex);
+              std::scoped_lock lock(library_list_mutex);
               library_list_cache.clear();
               set_remove_status("Removal complete", 100.0);
             } else {
@@ -1762,7 +2292,7 @@ bool run() {
     window.get_html_frame()->register_callback(
         "workshopList",
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
-          std::lock_guard lock(library_list_mutex);
+          std::scoped_lock lock(library_list_mutex);
           if (!library_list_cache.empty())
             return launcher::workshop::utf8_variant(library_list_cache);
           return CComVariant("[]");
@@ -1778,7 +2308,7 @@ bool run() {
             try {
               std::string json = workshop_list_json();
               {
-                std::lock_guard lock(library_list_mutex);
+                std::scoped_lock lock(library_list_mutex);
                 library_list_cache = std::move(json);
               }
             } catch (...) {
@@ -1830,7 +2360,7 @@ bool run() {
     window.get_html_frame()->register_callback(
         "getVerifyStatus",
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
-          std::lock_guard lock(verify_mutex);
+          std::scoped_lock lock(verify_mutex);
           rapidjson::StringBuffer buf;
           rapidjson::Writer<rapidjson::StringBuffer> w(buf);
           w.StartObject();
@@ -1847,6 +2377,11 @@ bool run() {
           for (const std::string &f : verify_changed_files)
             w.String(f.c_str());
           w.EndArray();
+          if (!verify_summary.empty()) {
+            w.Key("summary");
+            w.RawValue(verify_summary.c_str(), verify_summary.size(),
+                       rapidjson::kObjectType);
+          }
           w.EndObject();
           return CComVariant(
               std::string(buf.GetString(), buf.GetSize()).c_str());
@@ -1862,7 +2397,7 @@ bool run() {
     window.get_html_frame()->register_callback(
         "getRemoveStatus",
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
-          std::lock_guard lock(remove_status_mutex);
+          std::scoped_lock lock(remove_status_mutex);
           rapidjson::StringBuffer buf;
           rapidjson::Writer<rapidjson::StringBuffer> w(buf);
           w.StartObject();
@@ -1895,7 +2430,7 @@ bool run() {
               set_remove_status("Removing mod...", -1.0, a);
               workshop_remove_one(a);
               {
-                std::lock_guard lock(library_list_mutex);
+                std::scoped_lock lock(library_list_mutex);
                 library_list_cache.clear();
               }
               set_remove_status("Removal complete", 100.0);
@@ -1919,7 +2454,7 @@ bool run() {
               std::string error;
               const bool removed = workshop_remove_by_path(a, error);
               if (removed) {
-                std::lock_guard lock(library_list_mutex);
+                std::scoped_lock lock(library_list_mutex);
                 library_list_cache.clear();
                 set_remove_status("Removal complete", 100.0);
               } else {
@@ -2066,6 +2601,41 @@ bool run() {
 
     const std::filesystem::path friends_file =
         std::filesystem::path("boiii_players") / "user" / "friends.json";
+
+    window.get_html_frame()->register_callback(
+        "readRecentPlayers",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          std::string data;
+          rapidjson::Document doc;
+          if (!utils::io::read_file("boiii_players/user/recent_players.json",
+                                    &data) ||
+              doc.Parse(data.c_str()).HasParseError() || !doc.IsArray())
+            return CComVariant("[]");
+
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          writer.StartArray();
+          for (const auto &item : doc.GetArray()) {
+            if (!item.IsObject() || !item.HasMember("steam_id") ||
+                !item["steam_id"].IsUint64())
+              continue;
+            writer.StartObject();
+            writer.Key("steam_id");
+            writer.String(std::to_string(item["steam_id"].GetUint64()).c_str());
+            writer.Key("name");
+            writer.String(item.HasMember("name") && item["name"].IsString()
+                              ? item["name"].GetString()
+                              : "");
+            writer.Key("last_seen");
+            writer.Int64(item.HasMember("last_seen") &&
+                                 item["last_seen"].IsInt64()
+                             ? item["last_seen"].GetInt64()
+                             : 0);
+            writer.EndObject();
+          }
+          writer.EndArray();
+          return CComVariant(buffer.GetString());
+        });
 
     window.get_html_frame()->register_callback(
         "readFriendIdentity",
@@ -2275,6 +2845,240 @@ bool run() {
         });
 
     window.get_html_frame()->register_callback(
+        "friendRequestsStart",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.size() < 2 || !params[0].is_string() ||
+              !params[1].is_string())
+            return CComVariant("error");
+
+          const std::string action = params[0].get_string();
+          static const std::set<std::string> actions = {
+              "sync",    "send",   "sendname", "accept",
+              "decline", "cancel", "remove"};
+          if (!actions.contains(action))
+            return CComVariant("error");
+
+          std::string target_name;
+          uint64_t target = 0;
+          if (action == "sendname") {
+            target_name = params[1].get_string();
+            utils::string::trim(target_name);
+            if (target_name.empty() || target_name.size() > 32)
+              return CComVariant("error");
+          } else {
+            target = std::strtoull(params[1].get_string().c_str(), nullptr, 10);
+            if (action != "sync" && target == 0)
+              return CComVariant("error");
+          }
+
+          {
+            std::scoped_lock lock(friend_jobs.mutex);
+            if (friend_jobs.busy)
+              return CComVariant("busy");
+            friend_jobs.busy = true;
+          }
+
+          std::thread([action, target, target_name] {
+            try {
+              run_friend_job(action, target, target_name);
+            } catch (...) {
+              std::scoped_lock lock(friend_jobs.mutex);
+              friend_jobs.last_action = action;
+              friend_jobs.last_target = target;
+              friend_jobs.last_status.clear();
+              friend_jobs.busy = false;
+            }
+          }).detach();
+          return CComVariant("ok");
+        });
+
+    window.get_html_frame()->register_callback(
+        "friendRequestsState",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          {
+            std::scoped_lock lock(friend_jobs.mutex);
+            writer.StartObject();
+            writer.Key("busy");
+            writer.Bool(friend_jobs.busy);
+            writer.Key("ok");
+            writer.Bool(friend_jobs.ok);
+            writer.Key("changed");
+            writer.Bool(friend_jobs.changed);
+            writer.Key("incoming");
+            write_request_entries(writer, friend_jobs.incoming);
+            writer.Key("outgoing");
+            write_request_entries(writer, friend_jobs.outgoing);
+            writer.Key("presence");
+            writer.StartObject();
+            for (const friend_requests::presence &entry :
+                 friend_jobs.presence) {
+              writer.Key(std::to_string(entry.id).c_str());
+              writer.StartObject();
+              writer.Key("state");
+              writer.String(
+                  entry.state == friend_requests::presence_state::joinable
+                      ? "joinable"
+                  : entry.state == friend_requests::presence_state::online
+                      ? "online"
+                      : "offline");
+              writer.Key("secret");
+              writer.String(entry.secret.c_str());
+              writer.EndObject();
+            }
+            writer.EndObject();
+            writer.Key("avatars");
+            writer.StartObject();
+            for (const auto &[id, url] : friend_jobs.avatars) {
+              writer.Key(std::to_string(id).c_str());
+              writer.String(url.c_str());
+            }
+            writer.EndObject();
+            writer.Key("selfAvatar");
+            writer.String(friend_jobs.self_avatar.c_str());
+            writer.Key("last");
+            writer.StartObject();
+            writer.Key("action");
+            writer.String(friend_jobs.last_action.c_str());
+            writer.Key("target");
+            writer.String(std::to_string(friend_jobs.last_target).c_str());
+            writer.Key("status");
+            writer.String(friend_jobs.last_status.c_str());
+            writer.EndObject();
+            writer.EndObject();
+            if (!friend_jobs.busy)
+              friend_jobs.changed = false;
+          }
+          return CComVariant(buffer.GetString());
+        });
+
+    window.get_html_frame()->register_callback(
+        "setPendingJoin",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.empty() || !params[0].is_string())
+            return CComVariant("error");
+          const std::string secret = params[0].get_string();
+          if (!secret.starts_with("ezz:1:") || secret.size() > 127)
+            return CComVariant("error");
+          SetEnvironmentVariableA("EZZ_PENDING_JOIN", secret.c_str());
+          return CComVariant("ok");
+        });
+
+    window.get_html_frame()->register_callback(
+        "getSteamIdentity",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          static std::once_flag launched;
+          if (steam_account::is_enabled()) {
+            std::call_once(launched, [] {
+              if (steam_account::get_client_state() ==
+                  steam_account::client_state::not_running)
+                steam_account::launch_client();
+            });
+          }
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          writer.StartObject();
+          writer.Key("enabled");
+          writer.Bool(steam_account::is_enabled());
+          writer.Key("state");
+          writer.String(cloud_identity_name(auth::get_cloud_identity()));
+          writer.Key("name");
+          writer.String(steam_account::is_enabled()
+                            ? steam_account::get_persona_name().c_str()
+                            : "");
+          writer.Key("hasLocal");
+          writer.Bool(auth::has_local_identity());
+          writer.EndObject();
+          return CComVariant(buffer.GetString());
+        });
+
+    window.get_html_frame()->register_callback(
+        "steamConnect",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          std::string status = "ok";
+          std::string identity = "synced";
+          std::string name;
+
+          steam_account::set_enabled(true);
+          const steam_account::client_state state =
+              steam_account::get_client_state();
+          if (state == steam_account::client_state::not_running) {
+            static std::chrono::steady_clock::time_point last_launch{};
+            const auto now = std::chrono::steady_clock::now();
+            if (now - last_launch > 90s && steam_account::launch_client()) {
+              last_launch = now;
+            }
+            status = now - last_launch < 90s ? "starting" : "no_steam";
+          } else if (state == steam_account::client_state::not_installed) {
+            status = "not_installed";
+          } else if (state == steam_account::client_state::signed_out) {
+            status = "signed_out";
+          } else if (state == steam_account::client_state::elevated) {
+            status = "elevated";
+          } else if (state != steam_account::client_state::ready) {
+            status = "no_steam";
+          } else if (!steam_account::owns_game()) {
+            status = "not_owned";
+          } else {
+            name = steam_account::get_persona_name();
+            switch (auth::get_cloud_identity()) {
+            case auth::cloud_identity::different:
+              identity = "different";
+              break;
+            case auth::cloud_identity::empty:
+              identity =
+                  auth::upload_identity_to_cloud() ? "uploaded" : "local";
+              break;
+            case auth::cloud_identity::synced:
+              identity = "synced";
+              break;
+            default:
+              identity = "local";
+              break;
+            }
+          }
+
+          if (status != "ok")
+            steam_account::set_enabled(false);
+
+          rapidjson::StringBuffer buffer;
+          rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+          writer.StartObject();
+          writer.Key("status");
+          writer.String(status.c_str());
+          writer.Key("identity");
+          writer.String(identity.c_str());
+          writer.Key("name");
+          writer.String(name.c_str());
+          writer.EndObject();
+          return CComVariant(buffer.GetString());
+        });
+
+    window.get_html_frame()->register_callback(
+        "steamDisconnect",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          steam_account::set_enabled(false);
+          return CComVariant("ok");
+        });
+
+    window.get_html_frame()->register_callback(
+        "steamIdentityAction",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.empty() || !params[0].is_string())
+            return CComVariant("error");
+          const std::string action = params[0].get_string();
+          bool result{};
+          if (action == "use")
+            result = auth::use_cloud_identity();
+          else if (action == "local")
+            result = auth::use_local_identity();
+          else if (action == "upload")
+            result = auth::upload_identity_to_cloud();
+          return CComVariant(result ? "ok" : "error");
+        });
+
+    window.get_html_frame()->register_callback(
         "getGameSettings",
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
           rapidjson::StringBuffer buf;
@@ -2357,6 +3161,14 @@ bool run() {
               const std::string timeout = extract_dvar("workshop_timeout");
               w.Key("workshop_timeout");
               w.String(timeout.empty() ? "300" : timeout.c_str());
+
+              for (const game::flag_setting *setting : game::ALL_SETTINGS) {
+                const std::string value = extract_dvar(setting->dvar_name);
+                if (!value.empty()) {
+                  w.Key(setting->dvar_name);
+                  w.String(value.c_str());
+                }
+              }
             }
           }
 
@@ -2365,29 +3177,10 @@ bool run() {
           w.Key("reduceStutter");
           w.Bool(std::filesystem::exists(dll_bak));
 
-          const std::filesystem::path video_dir =
-              std::filesystem::path(cwd) / "video";
-          const std::filesystem::path intro_bak =
-              video_dir / "BO3_Global_Logo_LogoSequence.mkv.bak";
-          w.Key("skipIntro");
-          w.Bool(std::filesystem::exists(intro_bak));
-
-          bool all_skipped = false;
-          if (std::filesystem::exists(video_dir)) {
-            int mkv_count = 0, bak_count = 0;
-            for (const std::filesystem::directory_entry &entry :
-                 std::filesystem::directory_iterator(video_dir)) {
-              const std::string ext = entry.path().extension().string();
-              const std::string fn = entry.path().filename().string();
-              if (ext == ".mkv")
-                mkv_count++;
-              if (fn.size() > 8 && fn.substr(fn.size() - 8) == ".mkv.bak")
-                bak_count++;
-            }
-            all_skipped = (bak_count > 0 && mkv_count == 0);
+          static bool videos_restored = false;
+          if (!std::exchange(videos_restored, true)) {
+            restore_renamed_videos(std::filesystem::path(cwd) / "video");
           }
-          w.Key("skipAllIntros");
-          w.Bool(all_skipped);
 
           const std::filesystem::path settings_file =
               std::filesystem::path("boiii_players") / "user" /
@@ -2473,7 +3266,8 @@ bool run() {
           }
 
           if (key == "networkpassword" || key == "netpassword" ||
-              key == "workshop_retry_attempts" || key == "workshop_timeout") {
+              key == "workshop_retry_attempts" || key == "workshop_timeout" ||
+              is_flag_dvar(key)) {
             // Map setting key to dvar name
             std::string dvar_name;
             if (key == "networkpassword")
@@ -2481,7 +3275,7 @@ bool run() {
             else if (key == "netpassword")
               dvar_name = "net_password";
             else
-              dvar_name = key; // workshop_retry_attempts, workshop_timeout
+              dvar_name = key;
 
             const std::filesystem::path cfg_path = std::filesystem::path(cwd) /
                                                    "boiii_players" / "user" /
@@ -2588,80 +3382,6 @@ bool run() {
             } else {
               if (std::filesystem::exists(dll_bak))
                 std::filesystem::rename(dll_bak, dll_file);
-            }
-            return CComVariant("ok");
-          } catch (...) {
-            return CComVariant("error");
-          }
-        });
-
-    window.get_html_frame()->register_callback(
-        "toggleSkipIntro",
-        [](const std::vector<html_argument> &params) -> CComVariant {
-          if (params.empty() || !params[0].is_string())
-            return CComVariant("error");
-          const bool enable = params[0].get_string() == "1";
-
-          char cwd[MAX_PATH] = {};
-          GetCurrentDirectoryA(MAX_PATH, cwd);
-          const std::filesystem::path video_dir =
-              std::filesystem::path(cwd) / "video";
-          const std::filesystem::path intro =
-              video_dir / "BO3_Global_Logo_LogoSequence.mkv";
-          const std::filesystem::path intro_bak =
-              video_dir / "BO3_Global_Logo_LogoSequence.mkv.bak";
-
-          try {
-            if (enable) {
-              if (std::filesystem::exists(intro))
-                std::filesystem::rename(intro, intro_bak);
-            } else {
-              if (std::filesystem::exists(intro_bak))
-                std::filesystem::rename(intro_bak, intro);
-            }
-            return CComVariant("ok");
-          } catch (...) {
-            return CComVariant("error");
-          }
-        });
-
-    window.get_html_frame()->register_callback(
-        "toggleSkipAllIntros",
-        [](const std::vector<html_argument> &params) -> CComVariant {
-          if (params.empty() || !params[0].is_string())
-            return CComVariant("error");
-          const bool enable = params[0].get_string() == "1";
-
-          char cwd[MAX_PATH] = {};
-          GetCurrentDirectoryA(MAX_PATH, cwd);
-          const std::filesystem::path video_dir =
-              std::filesystem::path(cwd) / "video";
-
-          if (!std::filesystem::exists(video_dir))
-            return CComVariant("no_video_dir");
-
-          try {
-            if (enable) {
-              for (const std::filesystem::directory_entry &entry :
-                   std::filesystem::directory_iterator(video_dir)) {
-                if (entry.path().extension() == ".mkv") {
-                  std::filesystem::path bak = entry.path();
-                  bak += ".bak";
-                  if (!std::filesystem::exists(bak))
-                    std::filesystem::rename(entry.path(), bak);
-                }
-              }
-            } else {
-              for (const std::filesystem::directory_entry &entry :
-                   std::filesystem::directory_iterator(video_dir)) {
-                const std::string fn = entry.path().filename().string();
-                if (fn.size() > 8 && fn.substr(fn.size() - 8) == ".mkv.bak") {
-                  std::filesystem::path restored =
-                      entry.path().parent_path() / fn.substr(0, fn.size() - 4);
-                  if (!std::filesystem::exists(restored))
-                    std::filesystem::rename(entry.path(), restored);
-                }
-              }
             }
             return CComVariant("ok");
           } catch (...) {
@@ -2931,7 +3651,7 @@ bool run() {
                 continue;
               mod_item_info info{};
               const std::string name = try_parse_workshop_json(entry, info)
-                                           ? strip_color_codes(info.name)
+                                           ? info.name
                                            : entry.path().filename().string();
               items.push_back(
                   {name, ::workshop::compute_folder_size_bytes(entry)});
@@ -3163,6 +3883,33 @@ bool run() {
           window.get_window()->close();
           return {};
         });
+
+    window.get_html_frame()->register_callback(
+        "launcherUiDiffers",
+        [](const std::vector<html_argument> & /*params*/) -> CComVariant {
+          return CComVariant(launcher_ui_differs() ? "1" : "0");
+        });
+
+    window.get_html_frame()->register_callback(
+        "restartLauncher",
+        [&](const std::vector<html_argument> &params) -> CComVariant {
+          if (!params.empty() && params[0].is_string()) {
+            utils::properties::store("selectedVersion", params[0].get_string());
+          }
+          AllowSetForegroundWindow(ASFW_ANY);
+          if (!restart_launcher_process()) {
+            const DWORD error = GetLastError();
+            return CComVariant(
+                ("error:" + std::to_string(error) + " " +
+                 std::system_category().message(static_cast<int>(error)))
+                    .c_str());
+          }
+          *run_game = false;
+          window.get_window()->close();
+          return CComVariant("ok");
+        });
+
+    register_async_callbacks(window.get_html_frame());
 
     // window.get_html_frame()->load_html(utils::nt::load_resource(MENU_MAIN));
     window.get_html_frame()->load_url(path_to_file_url(get_launcher_ui_file()));

@@ -6,8 +6,10 @@
 #include "game/utils.hpp"
 
 #include "auth.hpp"
+#include "firewall.hpp"
 #include "friends.hpp"
 #include "getinfo.hpp"
+#include "mod_stack.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "party.hpp"
@@ -16,6 +18,7 @@
 #include "server_list.hpp"
 #include "toast.hpp"
 #include "upnp.hpp"
+#include "weapon_kits.hpp"
 #include "workshop/workshop.hpp"
 
 #include <utils/hook.hpp>
@@ -40,6 +43,8 @@ std::string reflected_endpoint;
 struct join_attempt {
   bool active{};
   bool retried{};
+  bool master_answered{};
+  bool rejected{};
   uint64_t friend_id{};
   std::string token;
   std::string fallback;
@@ -66,6 +71,7 @@ std::optional<joined_match> joined;
 
 struct lobby_request {
   bool active{};
+  bool punched{};
   std::string token;
   game::net::netadr_t host{};
   std::chrono::steady_clock::time_point expires;
@@ -79,6 +85,15 @@ std::optional<std::pair<game::net::netadr_t, game::XUID>> game_lobby_host;
 std::mutex peers_mutex;
 typedef std::unordered_map<std::string, game::net::netadr_t> lobbyPeerMap_t;
 lobbyPeerMap_t lobby_peers;
+struct arena_route {
+  game::net::netadr_t server;
+  game::XUID xuid;
+  game::XUID leader;
+  game::net::XNADDR address;
+  std::chrono::steady_clock::time_point expires;
+  std::function<void()> on_ready;
+};
+std::optional<arena_route> pending_arena;
 utils::hook::detour dw_common_addr_to_netadr_hook;
 utils::hook::detour dw_get_connection_status_hook;
 utils::hook::detour send_join_response_hook;
@@ -259,12 +274,30 @@ void add_peer(const game::net::XNADDR &address,
   profile_infos::distribute_profile_infos_to_user(endpoint);
 }
 
+bool get_local_address(game::net::XNADDR &local) {
+  game::dw::net::bdCommonAddr *own = game::dw::net::dwGetLocalCommonAddr();
+  if (!own)
+    return false;
+  own->serialize(local);
+  if (own->remove_ref() == 0)
+    own->release(1);
+  return true;
+}
+
+bool is_own_address(const game::net::XNADDR &address) {
+  game::net::XNADDR local{};
+  return get_local_address(local) && peer_key(local) == peer_key(address);
+}
+
 std::optional<game::net::netadr_t> find_peer(const game::net::XNADDR &address) {
   constexpr size_t ENDPOINT_SIZE = 6;
+  const bool own = is_own_address(address);
   std::scoped_lock lock(peers_mutex);
   if (const lobbyPeerMap_t::iterator peer = lobby_peers.find(peer_key(address));
       peer != lobby_peers.end())
     return peer->second;
+  if (own)
+    return std::nullopt;
 
   std::optional<game::net::netadr_t> match;
   for (const auto &[key, endpoint] : lobby_peers) {
@@ -350,7 +383,8 @@ void connect_to(const game::net::netadr_t &endpoint) {
 }
 
 void request_lobby(const game::net::netadr_t &host, const std::string &token,
-                   std::function<void()> fallback = {}) {
+                   std::function<void()> fallback = {},
+                   const bool punched = false) {
   const game::net::HostInfo *own = lobby_host_info();
   if (!own) {
     if (fallback) {
@@ -361,7 +395,11 @@ void request_lobby(const game::net::netadr_t &host, const std::string &token,
                "friend again.");
     return;
   }
-  lobby_joining = {true, token, host, std::chrono::steady_clock::now() + 4s,
+  lobby_joining = {true,
+                   punched,
+                   token,
+                   host,
+                   std::chrono::steady_clock::now() + 4s,
                    std::move(fallback)};
   network::send(host, "lobbyJoin",
                 token + " " +
@@ -373,22 +411,80 @@ void complete_join(const game::net::netadr_t &endpoint) {
   if (joining.active) {
     joining.active = false;
     joined = joined_match{joining.token, endpoint};
-    request_lobby(endpoint, joining.token);
+    request_lobby(endpoint, joining.token, {}, true);
   }
 }
 
-void show_join_failure(const uint16_t port) {
-  show_error(std::format(
-      "Could not reach your friend.\n\nAsk your friend to restart their game, "
-      "then try again. If it keeps failing, the host can enable UPnP on their "
-      "router or forward UDP port {} to their PC, and both of you should allow "
-      "BOIII through Windows Firewall. Swapping who hosts also works.",
-      port ? port : local_port()));
+enum class join_failure { no_master, closed, no_route, no_answer };
+
+constexpr const char *FIREWALL_BLOCK_HELP =
+    "Windows Firewall on this PC has a rule blocking BOIII. Windows creates "
+    "it when its firewall prompt is closed with Cancel. Open \"Allow an app "
+    "through Windows Firewall\", find boiii and tick Private and Public, or "
+    "remove the block rule in Windows Defender Firewall's Inbound Rules.";
+
+void show_join_failure(const join_failure reason, const uint16_t port,
+                       const size_t tried = 0) {
+  if ((reason == join_failure::no_master || reason == join_failure::no_route) &&
+      firewall::blocks_this_game()) {
+    game::println("[Friends] Windows Firewall is blocking BOIII on this PC");
+    show_error(std::string("Could not join your friend.\n\n") +
+               FIREWALL_BLOCK_HELP + " Then try again.");
+    return;
+  }
+  std::string message;
+  switch (reason) {
+  case join_failure::no_master:
+    message =
+        "Could not reach the BOIII master server, so your friend's game "
+        "could not be found.\n\nThis is on your side: check your internet "
+        "connection and allow BOIII through Windows Firewall, then try again.";
+    break;
+  case join_failure::closed:
+    message = "Your friend's party is no longer open.\n\nAsk them to open "
+              "it to friends, then try again.";
+    break;
+  case join_failure::no_route:
+    message = std::format(
+        "Found your friend's game, but no connection got through between "
+        "your PCs{}.\n\nThis is usually the host's router: the host can "
+        "enable UPnP or forward UDP port {} to their PC. Both of you should "
+        "allow BOIII through Windows Firewall. If one of you uses a VPN "
+        "(Tailscale, Radmin, ...), turn it off and try again. Swapping who "
+        "hosts might work as well.",
+        tried ? std::format(" ({} addresses tried)", tried) : std::string{},
+        port ? port : local_port());
+    break;
+  case join_failure::no_answer:
+    message =
+        "Reached your friend's PC, but their game did not answer the join "
+        "request.\n\nThis is on the host's side: ask your friend to stay in "
+        "the lobby instead of loading into a match, or restart their game, "
+        "then try again.";
+    break;
+  }
+  show_error("Could not join your friend.\n\n" + message);
 }
 
-void lobby_join_complete(int32_t, const game::lobby::join::JoinResult result) {
+void lobby_join_complete(int32_t, game::lobby::join::JoinResult result) {
   using game::lobby::join::JoinResult;
+  if (const JoinResult reason = game::lobby::join::s_join->joinResult;
+      result == JoinResult::INVALID && reason != JoinResult::SUCCESS) {
+    result = reason;
+  }
   const std::function<void()> fallback = std::exchange(game_join_fallback, {});
+  if (result == JoinResult::IN_ARENA_PROBATION) {
+    // An explicit Arena denial isn't a connection failure to retry.
+    game::println("Connect failed: Arena probation.");
+    show_error(
+        game::seh::SEH_SafeTranslateString("MENU_JOIN_DENIED_ARENA_PROBATION"));
+    return;
+  }
+  if (result == JoinResult::INVALID_PASSWORD) {
+    show_error("Your friend's lobby has a password. Ask them to clear it in "
+               "Zombies > Custom Games > Server Settings, then join again.");
+    return;
+  }
   if (result != JoinResult::SUCCESS && fallback) {
     fallback();
     return;
@@ -460,12 +556,15 @@ void join_lobby(const game::net::netadr_t &host,
   const game::lobby::LobbyType target = parts[5] == "game"
                                             ? game::lobby::LobbyType::GAME
                                             : game::lobby::LobbyType::PRIVATE;
-  std::vector<std::string> content{"", "", ""};
+  std::vector<std::string> content{"", "", "", ""};
   size_t name_index = 6;
   if (parts[6].starts_with("c:")) {
     content = utils::string::split(parts[6].substr(2), ':');
-    content.resize(3);
+    weapon_kits::set_server_support(content.size() >= 5 && content[4] == "1");
+    content.resize(4);
     name_index = 7;
+  } else {
+    weapon_kits::set_server_support(false);
   }
   std::string name;
   for (size_t i = name_index; i < parts.size(); ++i)
@@ -503,8 +602,10 @@ void join_lobby(const game::net::netadr_t &host,
   const std::string host_mod =
       mod.empty() && !usermap.empty() ? std::string{"usermaps"} : mod;
   const std::string loaded_mod = game::ugc::UGC_ActiveMod_PublisherId();
-  const bool same_mod =
-      loaded_mod == host_mod || (host_mod.empty() && loaded_mod == "usermaps");
+  mod_stack::set(content[3]);
+  const bool same_mod = (loaded_mod == host_mod ||
+                         (host_mod.empty() && loaded_mod == "usermaps")) &&
+                        mod_stack::is_loaded();
   const bool needs_usermaps = host_mod == "usermaps" && loaded_mod.empty();
   if (needs_usermaps) {
     game_join_fallback = {};
@@ -514,6 +615,7 @@ void join_lobby(const game::net::netadr_t &host,
   }
 
   if (!workshop::check_valid_mod_id(mod, {}) ||
+      !workshop::check_valid_mod_stack(content[3]) ||
       (target == game::lobby::LobbyType::GAME && !map.empty() &&
        !workshop::check_valid_usermap_id(map, usermap, usermap, {}))) {
     game_join_fallback = {};
@@ -525,6 +627,31 @@ void join_lobby(const game::net::netadr_t &host,
   }
 
   if (!same_mod) {
+    if (needs_usermaps && !usermap.empty()) {
+      game::ugc::UGC_LoadModByPublisherId_Impl(game::LOCAL_CLIENT_0, "usermaps",
+                                               true);
+      const auto deadline = std::chrono::steady_clock::now() + 60s;
+      scheduler::schedule(
+          [host, token = parts[0], deadline] {
+            if (game::ugc::active_mod->loadState ==
+                    game::ugc::ModLoadState::IDLE &&
+                game::ugc::UGC_ActiveMod_PublisherId() == "usermaps"sv &&
+                !game::ugc::UGC_ModLoad_XZoneLoading() &&
+                mod_stack::is_loaded() && lobby_host_info()) {
+              request_lobby(host, token, {}, true);
+              return scheduler::COND_END;
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+              show_error(
+                  "Custom Maps did not finish loading. Try joining again.");
+              return scheduler::COND_END;
+            }
+            return scheduler::COND_CONTINUE;
+          },
+          scheduler::pipeline::main, 250ms);
+      return;
+    }
+
     workshop::setup_same_mod_as_host(game::LOCAL_CLIENT_0, usermap, host_mod);
     scheduler::once(
         [friend_id = joining.friend_id] {
@@ -551,13 +678,32 @@ void join_lobby(const game::net::netadr_t &host,
   game::lobby::join::LobbyJoin_Finalize();
 }
 
+void finish_arena_join(const arena_route &route) {
+  using namespace game::lobby;
+  const auto *party_session =
+      client::LobbyClient_GetSession(LobbyType::PRIVATE);
+  if (!party_session ||
+      party_session->active != session::SessionActive::ACTIVE ||
+      party_session->host.info.xuid != route.leader || has_party_lobby())
+    return;
+
+  // Only install a confirmed route. If the probe timed out, continue with
+  // the original join agreement and let the game resolve the host.
+  if (std::chrono::steady_clock::now() < route.expires) {
+    add_peer(route.address, route.server);
+    game_lobby_host = {route.server, route.xuid};
+    party::follow_arena_host(route.server);
+  }
+  route.on_ready();
+}
+
 void update_punching() {
   const std::chrono::steady_clock::time_point now =
       std::chrono::steady_clock::now();
 
   if (joining.active) {
     if (now >= joining.expires && !joining.retried) {
-      printf("[Friends] Could not reach your friend yet, retrying\n");
+      game::println("[Friends] Could not reach your friend yet, retrying");
       joining.retried = true;
       joining.candidates.clear();
       joining.expires = now + JOIN_TIMEOUT;
@@ -566,17 +712,24 @@ void update_punching() {
       const game::net::netadr_t fallback =
           network::address_from_string(joining.fallback);
       joining.active = false;
-      if (joining.candidates.empty())
-        printf("[Friends] The master server did not send your friend's "
-               "address\n");
+      if (joining.rejected)
+        game::println("[Friends] The master server says your friend's party "
+                      "is closed");
+      else if (!joining.master_answered)
+        game::println("[Friends] The master server did not answer");
       else
-        printf("[Friends] Could not reach your friend directly (%zu "
-               "addresses tried)\n",
-               joining.candidates.size());
-      if (network::is_connectable_address(fallback))
+        game::println("[Friends] Could not reach your friend directly ({} "
+                      "addresses tried)",
+                      joining.candidates.size());
+      if (joining.rejected)
+        show_join_failure(join_failure::closed, fallback.port);
+      else if (network::is_connectable_address(fallback))
         request_lobby(fallback, joining.token);
+      else if (!joining.master_answered)
+        show_join_failure(join_failure::no_master, fallback.port);
       else
-        show_join_failure(fallback.port);
+        show_join_failure(join_failure::no_route, fallback.port,
+                          joining.candidates.size());
     } else {
       if (joining.candidates.empty() && now >= joining.next_rendezvous) {
         send_rendezvous("privJoin", joining.token);
@@ -593,10 +746,21 @@ void update_punching() {
             std::exchange(lobby_joining.fallback, {})) {
       fallback();
     } else {
-      printf("[Friends] Your friend's game did not answer\n");
-      show_join_failure(lobby_joining.host.port);
+      game::println("[Friends] Your friend's game did not answer");
+      show_join_failure(lobby_joining.punched ? join_failure::no_answer
+                                              : join_failure::no_route,
+                        lobby_joining.host.port);
     }
   }
+
+  std::optional<arena_route> expired;
+  {
+    std::scoped_lock lock(peers_mutex);
+    if (pending_arena && now >= pending_arena->expires)
+      expired = std::exchange(pending_arena, std::nullopt);
+  }
+  if (expired)
+    finish_arena_join(*expired);
 
   std::erase_if(host_probes, [now](const host_probe &probe) {
     return now >= probe.expires;
@@ -620,10 +784,20 @@ void set_open(const bool enabled) {
   refresh_lobby_buttons();
   game::Dvar_SetFromStringByName("com_pauseSupported", enabled ? "0" : "1",
                                  true);
-  if (enabled)
+  if (enabled) {
     upnp::open_port(local_port());
-  else
+    scheduler::once(
+        [] {
+          if (firewall::blocks_this_game()) {
+            game::println(
+                "[Friends] Windows Firewall is blocking BOIII on this PC");
+            toast::error("Friends can't join you", FIREWALL_BLOCK_HELP);
+          }
+        },
+        scheduler::pipeline::async);
+  } else {
     upnp::close_port();
+  }
   if (!enabled) {
     registration_confirmed = false;
     identity_warning_shown = false;
@@ -708,7 +882,7 @@ void receive_lobby_join(const game::net::netadr_t &sender,
     map = usermap_item->get().internalName;
   }
   network::send(sender, "lobbyHost",
-                std::format("{} {:x} {} {} {} {} c:{}:{}:{} {}", parts[0],
+                std::format("{} {:x} {} {} {} {} c:{}:{}:{}:{}:{} {}", parts[0],
                             host->xuid,
                             to_hex(host->serializedAdr.addrBuff,
                                    sizeof(host->serializedAdr.addrBuff)),
@@ -716,7 +890,8 @@ void receive_lobby_join(const game::net::netadr_t &sender,
                             to_hex(&host->secKey, sizeof(host->secKey)),
                             game_lobby ? "game" : "party",
                             mod == "usermaps" ? std::string{} : mod, map,
-                            usermap_id, host->name));
+                            usermap_id, mod_stack::serialize(),
+                            weapon_kits::full_in_game() ? 1 : 0, host->name));
 }
 
 bool from_lobby_request(const game::net::netadr_t &sender,
@@ -733,6 +908,21 @@ void receive_lobby_host(const game::net::netadr_t &sender,
                         const network::data_view &data,
                         game::LocalClientNum_t) {
   const std::vector<std::string> parts = fields(payload_string(data));
+  if (parts.size() >= 7 && parts[0] == "match" && parts[5] == "game") {
+    std::scoped_lock lock(peers_mutex);
+    if (pending_arena &&
+        network::are_addresses_equal(sender, pending_arena->server) &&
+        std::chrono::steady_clock::now() < pending_arena->expires &&
+        parts[1] == std::format("{:x}", pending_arena->xuid) &&
+        parts[2] == to_hex(pending_arena->address.addrBuff,
+                           sizeof(pending_arena->address))) {
+      scheduler::once(
+          [route = std::move(*pending_arena)] { finish_arena_join(route); },
+          scheduler::pipeline::main);
+      pending_arena.reset();
+      return;
+    }
+  }
   if (parts.size() >= 7 && from_lobby_request(sender, parts[0]))
     scheduler::once([sender, parts] { join_lobby(sender, parts); },
                     scheduler::pipeline::main);
@@ -811,6 +1001,7 @@ void receive_peer(const game::net::netadr_t &sender,
 
   const std::basic_string<char> &token = parts.front();
   if (joining.active && token == joining.token) {
+    joining.master_answered = true;
     for (size_t i = 1; i < parts.size(); ++i)
       add_join_candidate(parts[i]);
     return;
@@ -825,23 +1016,30 @@ void receive_peer(const game::net::netadr_t &sender,
         network::address_from_string(parts[i]);
     if (!network::is_connectable_address(candidate))
       continue;
-    const bool duplicate = std::any_of(host_probes.begin(), host_probes.end(),
-                                       [&candidate](const host_probe &probe) {
-                                         return network::are_addresses_equal(
-                                             probe.candidate, candidate);
-                                       });
-    if (!duplicate)
+    const bool duplicate = std::ranges::any_of(
+        host_probes.begin(), host_probes.end(),
+        [&candidate](const host_probe &probe) {
+          return network::are_addresses_equal(probe.candidate, candidate);
+        });
+    if (!duplicate) {
       host_probes.push_back(
-          {token, candidate, std::chrono::steady_clock::now() + 10s});
+          {.token = token,
+           .candidate = candidate,
+           .expires = std::chrono::steady_clock::now() + 10s});
+    }
   }
 }
 
 void receive_rejection(const game::net::netadr_t &sender,
                        const network::data_view &, game::LocalClientNum_t) {
-  if (!is_rendezvous(sender) || !joining.active)
+  if (!is_rendezvous(sender) || !joining.active) {
     return;
-  printf("[Friends] Your friend's party is no longer open on the master "
-         "server\n");
+  }
+  game::println(
+      "[Friends] Your friend's party is no longer open on the master server");
+  joining.master_answered = true;
+  joining.rejected = true;
+  joining.retried = true;
   joining.expires = std::chrono::steady_clock::now();
 }
 
@@ -1000,6 +1198,38 @@ bool has_party_lobby() {
   return lobby_host_info() && game::lobby::LobbyHost_GetClientCount(
                                   game::lobby::LobbyType::PRIVATE,
                                   game::lobby::LobbyClientType::LOCAL) > 0;
+}
+
+// Party members use the native agreement, so they never request the game
+// lobby themselves. Exchange routes without starting a second lobby join.
+bool prepare_arena_join(const game::net::netadr_t &leader, game::XUID leader_id,
+                        const game::net::netadr_t &server, game::XUID server_id,
+                        const game::net::XNADDR &address,
+                        std::function<void()> on_ready) {
+  using namespace game::lobby;
+  const auto *party = client::LobbyClient_GetSession(LobbyType::PRIVATE);
+  if (!party || party->active != session::SessionActive::ACTIVE ||
+      party->host.info.xuid != leader_id ||
+      !network::are_addresses_equal(party->host.info.netAdr, leader) ||
+      !is_lobby_peer(leader) || !server_id || !is_lobby_address(server) ||
+      server.port < 1024 || (server.ipv4.a == 127 && leader.ipv4.a != 127))
+    return false;
+
+  game::net::XNADDR local{};
+  if (!get_local_address(local))
+    return false;
+  {
+    std::scoped_lock lock(peers_mutex);
+    pending_arena = {server,
+                     server_id,
+                     leader_id,
+                     address,
+                     std::chrono::steady_clock::now() + 2s,
+                     std::move(on_ready)};
+  }
+  network::send(server, "lobbyJoin",
+                "match " + to_hex(local.addrBuff, sizeof(local.addrBuff)));
+  return true;
 }
 
 bool has_party_members() {

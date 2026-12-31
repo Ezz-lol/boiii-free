@@ -324,6 +324,12 @@ bool lzma_decode(const uint8_t *props, const uint8_t *src, size_t src_len,
   return result == LZMA_OK && out_pos == dst_len;
 }
 
+uint32_t chunk_checksum(const std::string_view &data) {
+  return static_cast<uint32_t>(
+      adler32(0L, reinterpret_cast<const Bytef *>(data.data()),
+              static_cast<uInt>(data.size())));
+}
+
 bool decode_chunk(const std::string_view &depot_key,
                   const std::string_view &encrypted, uint32_t crc,
                   uint32_t uncompressed, std::string &plain) {
@@ -365,8 +371,7 @@ bool decode_chunk(const std::string_view &depot_key,
   }
 
   if ((uncompressed && out.size() != uncompressed) ||
-      (crc && adler32(1L, reinterpret_cast<const Bytef *>(out.data()),
-                      static_cast<uInt>(out.size())) != crc)) {
+      (crc && chunk_checksum(out) != crc)) {
     return false;
   }
   plain = std::move(out);
@@ -442,9 +447,10 @@ bool parse_manifest(const std::string_view &blob,
         chunk.fields([&](uint32_t cf, uint32_t cwt) {
           if (cf == 1 && cwt == 2)
             c.sha = chunk.read_bytes();
-          else if (cf == 2 && cwt == 0)
-            c.crc = static_cast<uint32_t>(chunk.var());
-          else if (cf == 3 && cwt == 0)
+          else if (cf == 2 && cwt == 5 && chunk.end - chunk.p >= 4) {
+            c.crc = rd_u32(chunk.p);
+            chunk.p += 4;
+          } else if (cf == 3 && cwt == 0)
             c.offset = chunk.var();
           else if (cf == 4 && cwt == 0)
             c.original = static_cast<uint32_t>(chunk.var());
@@ -481,6 +487,8 @@ bool parse_manifest(const std::string_view &blob,
 struct pubfile_info {
   uint32_t file_type{};
   uint64_t hcontent{};
+  uint64_t time_updated{};
+  std::string title;
   std::string file_url;
   std::string filename;
   std::vector<uint64_t> children;
@@ -577,7 +585,7 @@ public:
         return true;
       close();
     }
-    printf("[ Workshop ] Could not connect to Steam\n");
+    game::println("[ Workshop ] Could not connect to Steam");
     return false;
   }
 
@@ -601,6 +609,10 @@ public:
           info.file_url = details.read_bytes();
         else if (df == 14 && dwt == 1)
           details.read_fixed64(info.hcontent);
+        else if (df == 16 && dwt == 2)
+          info.title = details.read_bytes();
+        else if (df == 20 && dwt == 0)
+          info.time_updated = details.var();
         else if (df == 34 && dwt == 0)
           info.file_type = static_cast<uint32_t>(details.var());
         else if (df == 53 && dwt == 2) {
@@ -622,7 +634,7 @@ public:
       return true;
     });
     return info.hcontent != 0 || !info.file_url.empty() ||
-           !info.children.empty();
+           !info.children.empty() || info.time_updated != 0;
   }
 
   bool get_depot_key(uint32_t depot, std::string &key) {
@@ -905,7 +917,7 @@ private:
       return true;
     });
     if (eresult != 1) {
-      printf("[ Workshop ] Anonymous Steam logon failed (%d)\n", eresult);
+      game::println("[ Workshop ] Anonymous Steam logon failed ({})", eresult);
       return false;
     }
     session_id_ = pkt.session_id ? pkt.session_id : session_id_;
@@ -1017,12 +1029,25 @@ bool fetch_chunk(CURL *curl, const context &ctx, const chunk_info &chunk,
   return false;
 }
 
+bool chunk_on_disk(HANDLE handle, const chunk_info &chunk, uint64_t size) {
+  if (!chunk.crc || !chunk.original || chunk.offset + chunk.original > size) {
+    return false;
+  }
+  std::string data(chunk.original, '\0');
+  LARGE_INTEGER pos{};
+  pos.QuadPart = static_cast<LONGLONG>(chunk.offset);
+  DWORD read = 0;
+  return SetFilePointerEx(handle, pos, nullptr, FILE_BEGIN) &&
+         ReadFile(handle, data.data(), chunk.original, &read, nullptr) &&
+         read == chunk.original && chunk_checksum(data) == chunk.crc;
+}
+
 bool write_file(const context &ctx, const file_mapping &file,
                 const std::filesystem::path &root, const std::string_view &key,
                 const std::vector<std::string> &hosts, uint32_t depot,
                 const std::string_view &token) {
   if (!is_safe_relative(file.filename)) {
-    printf("[ Workshop ] Rejected unsafe path %s\n", file.filename.c_str());
+    game::println("[ Workshop ] Rejected unsafe path {}", file.filename);
     return false;
   }
   const std::filesystem::path path = root / file.filename;
@@ -1035,9 +1060,10 @@ bool write_file(const context &ctx, const file_mapping &file,
 
   HANDLE created = CreateFileW(path.c_str(), GENERIC_WRITE,
                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (created == INVALID_HANDLE_VALUE)
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (created == INVALID_HANDLE_VALUE) {
     return false;
+  }
   DWORD ignored = 0;
   DeviceIoControl(created, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ignored,
                   nullptr);
@@ -1046,28 +1072,37 @@ bool write_file(const context &ctx, const file_mapping &file,
   const bool reserved = SetFilePointerEx(created, end, nullptr, FILE_BEGIN) &&
                         SetEndOfFile(created);
   CloseHandle(created);
-  if (!reserved)
+  if (!reserved) {
     return false;
+  }
 
   std::atomic<size_t> next{0};
   std::atomic<bool> failed{false};
   std::vector<std::thread> workers;
   const uint64_t count = std::clamp<size_t>(file.chunks.size(), 1, MAX_WORKERS);
+  workers.reserve(count);
   for (size_t i = 0; i < count; ++i) {
     workers.emplace_back([&] {
-      HANDLE handle = CreateFileW(
-          path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      HANDLE handle =
+          CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
       CURL *curl = new_binary_session();
       while (!failed && !ctx.cancelled()) {
         const size_t index = next++;
-        if (index >= file.chunks.size())
+        if (index >= file.chunks.size()) {
           break;
+        }
         const chunk_info &chunk = file.chunks[index];
         std::string plain;
         LARGE_INTEGER pos{};
         pos.QuadPart = static_cast<LONGLONG>(chunk.offset);
         DWORD wrote = 0;
+        if (handle != INVALID_HANDLE_VALUE &&
+            chunk_on_disk(handle, chunk, file.size)) {
+          ctx.progress.written += chunk.original;
+          continue;
+        }
         if (handle == INVALID_HANDLE_VALUE || !curl ||
             !fetch_chunk(curl, ctx, chunk, key, hosts, depot, token, plain) ||
             chunk.offset + plain.size() > file.size ||
@@ -1080,14 +1115,17 @@ bool write_file(const context &ctx, const file_mapping &file,
         }
         ctx.progress.written += plain.size();
       }
-      if (curl)
+      if (curl) {
         curl_easy_cleanup(curl);
-      if (handle != INVALID_HANDLE_VALUE)
+      }
+      if (handle != INVALID_HANDLE_VALUE) {
         CloseHandle(handle);
+      }
     });
   }
-  for (auto &worker : workers)
+  for (auto &worker : workers) {
     worker.join();
+  }
   return !failed && !ctx.cancelled();
 }
 
@@ -1095,8 +1133,9 @@ std::string unwrap_manifest(std::string blob, const std::string_view &key) {
   const auto unzip = [](std::string &data) {
     if (is_zip(reinterpret_cast<const uint8_t *>(data.data()), data.size())) {
       std::string unzipped = unzip_first_entry(data);
-      if (!unzipped.empty())
+      if (!unzipped.empty()) {
         data = std::move(unzipped);
+      }
     }
   };
   unzip(blob);
@@ -1116,44 +1155,51 @@ bool download_content(steam3 &steam, const context &ctx, uint64_t hcontent,
                       const std::filesystem::path &destination) {
   std::string key;
   uint32_t depot = game::APP_ID;
-  if (!steam.get_depot_key(depot, key) && !steam.get_depot_key(++depot, key)) {
-    printf("[ Workshop ] Could not get the depot key\n");
-    return false;
+  if (!steam.get_depot_key(depot, key)) {
+    ++depot;
+    if (!steam.get_depot_key(depot, key)) {
+      game::println("[ Workshop ] Could not get the depot key");
+      return false;
+    }
   }
 
   const uint64_t code = steam.get_manifest_code(depot, hcontent);
   const std::vector<std::string> hosts = cdn_hosts();
   if (hosts.empty()) {
-    printf("[ Workshop ] No Steam content servers available\n");
+    game::println("[ Workshop ] No Steam content servers available");
     return false;
   }
   const std::string token = steam.get_cdn_token(depot, hosts.front());
 
   std::optional<std::string> manifest;
   for (const std::string &host : hosts) {
-    if (ctx.cancelled())
+    if (ctx.cancelled()) {
       return false;
+    }
     std::string url = "https://" + host + "/depot/" + std::to_string(depot) +
                       "/manifest/" + std::to_string(hcontent) + "/5";
-    if (code)
+    if (code != 0u) {
       url += "/" + std::to_string(code);
+    }
     manifest = get_binary(with_token(url, token));
-    if (manifest && manifest->size() > 16)
+    if (manifest && manifest->size() > 16) {
       break;
+    }
     manifest.reset();
   }
 
   std::vector<file_mapping> files;
   if (!manifest ||
       !parse_manifest(unwrap_manifest(*manifest, key), key, files)) {
-    printf("[ Workshop ] Could not read the workshop manifest\n");
+    game::println("[ Workshop ] Could not read the workshop manifest");
     return false;
   }
 
   uint64_t total = 0;
   for (const file_mapping &file : files) {
-    if (!(file.flags & DIR_FLAG))
+    if (!(file.flags & DIR_FLAG)) {
       total += file.size;
+    }
   }
   ctx.progress.total += total;
 
@@ -1163,7 +1209,7 @@ bool download_content(steam3 &steam, const context &ctx, uint64_t hcontent,
   for (const file_mapping &file : files) {
     if (!write_file(ctx, file, destination, key, hosts, depot, token)) {
       if (!ctx.cancelled())
-        printf("[ Workshop ] Failed to download %s\n", file.filename.c_str());
+        game::println("[ Workshop ] Failed to download {}", file.filename);
       return false;
     }
   }
@@ -1174,8 +1220,8 @@ bool download_pubfile(steam3 &steam, const context &ctx, uint64_t id,
                       const std::filesystem::path &destination) {
   pubfile_info info{};
   if (!steam.get_details(id, info)) {
-    printf("[ Workshop ] Item %llu has no downloadable content\n",
-           static_cast<unsigned long long>(id));
+    game::println("[ Workshop ] Item {} has no downloadable content",
+                  static_cast<unsigned long long>(id));
     return false;
   }
 
@@ -1185,7 +1231,7 @@ bool download_pubfile(steam3 &steam, const context &ctx, uint64_t id,
     });
   }
 
-  if (info.hcontent) {
+  if (info.hcontent != 0u) {
     return download_content(steam, ctx, info.hcontent, destination);
   }
 
@@ -1201,16 +1247,48 @@ bool download_from_steam(const std::string_view &workshop_id,
                          const std::filesystem::path &destination,
                          const download_job &job, cdn_progress &progress) {
   const uint64_t id = std::strtoull(workshop_id.data(), nullptr, 10);
-  if (id) {
+  if (id != 0u) {
     try {
-      const context ctx{job, progress};
+      const context ctx{.job = job, .progress = progress};
       steam3 steam(ctx);
       return steam.connect() && download_pubfile(steam, ctx, id, destination);
     } catch (const std::exception &ex) {
-      printf("[ Workshop ] Steam download failed: %s\n", ex.what());
+      game::println("[ Workshop ] Steam download failed: {}", ex.what());
     }
   }
 
   return false;
+}
+
+std::map<std::string, steam_item_info>
+steam_item_details(const std::vector<std::string> &ids) {
+  std::map<std::string, steam_item_info> result;
+  if (ids.empty()) {
+    return result;
+  }
+  try {
+    const download_job job{.id = ids.front(),
+                           .type = game::ZoneType::MOD,
+                           .cancel = nullptr,
+                           .pause = nullptr,
+                           .report = {}};
+    cdn_progress progress{};
+    const context ctx{.job = job, .progress = progress};
+    steam3 steam(ctx);
+    if (!steam.connect()) {
+      return result;
+    }
+    for (const std::string &workshop_id : ids) {
+      const uint64_t id = std::strtoull(workshop_id.c_str(), nullptr, 10);
+      pubfile_info info{};
+      if (id != 0u && steam.get_details(id, info) && info.time_updated != 0) {
+        result[workshop_id] = {.title = std::move(info.title),
+                               .time_updated = info.time_updated};
+      }
+    }
+  } catch (const std::exception &ex) {
+    game::println("[ Workshop ] Steam details lookup failed: {}", ex.what());
+  }
+  return result;
 }
 } // namespace workshop

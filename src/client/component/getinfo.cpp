@@ -1,14 +1,18 @@
 #include <std_include.hpp>
 
+#include <game/symbols/lobby/core.hpp>
+#include <game/utils.hpp>
 #include <loader/component_loader.hpp>
 
 #include <steam/steam.hpp>
 
 #include "auth.hpp"
+#include "mod_stack.hpp"
 #include "nat.hpp"
 #include "network.hpp"
 #include "network_password.hpp"
 #include "scheduler.hpp"
+#include "weapon_kits.hpp"
 #include "workshop/workshop.hpp"
 
 #include <utils/info_string.hpp>
@@ -25,8 +29,6 @@
 #define SHORTVERSION "0"
 #endif
 #endif
-
-#include <game/utils.hpp>
 
 namespace getinfo {
 template <typename T> int get_client_count(T *client_states) {
@@ -107,7 +109,18 @@ struct component final : generic_component {
       info.set("xuid", utils::string::va("%llX", auth::get_guid()));
       info.set("mapname", game::get_mapname().value_or(""));
       info.set("isPrivate", game::password().value_or("").empty() ? "0" : "1");
-      info.set("clients", std::to_string(game::connected_client_count()));
+      const bool running = game::server_running();
+      const auto lobby = nat::joinable_lobby();
+      const bool arena = game::is_server() &&
+                         game::get_dvar_string("sv_lobby_mode") == "arena";
+      if (arena && !running && lobby == "game") {
+        // Waiting players have a lobby connection before they have a map slot.
+        const auto members = game::lobby::LobbyHost_GetClientCount(
+            game::lobby::LobbyType::GAME, game::lobby::LobbyClientType::REMOTE);
+        info.set("clients", std::to_string(members));
+      } else {
+        info.set("clients", std::to_string(game::connected_client_count()));
+      }
       info.set("bots", std::to_string(game::test_client_count()));
       info.set("sv_maxclients", std::to_string(+game::get_max_client_count()));
       info.set("protocol", std::to_string(PROTOCOL));
@@ -116,16 +129,27 @@ struct component final : generic_component {
                                game::com::Com_SessionMode_GetMode())));
       info.set("gamemode", std::to_string(static_cast<int32_t>(
                                game::com::Com_SessionMode_GetGameMode())));
-      info.set("sv_running", game::server_running() ? "1" : "0");
+      info.set("sv_running", running ? "1" : "0");
       info.set("xpscale", std::format("{}", game::xp_scale()));
       info.set("gunxpscale", std::format("{}", game::gun_xp_scale()));
       info.set("dedicated", game::is_server() ? "1" : "0");
-      info.set("lobby", nat::joinable_lobby());
+      info.set("lobby", lobby);
+      if (arena) {
+        info.set("arena", "1");
+      }
       info.set("hc",
                std::to_string(game::com::gts::Com_GametypeSettings_GetUInt(
                    "hardcoremode", false)));
       info.set("modName", workshop::get_mod_resized_name());
       info.set("modId", workshop::get_mod_publisher_id());
+      info.set("modStack", mod_stack::serialize());
+      const workshop::content_info mod = workshop::loaded_mod_content();
+      info.set("modHash", mod.hash);
+      info.set("modBuilt", std::to_string(mod.built));
+      const workshop::content_info usermap = workshop::loaded_usermap_content();
+      info.set("usermapHash", usermap.hash);
+      info.set("usermapBuilt", std::to_string(usermap.built));
+      info.set("weaponkits", weapon_kits::full_in_game() ? "1" : "0");
       info.set("rounds_played",
                std::to_string(*game::level::level_rounds_played));
       info.set("shortversion", SHORTVERSION);

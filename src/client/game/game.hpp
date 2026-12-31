@@ -9,12 +9,9 @@
 #include <game/base.hpp>  // IWYU pragma: export
 #include <game/flags.hpp> // IWYU pragma: export
 #include <game/log.hpp>   // IWYU pragma: export
+#include <game/print.hpp> // IWYU pragma: export
 #include <game/ptr.hpp>   // IWYU pragma: export
-
-namespace arxan::detail {
-void set_address_to_call(const void *address);
-extern void *callstack_proxy_addr;
-} // namespace arxan::detail
+#include <game/tac.hpp>   // IWYU pragma: export
 
 namespace game {
 
@@ -28,7 +25,8 @@ bool is_beta();
 const std::filesystem::path &get_data_path();
 const std::filesystem::path &get_game_path();
 const std::filesystem::path &get_boiii_dir_path();
-const std::vector<std::string> &get_registered_dvar_names();
+bool set_game_path(const std::filesystem::path &path);
+std::vector<std::string> get_registered_dvar_names();
 size_t get_registered_dvar_name_count();
 
 } // namespace game

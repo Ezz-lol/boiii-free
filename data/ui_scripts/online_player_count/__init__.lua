@@ -67,6 +67,54 @@ pcall(function()
   Engine.SteamServerBrowser_RequestServers(Enum.SteamServerRequestType.STEAM_SERVER_REQUEST_TYPE_INTERNET)
 end)
 
+if not CoD.horizontalScrollingTextBox_18pt then
+  pcall(require, "ui.uieditor.widgets.horizontalScrollingTextBox_18pt")
+end
+
+local function addArenaServerName(title, menu, controller)
+  local online = title.FE3dTitleNumberGames0
+  if not online or not CoD.horizontalScrollingTextBox_18pt then
+    return
+  end
+
+  local label = CoD.horizontalScrollingTextBox_18pt.new(menu, controller)
+  label.textBox:setTTF("fonts/RefrigeratorDeluxe-Regular.ttf")
+  label.textBox:setAlignment(Enum.LUIAlignment.LUI_ALIGNMENT_LEFT)
+  label:setAlpha(0)
+  title:addElement(label)
+
+  -- The counter and ONLINE clip their children. Keep the name beside them
+  -- and follow the badge when the count or localized text changes width.
+  local function position()
+    local _, top, right, bottom = online:getLocalRect()
+    local center = (top + bottom) / 2
+    label:setLeftRight(true, false, right + 8, right + 388)
+    label:setTopBottom(true, false, center - 9, center + 9)
+  end
+  position()
+  LUI.OverrideFunction_CallOriginalFirst(online, "setLeftRight", position)
+
+  local root = Engine.GetGlobalModel()
+  local nav = Engine.CreateModel(root, "lobbyRoot.lobbyNav")
+  local server = Engine.CreateModel(root, "lobbyRoot.dedicatedServerName")
+  local function refresh()
+    local inArena = not IsLAN() and Engine.GetModelValue(nav) == LobbyData.UITargets.UI_MPLOBBYONLINEARENAGAME.id
+    local name = inArena and Engine.GetModelValue(server) or ""
+    -- Keep UTF-8 bytes intact even on Windows locales that classify them as controls.
+    name = name:gsub("[\1-\31\127]", " "):match("^ *(.-) *$")
+    label.textBox:setText(name)
+    label:setAlpha(name ~= "" and 1 or 0)
+  end
+
+  -- Returning from a match can rebuild the title after both values are set.
+  label:subscribeToModel(nav, refresh, false)
+  label:subscribeToModel(server, refresh, false)
+  refresh()
+  LUI.OverrideFunction_CallOriginalSecond(title, "close", function()
+    label:close()
+  end)
+end
+
 -- Stock FE_3dTitleNumber hides itself (alpha 0) whenever IsLAN(), IsGameLobby(),
 -- or the groupCountsVisible dvar isn't set. Keep it visible online now that
 -- the number behind it is real, but stay hidden in LAN/offline mode.
@@ -76,6 +124,8 @@ if original.FE3dTitleNumberNew then
     if not self or not self.clipsPerState then
       return self
     end
+
+    addArenaServerName(self, menu, controller)
 
     local function forceVisibleClip(hiddenClip)
       return function(...)

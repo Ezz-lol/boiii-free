@@ -13,6 +13,8 @@
 
 #include <utils/hook.hpp>
 
+#include <sstream>
+
 namespace dedicated {
 game::EngineDependentDvar sv_lan_only;
 
@@ -32,9 +34,51 @@ void send_heartbeat() {
 
 namespace command {
 namespace {
-constexpr const char *compatibility_commands[] = {
+constexpr const char *COMPATIBILITY_COMMANDS[] = {
     "ffotdversion",     "bbdisable", "bbenable",
     "bitfieldBBPrints", "bbstart",   "setliveevent"};
+
+game::EngineDependentDvar sv_auto_gametype_settings;
+utils::hook::detour SV_MapRotate_f_hook;
+utils::hook::detour exit_level_hook;
+
+std::string next_rotation_gametype(std::string_view rotation) {
+  std::istringstream tokens{std::string(rotation)};
+  std::string mode;
+  std::string key;
+  std::string value;
+  while (tokens >> key >> value) {
+    if (key == "map") {
+      return mode;
+    }
+    if (key != "gametype" ||
+        value.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                                "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+            std::string::npos) {
+      return {};
+    }
+    mode = value;
+  }
+  return {};
+}
+
+void SV_MapRotate_f_ExecGametypeSettings() {
+  if (sv_auto_gametype_settings.get_bool() &&
+      game::com::Com_SessionMode_IsMode(game::eModes::MULTIPLAYER)) {
+    std::string_view rotation = game::maprotationcurrent().value_or("");
+    if (rotation.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+      rotation = game::maprotation().value_or("");
+    }
+    const std::string mode = next_rotation_gametype(rotation);
+    if (!mode.empty() && mode != game::get_g_gametype().value_or("")) {
+      const std::string cmd = std::format(
+          "exec gamedata/gamesettings/mp/gamesettings_{}.cfg", mode);
+      game::cmd::Cmd_ExecuteSingleCommand(0, game::CONTROLLER_INDEX_FIRST,
+                                          cmd.c_str(), false);
+    }
+  }
+  SV_MapRotate_f_hook.invoke<void>();
+}
 
 void sv_con_tell_f_stub(game::sv::client_s *cl, game::net::svscmd_type type,
                         [[maybe_unused]] const char *fmt,
@@ -44,16 +88,24 @@ void sv_con_tell_f_stub(game::sv::client_s *cl, game::net::svscmd_type type,
 }
 
 void register_server_compatibility_commands() {
-  for (const char *command_name : compatibility_commands) {
+  for (const char *command_name : COMPATIBILITY_COMMANDS) {
     ::command::add_sv(command_name, [](const ::command::params_sv &) {});
   }
 }
 } // namespace
 
-void trigger_map_rotation() {
+void exit_level(game::scr::scriptInstance_t inst) {
+  if (game::get_dvar_string("sv_lobby_mode") == "arena") {
+    const auto skip = game::get_dvar("sv_skip_lobby");
+    if (skip.nonnull() && skip.to_string() == "0") {
+      exit_level_hook.invoke<void>(inst);
+      return;
+    }
+  }
   scheduler::once(
       [] {
-        if (!game::maprotation().value_or("").empty()) {
+        const std::optional<std::string_view> maprotation = game::maprotation();
+        if (maprotation.has_value() && !maprotation.value().empty()) {
           game::sv::SV_MapRotate_f();
           send_heartbeat();
         }
@@ -78,8 +130,14 @@ struct component final : server_component {
     ::command::add("heartbeat", send_heartbeat);
     register_server_compatibility_commands();
 
+    sv_auto_gametype_settings = game::register_dvar_bool(
+        "sv_autoGametypeSettings", true, game::dvarFlags_e::NONE,
+        "Load the MP gametype config for each gametype entry in map rotation");
+    SV_MapRotate_f_hook.create(game::sv::SV_MapRotate_f.get(),
+                               SV_MapRotate_f_ExecGametypeSettings);
+
     // Hook GScr_ExitLevel
-    utils::hook::jump(0x1402D1AA0_g, trigger_map_rotation);
+    exit_level_hook.create(0x1402D1AA0_g, exit_level);
 
     sv_lan_only = game::register_dvar_bool(
         "sv_lanOnly", false, game::dvarFlags_e::NONE, "Don't send heartbeats");

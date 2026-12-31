@@ -35,7 +35,8 @@ bool rate_limited(const game::net::netadr_t &adr) {
   if (adr.type != game::net::netadrtype_t::BOT) {
     const std::chrono::time_point now = std::chrono::steady_clock::now();
 
-    const connect_attempt new_val = {adr.addr, now, 1};
+    const connect_attempt new_val = {
+        .ip = adr.addr, .last_attempt = now, .attempts = 1};
     if (connect_attempts.try_emplace_l(
             adr.addr,
             [now, &adr, &result](auto &v) {
@@ -50,12 +51,10 @@ bool rate_limited(const game::net::netadr_t &adr) {
                 attempt.last_attempt = now;
 
                 if (attempt.attempts > MAX_CONNECT_ATTEMPTS) {
-                  fprintf(
-                      stderr,
-                      "[Security] Rate limited connection from IP 0x%08X (%d "
-                      "attempts)\n",
-                      adr.addr, attempt.attempts);
-                  fflush(stderr);
+                  game::println(game::PrintOutput::STDERR,
+                                "[Security] Rate limited connection from IP "
+                                "0x{:08X} ({} attempts)",
+                                adr.addr, attempt.attempts);
                   result = true;
                 }
               }
@@ -141,7 +140,8 @@ void G_Say_Sanitize(game::level::gentity_s *ent, game::level::gentity_s *target,
 utils::hook::detour SV_DirectConnect_hook;
 void SV_DirectConnect_RateLimited(game::net::netadr_t adr) {
   if (rate_limited(adr)) {
-    fprintf(stderr, "[Security] Rejected connection from rate-limited IP\n");
+    game::println(game::PrintOutput::STDERR,
+                  "[Security] Rejected connection from rate-limited IP\n");
   } else {
     SV_DirectConnect_hook.invoke(adr);
   }
@@ -152,11 +152,11 @@ void SV_LiveRemoveAllClientsFromAddress_RemoveSingle(game::sv::client_s *client,
                                                      const char *reason) {
   // Skip disconnecting other clients from the same IP -
   // just free the disconnected client's slot, and return.
-  game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
-                        game::consoleLabel_e::DEFAULT,
-                        "Client '%s' (%llX) disconnected: %s\n", client->name,
-                        static_cast<unsigned long long>(client->get_xuid()),
-                        reason ? reason : "no reason given");
+  game::com::Com_Printf(
+      game::consoleChannel_e::CHANNEL_DONT_FILTER,
+      game::consoleLabel_e::DEFAULT, "Client '%s' (%llX) disconnected: %s\n",
+      client->get_name(), static_cast<unsigned long long>(client->get_xuid()),
+      reason ? reason : "no reason given");
   game::sv::SV_Live_RemoveClient(client, reason);
 }
 

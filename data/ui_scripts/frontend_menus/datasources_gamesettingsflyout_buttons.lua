@@ -56,6 +56,15 @@ local PostLoadFunc = function(menu, controller)
     end
     GoBack(menu, controller)
   end, false)
+  if Engine.CurrentSessionMode() == Enum.eModes.MODE_ZOMBIES and CoD.ZMMapHasCharacterSelect then
+    local supported = CoD.ZMMapHasCharacterSelect()
+    menu:subscribeToModel(Engine.CreateModel(Engine.GetGlobalModel(), "MapVote.mapVoteMapNext"), function()
+      if CoD.ZMMapHasCharacterSelect() ~= supported then
+        supported = not supported
+        menu.Options:updateDataSource()
+      end
+    end, false)
+  end
 end
 
 DataSources.GameSettingsFlyoutButtonsCustom = DataSourceHelpers.ListSetup(
@@ -83,6 +92,37 @@ DataSources.GameSettingsFlyoutButtonsCustom = DataSourceHelpers.ListSetup(
         action = OpenEditGameRules,
       },
     }
+    if Engine.CurrentSessionMode() == Enum.eModes.MODE_ZOMBIES then
+      buttonDefinitions = {
+        { optionDisplay = "MENU_SETUP_BOTS_CAPS", customId = "btnSetupBots", action = OpenBotSettings },
+      }
+      if CoD.ZMMapHasCharacterSelect and CoD.ZMMapHasCharacterSelect() then
+        table.insert(buttonDefinitions, 1, {
+          optionDisplay = "CHOOSE CHARACTER",
+          customId = "btnZMCharacterSelect",
+          action = function(menu, element, controller)
+            CoD.ZMOpenCharacterSelect(menu, controller)
+          end,
+        })
+      end
+      local kitsEnabled = Engine.DvarInt(nil, "sv_weaponkits") == 1
+      local kitsLabel = "WEAPON KITS: OFF"
+      if kitsEnabled then
+        kitsLabel = "WEAPON KITS: ON"
+      end
+      table.insert(buttonDefinitions, {
+        optionDisplay = kitsLabel,
+        customId = "btnWeaponKits",
+        action = function(menu, element, controller)
+          if kitsEnabled then
+            Engine.SetDvar("sv_weaponkits", 0)
+          else
+            Engine.SetDvar("sv_weaponkits", 1)
+          end
+          menu.Options:updateDataSource()
+        end,
+      })
+    end
     -- if CoD.isPC and IsServerBrowserEnabled() then
     -- table.insert( buttonDefinitions, {
     -- optionDisplay = "PLATFORM_SERVER_SETTINGS_CAPS",

@@ -1,13 +1,17 @@
 #include <std_include.hpp>
 
+#include "game/impl/db/db.hpp"
 #include "script.hpp"
 
+#include <component/command.hpp>
 #include <component/dump.hpp>
 #include <component/game_event.hpp>
 #include <component/gsc/compiler/compiler.hpp>
 #include <component/gsc/func/replacefunc.hpp>
-#include <component/mod_previews.hpp>
+#include <component/lua/mod_previews.hpp>
+#include <component/mod_stack.hpp>
 #include <component/scheduler.hpp>
+#include <component/script_error.hpp>
 #include <loader/component_loader.hpp>
 
 #include <game/utils.hpp>
@@ -18,6 +22,7 @@
 
 #include <utils/compression.hpp>
 #include <utils/concurrency.hpp>
+#include <utils/cryptography.hpp>
 #include <utils/hook.hpp>
 #include <utils/io.hpp>
 #include <utils/memory.hpp>
@@ -57,12 +62,16 @@ template <> struct hash<TreeDirectory> {
 
 namespace script {
 
-void print_script_log(const char *message) {
+void print_asset_log(const std::string_view &message) {
   game::com::Com_Printf(consoleChannel_e::CHANNEL_DONT_FILTER,
-                        game::consoleLabel_e::DEFAULT, "%s\n", message);
-  fprintf(stderr, "%s\n", message);
-  fflush(stderr);
+                        game::consoleLabel_e::DEFAULT, "%s\n", message.data());
   game::trace("{}", message);
+  if (game::is_server()) {
+    std::istringstream lines{std::string{message}};
+    for (std::string line; std::getline(lines, line);) {
+      game::G_LogPrintf("%s\n", game::I_CleanStr(line.data()));
+    }
+  }
 }
 
 utils::hook::detour db_find_x_asset_header_hook;
@@ -70,7 +79,7 @@ utils::hook::detour db_find_x_asset_header_hook;
 static utils::memory::allocator allocator;
 
 static loadedScriptMap_t loaded_scripts;
-static loadedRawFileMap_t loaded_rawfiles;
+static loadedAssetMap_t loaded_assets;
 static scriptHashNameMap_t script_hash_names;
 static scriptSourceMap_t script_sources;
 static scriptGdbMap_t script_gdbs;
@@ -81,8 +90,7 @@ std::string normalize_script_name(std::string script_name) {
   if (start != std::string::npos && end != std::string::npos &&
       end > start + 1) {
     const std::string inner = script_name.substr(start + 1, end - start - 1);
-    if (inner.find('/') != std::string::npos ||
-        inner.find('\\') != std::string::npos) {
+    if (inner.contains('/') || inner.contains('\\')) {
       script_name = inner;
     }
   }
@@ -388,7 +396,7 @@ void apply_pending_detours() {
             d.target_script.c_str(), d.target_func.c_str(), d.target_params,
             d.replace_script.c_str(), d.replace_func.c_str(), d.replace_params,
             reason.c_str());
-        print_script_log(err);
+        print_asset_log(err);
       }
     }
 
@@ -435,7 +443,7 @@ void print_loading_script(const std::string &name) {
   const char *log =
       utils::string::va("Loading %s%s'%s'", type, type[0] == NULL ? "" : " ",
                         script_path(name).c_str());
-  print_script_log(log);
+  print_asset_log(log);
 }
 
 void load_script(const std::string &name, const std::string &data) {
@@ -447,7 +455,7 @@ void load_script(const std::string &name, const std::string &data) {
   if (!is_gsc && !is_csc) {
     const char *err = utils::string::va(
         "Script '%s' failed to load due to invalid suffix.", name.data());
-    print_script_log(err);
+    print_asset_log(err);
     return;
   }
 
@@ -457,7 +465,7 @@ void load_script(const std::string &name, const std::string &data) {
     if (base_name.empty()) {
       const char *err = utils::string::va(
           "Script '%s' failed to load due to invalid name.", name.data());
-      print_script_log(err);
+      print_asset_log(err);
       return;
     }
 
@@ -474,9 +482,14 @@ void load_script(const std::string &name, const std::string &data) {
     const char *log =
         utils::string::va("Loaded script '%s' (size %llu bytes)",
                           script_path(name).c_str(), parse_tree->len);
-    print_script_log(log);
+    print_asset_log(log);
   }
 }
+
+// ".csc" or ".gsc"
+constexpr std::string_view GSC_EXT = ".gsc";
+constexpr std::string_view CSC_EXT = ".csc";
+constexpr auto SCRIPT_EXT_LEN = GSC_EXT.size();
 
 void load_script_file(std::string &data,
                       const std::filesystem::path &script_file,
@@ -502,9 +515,9 @@ void load_script_file(std::string &data,
 
         const char *log = utils::string::va(
             "Compiling %s script '%s'", script_type, script_path(name).c_str());
-        print_script_log(log);
+        print_asset_log(log);
         const scriptInstance_t inst =
-            is_csc ? SCRIPTINSTANCE_CLIENT : SCRIPTINSTANCE_SERVER;
+            is_csc ? scriptInstance_t::CLIENT : scriptInstance_t::SERVER;
         gsc::compiler::compile_result result =
             gsc::compiler::compile(inst, cleaned_source, name);
         if (result.success) {
@@ -551,9 +564,11 @@ void load_script_file(std::string &data,
           // Register replacefunc entries as pending detours
           if (!result.replacefuncs.empty()) {
             std::string replace_base = name;
-            if (utils::string::ends_with(replace_base, ".gsc") ||
-                utils::string::ends_with(replace_base, ".csc"))
-              replace_base = replace_base.substr(0, replace_base.size() - 4);
+            if (utils::string::ends_with(replace_base, GSC_EXT) ||
+                utils::string::ends_with(replace_base, CSC_EXT)) {
+              replace_base =
+                  replace_base.substr(0, replace_base.size() - SCRIPT_EXT_LEN);
+            }
 
             for (gsc::compiler::replacefunc_entry &rf : result.replacefuncs) {
               const std::string replace_script =
@@ -576,38 +591,38 @@ void load_script_file(std::string &data,
           const char *err_header = utils::string::va(
               "^1*********************%s COMPILE ERROR*********************",
               script_type);
-          print_script_log(err_header);
+          print_asset_log(err_header);
           for (const gsc::compiler::compile_error &err : result.errors) {
             const char *file_log =
                 utils::string::va("^1  File:    ^5%s", err.file.data());
-            print_script_log(file_log);
+            print_asset_log(file_log);
             if (err.line > 0) {
               const char *line_column_log = utils::string::va(
                   "^1  Line:    ^2%d^7, ^1Column: ^2%d", err.line, err.column);
-              print_script_log(line_column_log);
+              print_asset_log(line_column_log);
               std::string src_line = source_line_at(data, err.line);
               if (!src_line.empty()) {
                 const char *src_log =
                     utils::string::va("^1  Source:  ^7%s", src_line.data());
-                print_script_log(src_log);
+                print_asset_log(src_log);
               }
             }
             const char *error_log =
                 utils::string::va("^1  Error:   ^1%s", err.message.data());
-            print_script_log(error_log);
+            print_asset_log(error_log);
             const char *footer_p1_log =
                 utils::string::va("^1------------------------------------------"
                                   "------------------");
-            print_script_log(footer_p1_log);
+            print_asset_log(footer_p1_log);
           }
-          print_script_log(utils::string::va(
+          print_asset_log(utils::string::va(
               "^1  Result:  ^7%s",
               name.starts_with("scripts/")
                   ? "script not loaded, the game's original script is used"
                   : "script not loaded, the map continues without it"));
           const char *footer_p2_log = utils::string::va(
               "^1************************************************************");
-          print_script_log(footer_p2_log);
+          print_asset_log(footer_p2_log);
         }
       }
     }
@@ -623,11 +638,11 @@ struct queued_script {
 static std::vector<queued_script> execution_queue;
 
 bool is_script_file_name(const std::string_view &name) {
-  return name.ends_with(".gsc") || name.ends_with(".csc");
+  return name.ends_with(GSC_EXT) || name.ends_with(".csc");
 }
 
 void queue_script_execution(const std::string &name) {
-  const bool is_csc = name.ends_with(".csc");
+  const bool is_csc = name.ends_with(CSC_EXT);
   if (!is_script_file_name(name) || (is_csc && !is_client()) ||
       name.size() <= 4 || get_loaded_script(name) == nullptr) {
     return;
@@ -636,28 +651,28 @@ void queue_script_execution(const std::string &name) {
   execution_queue.push_back(
       {.name = name,
        .base_name = name.substr(0, name.size() - 4),
-       .inst = is_csc ? SCRIPTINSTANCE_CLIENT : SCRIPTINSTANCE_SERVER});
+       .inst = is_csc ? scriptInstance_t::CLIENT : scriptInstance_t::SERVER});
 }
 
 std::optional<std::string> find_missing_include(const queued_script &script) {
   const ScriptParseTree *tree = get_loaded_script(script.name);
-  if (tree == nullptr || tree->buffer == nullptr) {
-    return std::nullopt;
-  }
-
-  const char *extension =
-      script.inst == SCRIPTINSTANCE_CLIENT ? ".csc" : ".gsc";
-  const char *base = reinterpret_cast<const char *>(tree->buffer);
-  for (const uint32_t offset : tree->buffer->includes()) {
-    if (offset >= tree->len) {
-      continue;
-    }
-    std::string name(base + offset, strnlen(base + offset, tree->len - offset));
-    if (!name.empty() &&
-        db::xasset::DB_FindXAssetHeader(XAssetType::SCRIPTPARSETREE,
-                                        (name + extension).c_str(), false, 0)
-                .scriptParseTree == nullptr) {
-      return std::move(name);
+  if (tree != nullptr && tree->buffer != nullptr) {
+    const std::string_view &extension =
+        script.inst == scriptInstance_t::CLIENT ? CSC_EXT : GSC_EXT;
+    const char *base = reinterpret_cast<const char *>(tree->buffer);
+    for (const uint32_t offset : tree->buffer->includes()) {
+      if (offset < tree->len) {
+        std::string basename(base + offset,
+                             strnlen(base + offset, tree->len - offset));
+        if (!basename.empty()) {
+          const std::string name = std::format("{}{}", basename, extension);
+          if (db::xasset::DB_FindXAssetHeader(XAssetType::SCRIPTPARSETREE,
+                                              name.c_str(), false, 0)
+                  .scriptParseTree == nullptr) {
+            return std::move(basename);
+          }
+        }
+      }
     }
   }
   return std::nullopt;
@@ -665,7 +680,7 @@ std::optional<std::string> find_missing_include(const queued_script &script) {
 
 void execute_queued_script(const queued_script &script) {
   if (const std::optional<std::string> missing = find_missing_include(script)) {
-    print_script_log(utils::string::va(
+    print_asset_log(utils::string::va(
         "Skipped script '%s' because it needs '%s', which this game mode does "
         "not have",
         script_path(script.name).c_str(), missing->c_str()));
@@ -674,24 +689,24 @@ void execute_queued_script(const queued_script &script) {
 
   scr::Scr_LoadScript(script.inst, script.base_name.data());
 
-  print_script_log(utils::string::va("Loaded script '%s' into the VM",
-                                     script_path(script.name).c_str()));
+  print_asset_log(utils::string::va("Loaded script '%s' into the VM",
+                                    script_path(script.name).c_str()));
 
   objFileInfo_t *obj = get_obj_by_name(script.inst, script.name);
   if (obj != nullptr) {
-    script_sources.modify_if(script.name,
-                             [&](scriptSourceMap_t::value_type &v) {
-                               char *src = v.second.data();
-                               obj->debugInfo.source = src;
-                               obj->debugInfo.gdb = nullptr;
-                               obj->debugInfo.sourceLen = v.second.size();
-                               for (size_t i = 0; i < v.second.size(); ++i) {
-                                 char *c = &src[i];
-                                 if (*c == '\n' || *c == '\r') {
-                                   *c = '\0';
-                                 }
-                               }
-                             });
+    script_sources.modify_if(
+        script.name, [&](scriptSourceMap_t::value_type &v) {
+          char *src = v.second.data();
+          obj->debugInfo.source = src;
+          obj->debugInfo.gdb = nullptr;
+          obj->debugInfo.sourceLen = static_cast<int32_t>(v.second.size());
+          for (size_t i = 0; i < v.second.size(); ++i) {
+            char *c = &src[i];
+            if (*c == '\n' || *c == '\r') {
+              *c = '\0';
+            }
+          }
+        });
   }
 }
 
@@ -738,7 +753,7 @@ void load_scripts_directory(
       std::string name = script.generic_string();
       const std::string appdata_path = (get_data_path() / "").generic_string();
       const std::string host_path =
-          (utils::nt::library{}.get_folder() / "boiii/").generic_string();
+          (game::get_game_path() / "boiii/").generic_string();
 
       size_t i = name.find(appdata_path);
       if (i != std::string::npos) {
@@ -961,6 +976,11 @@ void load_scripts() {
   load_tree("scripts", false);
   // The "custom_scripts" tree is for new scripts we must execute
   load_tree("custom_scripts", true);
+  for (const auto &[name, data] : mod_stack::script_copies()) {
+    print_loading_script(name);
+    load_script(name, data);
+    queue_script_execution(name);
+  }
 }
 
 void load_rawfile_buf(const std::string &name, const std::string &data) {
@@ -971,18 +991,17 @@ void load_rawfile_buf(const std::string &name, const std::string &data) {
      access the freed memory, even after shutdown.
 
      This also means that we can never replace an overridden asset in the
-     `loaded_rawfiles`, even where it has been modified or should be overriden
+     `loaded_assets`, even where it has been modified or should be overriden
      by a mod-specific or map-specific script.
 
      TODO: find the correct point of engine execution to free these assets and
      hook it accordingly.
   */
 
-  if (!loaded_rawfiles.if_contains(
-          name,
-          []([[maybe_unused]] const loadedRawFileMap_t::value_type &) {})) {
+  if (!loaded_assets.if_contains(
+          name, []([[maybe_unused]] const loadedAssetMap_t::value_type &) {})) {
     RawFile *raw_file = reinterpret_cast<RawFile *>(
-        db::xasset::pool::DB_AssetPoolAlloc(XAssetType::RAWFILE));
+        db::xasset::pool::DB_AssetPoolAlloc_Impl(XAssetType::RAWFILE));
     char *rawfile_name = reinterpret_cast<char *>(malloc(name.size() + 1));
     strscpy(rawfile_name, name.data(), name.size() + 1);
     raw_file->name = rawfile_name;
@@ -990,12 +1009,31 @@ void load_rawfile_buf(const std::string &name, const std::string &data) {
     memcpy(raw_file->buffer, data.data(), data.length());
     raw_file->len = data.length();
 
-    while (loaded_rawfiles.try_emplace_l(
-        name,
-        [&](loadedRawFileMap_t::value_type &v) { v.second = raw_file; })) {
+    while (
+        loaded_assets.try_emplace_l(name, [&](loadedAssetMap_t::value_type &v) {
+          v.second.type = XAssetType::RAWFILE;
+          v.second.header.rawfile = raw_file;
+        })) {
     }
-    print_script_log(utils::string::va("Loaded rawfile '%s' (size %llu bytes)",
-                                       name.data(), raw_file->len));
+    print_asset_log(utils::string::va("Loaded rawfile '%s' (size %llu bytes)",
+                                      name.data(), raw_file->len));
+  }
+}
+
+void load_stringtable_buf(const std::string &name, const std::string &data) {
+
+  using namespace game::ddl;
+  if (!loaded_assets.if_contains(
+          name, []([[maybe_unused]] const loadedAssetMap_t::value_type &) {})) {
+    StringTable *table = new StringTable(name, data);
+
+    while (
+        loaded_assets.try_emplace_l(name, [&](loadedAssetMap_t::value_type &v) {
+          v.second.type = XAssetType::STRINGTABLE;
+          v.second.header.stringTable = table;
+        })) {
+    }
+    print_asset_log(utils::string::va("Loaded stringtable '%s'", name.data()));
   }
 }
 
@@ -1003,8 +1041,8 @@ constexpr uint8_t HKS_LUA_BYTECODE_MAGIC[8] = {'\x1b', 'L',    'u',    'a',
                                                'Q',    '\x0e', '\x01', '\x04'};
 bool lua_bytecode(std::string &data) {
   return data.size() > std::size(HKS_LUA_BYTECODE_MAGIC) &&
-         !memcmp(HKS_LUA_BYTECODE_MAGIC, data.data(),
-                 std::size(HKS_LUA_BYTECODE_MAGIC));
+         memcmp(HKS_LUA_BYTECODE_MAGIC, data.data(),
+                std::size(HKS_LUA_BYTECODE_MAGIC)) == 0;
 }
 
 int write_lua_bytecode([[maybe_unused]] hksc_State *state, const void *data,
@@ -1031,8 +1069,8 @@ bool compile_lua(std::string &data, const std::filesystem::path &script_file,
   settings.compilersettings.ignore_debug = 1;
 
   hksc_State *state = hksI_newstate(&settings);
-  if (!state) {
-    print_script_log(utils::string::va(
+  if (state == nullptr) {
+    print_asset_log(utils::string::va(
         "Failed to compile Lua rawfile '%s': out of memory", name.data()));
     return false;
   }
@@ -1042,18 +1080,18 @@ bool compile_lua(std::string &data, const std::filesystem::path &script_file,
   const int status =
       hksI_parser_buffer(state, data.data(), data.size(), source.data(),
                          dump_lua_bytecode, &bytecode);
-  if (status) {
+  if (status != 0) {
     const char *error = lua_geterror(state);
-    print_script_log(
+    print_asset_log(
         utils::string::va("Failed to compile Lua rawfile '%s': %s", name.data(),
-                          error ? error : "unknown compiler error"));
+                          error == nullptr ? "unknown compiler error" : error));
     hksI_close(state);
     return false;
   }
 
   hksI_close(state);
   if (!lua_bytecode(bytecode)) {
-    print_script_log(utils::string::va(
+    print_asset_log(utils::string::va(
         "Failed to compile Lua rawfile '%s': invalid bytecode", name.data()));
     return false;
   }
@@ -1062,71 +1100,84 @@ bool compile_lua(std::string &data, const std::filesystem::path &script_file,
   return true;
 }
 
-void load_rawfile_file(std::string &data,
-                       const std::filesystem::path &script_file,
-                       const std::string &name) {
-  if (!name.ends_with(".lua") || lua_bytecode(data) ||
-      compile_lua(data, script_file, name)) {
+void load_asset_file(std::string &data,
+                     const std::filesystem::path &script_file,
+                     const std::string &name) {
+  const std::string ext = script_file.extension().generic_string();
+
+  if (ext == ".csv") {
+    load_stringtable_buf(name, data);
+  } else if (!name.ends_with(".lua") || lua_bytecode(data) ||
+             compile_lua(data, script_file, name)) {
     print_loading_script(name);
     load_rawfile_buf(name, data);
   }
 }
 
-void load_rawfiles_directory(
+bool is_never_an_asset(const std::filesystem::path &file) {
+  static const std::unordered_set<std::string> extensions = {
+      ".zip", ".7z",  ".rar",  ".gz",   ".tar", ".exe", ".dll",
+      ".pdb", ".log", ".dmp",  ".bak",  ".old", ".tmp", ".md",
+      ".gsc", ".csc", ".gscc", ".cscc", ".ini", ".url", ".lnk"};
+  return extensions.contains(
+      utils::string::to_lower(file.extension().generic_string()));
+}
+
+void load_assets_directory(
     const std::string &script_dir, const bool recurse,
     const std::optional<std::string_view> strip_base = std::nullopt) {
   if (utils::io::directory_exists(script_dir)) {
     std::vector<std::filesystem::path> scripts =
         utils::io::list_files(script_dir, recurse, false);
 
-    const auto load_dir_file_cb =
-        [strip_base](const std::filesystem::path &script) {
-          std::string data;
-          if (!std::filesystem::is_directory(script) &&
-              utils::io::read_file(script, &data)) {
+    const auto load_dir_file_cb = [strip_base](
+                                      const std::filesystem::path &script) {
+      std::string data;
+      if (!std::filesystem::is_directory(script) &&
+          !is_never_an_asset(script) && utils::io::read_file(script, &data)) {
 
-            std::string name = script.generic_string();
-            const std::string appdata_path =
-                (get_data_path() / "").generic_string();
-            const std::string host_path =
-                (utils::nt::library{}.get_folder() / "boiii/").generic_string();
+        std::string name = script.generic_string();
+        const std::string appdata_path =
+            (get_data_path() / "").generic_string();
+        const std::string host_path =
+            (game::get_game_path() / "boiii/").generic_string();
 
-            size_t i = name.find(appdata_path);
-            if (i != std::string::npos) {
-              name.erase(0, i + appdata_path.length());
-            }
+        size_t i = name.find(appdata_path);
+        if (i != std::string::npos) {
+          name.erase(0, i + appdata_path.length());
+        }
 
-            i = name.find(host_path);
-            if (i != std::string::npos) {
-              name.erase(0, i + host_path.length());
-            }
-            if (strip_base.has_value()) {
-              std::vector<std::string_view> name_parts =
-                  utils::string::split(std::string_view(name), '/');
-              if (name_parts[0] == strip_base.value()) {
-                name_parts.erase(name_parts.begin());
-                name = utils::string::join(name_parts, "/");
-              }
-            }
-
-            load_rawfile_file(data, script, name);
+        i = name.find(host_path);
+        if (i != std::string::npos) {
+          name.erase(0, i + host_path.length());
+        }
+        if (strip_base.has_value()) {
+          std::vector<std::string_view> name_parts =
+              utils::string::split(std::string_view(name), '/');
+          if (name_parts[0] == strip_base.value()) {
+            name_parts.erase(name_parts.begin());
+            name = utils::string::join(name_parts, "/");
           }
-        };
+        }
+
+        load_asset_file(data, script, name);
+      }
+    };
 
     std::for_each(std::execution::par, scripts.begin(), scripts.end(),
                   load_dir_file_cb);
   }
 }
 
-void load_rawfiles_directory_from_trees(const TreeDirectory &dir) {
-  load_rawfiles_directory((get_data_path() / dir.path).string(),
-                          dir.load_recursively, dir.strip_base);
-  load_rawfiles_directory((get_boiii_dir_path() / dir.path).string(),
-                          dir.load_recursively, dir.strip_base);
+void load_assets_directory_from_trees(const TreeDirectory &dir) {
+  load_assets_directory((get_data_path() / dir.path).string(),
+                        dir.load_recursively, dir.strip_base);
+  load_assets_directory((get_boiii_dir_path() / dir.path).string(),
+                        dir.load_recursively, dir.strip_base);
 }
 
 static std::mutex script_load_mutex;
-void load_rawfiles() {
+void load_assets() {
   std::scoped_lock lock(script_load_mutex);
 
   const utils::nt::library host{};
@@ -1210,15 +1261,14 @@ void load_rawfiles() {
                               map_override_directories.end());
 
   std::for_each(std::execution::par, applicable_tree_dirs.begin(),
-                applicable_tree_dirs.end(), load_rawfiles_directory_from_trees);
+                applicable_tree_dirs.end(), load_assets_directory_from_trees);
 }
 
-RawFile *get_loaded_rawfile(const std::string &name) {
+XAsset get_loaded_asset(const std::string &name) {
   std::scoped_lock script_load_lock(script_load_mutex);
-  RawFile *result = nullptr;
-  loaded_rawfiles.if_contains(
-      name,
-      [&](const loadedRawFileMap_t::value_type &v) { result = v.second; });
+  XAsset result{};
+  loaded_assets.if_contains(
+      name, [&](const loadedAssetMap_t::value_type &v) { result = v.second; });
   return result;
 }
 
@@ -1227,8 +1277,7 @@ XAssetHeader DB_FindXAssetHeader_TryOverride(const XAssetType type,
                                              const bool error_if_missing,
                                              const int32_t wait_time) {
   XAssetHeader result{.rawfile = nullptr};
-  // Check our loaded scripts first to avoid "Could not find scriptparsetree"
-  // spam
+  // Check our loaded assets first to attempt override or custom script load
   if (name != nullptr && name[0] != NULL) {
     switch (type) {
     case XAssetType::SCRIPTPARSETREE: {
@@ -1236,9 +1285,14 @@ XAssetHeader DB_FindXAssetHeader_TryOverride(const XAssetType type,
       break;
     }
     case XAssetType::RAWFILE: {
-      result.rawfile = get_loaded_rawfile(name);
+      result.rawfile = get_loaded_asset(name).header.rawfile;
       break;
     }
+    case XAssetType::STRINGTABLE: {
+      result.stringTable = get_loaded_asset(name).header.stringTable;
+      break;
+    }
+
     case XAssetType::IMAGE: {
       result.image = mod_previews::find_image(name);
       break;
@@ -1260,16 +1314,50 @@ XAssetHeader DB_FindXAssetHeader_TryOverride(const XAssetType type,
   return result;
 }
 
+void free_loaded_assets() {
+  // Collect keys first so we don't invalidate iterators while traversing.
+  std::vector<std::string> keys_to_erase;
+  loaded_assets.for_each(
+      [&keys_to_erase](const loadedAssetMap_t::value_type &v) {
+        switch (v.second.type) {
+        case XAssetType::STRINGTABLE: {
+          keys_to_erase.push_back(v.first);
+          break;
+        }
+        default: {
+          break;
+        }
+        }
+      });
+
+  for (const std::string &key : keys_to_erase) {
+    loaded_assets.erase_if(key, [](loadedAssetMap_t::value_type &v) {
+      switch (v.second.type) {
+      case XAssetType::STRINGTABLE: {
+        delete v.second.header.stringTable;
+        v.second.header.stringTable = nullptr;
+        return true;
+      }
+      default: {
+        return false;
+      }
+      }
+    });
+  }
+}
+
 void clear_script_memory() {
   std::scoped_lock lock(script_load_mutex);
 
+  free_loaded_assets();
   execution_queue.clear();
   loaded_scripts.clear();
   script_gdbs.clear();
   script_hash_names.clear();
   script_sources.clear();
-  pending_detours.access(
-      [](auto &pending_detours) { pending_detours.clear(); });
+  pending_detours.access([](std::vector<pending_detour> &pending_detours) {
+    pending_detours.clear();
+  });
   allocator.clear();
 }
 
@@ -1277,24 +1365,36 @@ void rebuild_script_gdb() {
   const std::filesystem::path scriptgdb_archive_path =
       get_game_path() / "zone" / "scriptgdb.zip";
 
-  if (std::filesystem::exists(scriptgdb_archive_path)) {
+  std::error_code ec;
+  if (std::filesystem::exists(scriptgdb_archive_path, ec)) {
     const std::string data = utils::io::read_file(scriptgdb_archive_path);
     try {
       const std::unordered_map<std::string, std::vector<uint8_t>>
           existing_entries = utils::compression::zip::extract(data);
+      if (std::ranges::all_of(script_gdbs, [&](const auto &gdb) {
+            const auto existing = existing_entries.find(gdb.first);
+            return existing != existing_entries.end() &&
+                   existing->second == gdb.second;
+          })) {
+        return;
+      }
       for (const auto &[key, value] : existing_entries) {
         if (!script_gdbs.contains(key)) {
-          script_gdbs[key] = std::move(value);
+          script_gdbs[key] = value;
         }
       }
     } catch (...) {
     }
-    std::filesystem::remove(scriptgdb_archive_path);
+    std::filesystem::remove(scriptgdb_archive_path, ec);
   }
 
-  utils::compression::zip::write_file(
-      scriptgdb_archive_path,
-      std::vector(script_gdbs.begin(), script_gdbs.end()));
+  try {
+    utils::compression::zip::write_file(
+        scriptgdb_archive_path,
+        std::vector(script_gdbs.begin(), script_gdbs.end()));
+  } catch (const std::exception &e) {
+    game::println("[Script] Could not write scriptgdb.zip: {}", e.what());
+  }
 }
 
 int32_t CG_TestServerScriptChecksum_AlwaysMatch() { return 1; }
@@ -1326,7 +1426,7 @@ void load_global_hash_table() {
         }
         const char *log = utils::string::va("Loaded %zu hash names from '%s'",
                                             count, path.string().c_str());
-        print_script_log(log);
+        print_asset_log(log);
         return true;
       }
 
@@ -1337,8 +1437,8 @@ void load_global_hash_table() {
     const std::filesystem::path appdata =
         get_data_path() / "lookup_tables" / "hash_names.txt";
     if (!try_load(appdata)) {
-      const std::filesystem::path host = utils::nt::library{}.get_folder() /
-                                         "boiii" / "data" / "lookup_tables" /
+      const std::filesystem::path host = game::get_game_path() / "boiii" /
+                                         "data" / "lookup_tables" /
                                          "hash_names.txt";
       try_load(host);
     }
@@ -1350,30 +1450,29 @@ void begin_load_scripts_stub(scriptInstance_t inst, int32_t user) {
 
   scr::Scr_BeginLoadScripts(inst, user);
 
-  if (!com::Com_IsInGame() || com::Com_IsRunningUILevel()) {
-    return;
-  }
+  if (com::Com_IsInGame()) {
+    {
+      std::scoped_lock lock(script_load_mutex);
+      execution_queue.clear();
+      load_scripts();
+      rebuild_script_gdb();
+    }
 
-  {
+    for (const queued_script &script : execution_queue) {
+      execute_queued_script(script);
+    }
+
     std::scoped_lock lock(script_load_mutex);
-    execution_queue.clear();
-    load_scripts();
-    rebuild_script_gdb();
-  }
-
-  for (const queued_script &script : execution_queue) {
-    execute_queued_script(script);
-  }
-
-  std::scoped_lock lock(script_load_mutex);
-  if (!pending_detours.access<bool>(
-          [](auto &pending_detours) { return pending_detours.empty(); })) {
-    apply_pending_detours();
+    if (!pending_detours.access<bool>(
+            [](const std::vector<pending_detour> &pending_detours) {
+              return pending_detours.empty();
+            })) {
+      apply_pending_detours();
+    }
   }
 }
 
 std::string resolve_hash(ScrVarCanonicalName_t hash) {
-
   std::optional<std::string> result;
   script_hash_names.if_contains(
       hash, [&result](const scriptHashNameMap_t::value_type &v) {
@@ -1462,13 +1561,124 @@ const uint8_t *containing_function(const scriptInstance_t inst,
   return reinterpret_cast<const uint8_t *>(info->activeVersion) + item->address;
 }
 
+} // namespace
+
 std::string function_name(const scriptInstance_t inst, const uint8_t *pos) {
   const GSC_EXPORT_ITEM *item = containing_export(inst, pos);
   return item == nullptr ? std::string{}
                          : std::format("{}::{}", resolve_hash(item->name_space),
                                        resolve_hash(item->name));
 }
-} // namespace
+
+std::map<std::string, std::string> script_hashes() {
+  std::map<std::string, std::string> hashes;
+  for_each_loaded_script([&](const ScriptParseTree &script) {
+    hashes[script.name] = utils::cryptography::sha1::compute(
+        reinterpret_cast<const uint8_t *>(script.buffer), script.len, true);
+  });
+  return hashes;
+}
+
+std::string combined_hash(const std::map<std::string, std::string> &hashes) {
+  std::string all;
+  for (const auto &[name, hash] : hashes) {
+    all += name + hash;
+  }
+  return utils::cryptography::sha1::compute(all, true).substr(0, 12);
+}
+
+std::string scripts_identifier() {
+  const auto hashes = script_hashes();
+  return hashes.empty() ? "no custom scripts" : combined_hash(hashes);
+}
+
+void print_script_hashes() {
+  const auto hashes = script_hashes();
+  for (const auto &[name, hash] : hashes) {
+    game::println("{}  {}", hash, script_path(name));
+  }
+  game::println("{} custom scripts, identifier {}", hashes.size(),
+                combined_hash(hashes));
+}
+
+std::optional<variable_usage> get_variable_usage(const scriptInstance_t inst) {
+  const volatile var::ScrVar_t *vars =
+      vm::gScrVarGlob->instance[+inst].scriptVariables;
+  if (!vars || !vm::gScrVarPub->instance[+inst].bInited) {
+    return std::nullopt;
+  }
+
+  variable_usage usage{};
+  for (uint32_t i = 1; i < var::SCRIPTVARIABLE_POOL_SIZE.instance[+inst]; ++i) {
+    const var::ScrVarType type = vars[i].value.type;
+    usage.used += type != var::ScrVarType::FREE;
+    usage.threads += type >= var::ScrVarType::THREAD &&
+                     type <= var::ScrVarType::CHILD_THREAD;
+  }
+  return usage;
+}
+
+uint32_t count_free_nodes(const uint32_t node, const uint32_t size) {
+  if (!node) {
+    return 0;
+  }
+  const volatile mt::MemoryNode &entry =
+      mt::gScrMemTreeServerNodes->nodes[node];
+  return size + count_free_nodes(entry.prev, size) +
+         count_free_nodes(entry.next, size);
+}
+
+uint32_t count_free_nodes() {
+  const sys::ScopedCriticalSection lock(
+      sys::CriticalSection::MEMORY_TREE,
+      sys::ScopedCriticalSection::ScopedCriticalSectionType::NORMAL);
+  uint32_t free_nodes = 0;
+  for (uint32_t i = 0; i < mt::GSCR_MEMORY_TREE_SERVER_HEAD_POOL_LEN; ++i) {
+    free_nodes += count_free_nodes(mt::gScrMemTreeServerHead->head[i], 1u << i);
+  }
+  return free_nodes;
+}
+
+void print_script_usage() {
+  const auto usage = get_variable_usage(scriptInstance_t::SERVER);
+  if (!server_running() || !usage) {
+    game::println("script VM is not running");
+    return;
+  }
+
+  constexpr uint32_t limit = var::SCRIPTVARIABLE_POOL_SIZE.server;
+  std::string text =
+      std::format("script variables used: {} / {}\n", usage->used, limit);
+  if (is_server()) {
+    text += std::format("max script variables used {} / {}\n",
+                        *var::max_script_variables, limit);
+  }
+  text += std::format("num script threads: {}\nstringlist has {} free nodes",
+                      usage->threads, count_free_nodes());
+  if (PROCESS_MEMORY_COUNTERS counters{.cb = sizeof(counters)};
+      GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
+    constexpr double mb = 1024.0 * 1024.0;
+    text += std::format("\nram: {:.1f} MB\npeak ram: {:.1f} MB",
+                        counters.WorkingSetSize / mb,
+                        counters.PeakWorkingSetSize / mb);
+  }
+  game::println("{}", text);
+}
+
+std::string callstack_text(scriptInstance_t inst) {
+  std::string text;
+  for (const script_frame &frame : get_script_frames(inst)) {
+    if (frame.file.empty()) {
+      continue;
+    }
+    text += frame.function.empty() ? frame.file : frame.function;
+    if (frame.line >= 0) {
+      text += std::format(" ({}:{})", frame.file, frame.line);
+    }
+    text += '\n';
+  }
+  return text;
+}
 
 std::vector<script_frame> get_script_frames(scriptInstance_t inst,
                                             const uint8_t *pos) {
@@ -1477,12 +1687,12 @@ std::vector<script_frame> get_script_frames(scriptInstance_t inst,
   }
 
   std::vector<uint8_t *> positions;
-  positions.emplace_back(pos ? const_cast<uint8_t *>(pos)
-                             : vm::gFs->instance[inst].pos);
-  for (int32_t stack_idx = vm::gScrVmPub->instance[inst].function_count - 1;
+  positions.emplace_back(pos == nullptr ? vm::gFs->instance[+inst].pos
+                                        : const_cast<uint8_t *>(pos));
+  for (int32_t stack_idx = vm::gScrVmPub->instance[+inst].function_count - 1;
        stack_idx > -1; --stack_idx) {
     positions.emplace_back(
-        vm::gScrVmPub->instance[inst].function_frame_start[stack_idx].fs.pos);
+        vm::gScrVmPub->instance[+inst].function_frame_start[stack_idx].fs.pos);
   }
 
   if (positions.size() > 1) {
@@ -1516,68 +1726,54 @@ std::vector<script_frame> get_script_frames(scriptInstance_t inst,
   return frames;
 }
 
-std::vector<std::string> get_script_callstack(scriptInstance_t inst,
-                                              const uint8_t *pos) {
-  std::vector<std::string> callstack;
-  for (const script_frame &frame : get_script_frames(inst, pos)) {
-    if (frame.file.empty()) {
-      callstack.emplace_back(
-          "Missing file and line information - not currently executing "
-          "script bytecode or reached end of executed script bytecode.");
-    } else if (frame.line < 0) {
-      callstack.push_back(
-          std::format("\tfile '{}' - missing line information\n", frame.file));
-    } else {
-      callstack.push_back(std::format("\tfile '{}', line {} :: {}\n",
-                                      frame.file, frame.line, frame.source));
-    }
-  }
-  return callstack;
-}
-
 utils::hook::detour Scr_Error_hook;
 
 void Scr_Error_LogAll(scriptInstance_t inst, const char *error, bool terminal) {
   if (game::log_script_errors()) {
-    void *caller_addr = _ReturnAddress();
     if (is_server()) {
       sv_detailedScriptErrors->set(true);
     }
     if (terminal) {
-      vm::gScrVarPub->instance[inst].developer = true;
-      vm::gScrVmPub->instance[inst].debugCode = true;
+      vm::gScrVarPub->instance[+inst].developer = true;
+      vm::gScrVmPub->instance[+inst].debugCode = true;
     }
-
-    const std::vector<std::string> callstack = get_script_callstack(inst);
-    std::string prev_code_positions_string{};
-    if (!callstack.empty()) {
-      prev_code_positions_string = std::format("[0] {}", callstack[0]);
-      for (size_t i = 0; i < callstack.size(); ++i) {
-        prev_code_positions_string += std::format("\n[{}] {}", i, callstack[i]);
-      }
-    }
-
-    const char *error_log = utils::string::va(
-        "Scr_Error called from 0x%p with inst: %s, "
-#ifndef NDEBUG
-        "gFs.pos: 0x%p, gFs.top: 0x%p, gFs.startTop: 0x%p, gFs.threadId: "
-        "0x%08X, "
-        "gFs.localVarCount: %lu, "
-#endif
-        "error: \"%s\", terminal: %s, callstack:\n%s",
-        derelocate(caller_addr), serialize(inst),
-#ifndef NDEBUG
-        vm::gFs->instance[inst].pos,
-        game::derelocate(vm::gFs->instance[inst].top),
-        game::derelocate(vm::gFs->instance[inst].startTop),
-        vm::gFs->instance[inst].threadId, vm::gFs->instance[inst].localVarCount,
-#endif
-        error == nullptr ? "NULL" : error, terminal ? "true" : "false",
-        prev_code_positions_string.c_str());
-
-    print_script_log(error_log);
+    script_error::report_script_error(inst, error, terminal);
   }
   Scr_Error_hook.invoke(inst, error, terminal);
+}
+
+bool world_client_field_exists(const scriptInstance_t inst) {
+  const ScrString_t name = Scr_GetConstString(inst, 0);
+  if (game::bg::BG_GetClientField(0, name, true)) {
+    return true;
+  }
+  Scr_Error(inst,
+            utils::string::va("world clientfield '%s' is not registered",
+                              sl::SL_ConvertToString(name)),
+            false);
+  return false;
+}
+
+utils::hook::detour GScr_CodeGetWorldClientField_hook;
+utils::hook::detour GScr_CodeSetWorldClientField_hook;
+utils::hook::detour GScr_CodeIncrementWorldClientField_hook;
+
+void GScr_CodeGetWorldClientField_Stub(const scriptInstance_t inst) {
+  if (world_client_field_exists(inst)) {
+    GScr_CodeGetWorldClientField_hook.invoke(inst);
+  }
+}
+
+void GScr_CodeSetWorldClientField_Stub(const scriptInstance_t inst) {
+  if (world_client_field_exists(inst)) {
+    GScr_CodeSetWorldClientField_hook.invoke(inst);
+  }
+}
+
+void GScr_CodeIncrementWorldClientField_Stub(const scriptInstance_t inst) {
+  if (world_client_field_exists(inst)) {
+    GScr_CodeIncrementWorldClientField_hook.invoke(inst);
+  }
 }
 
 utils::hook::detour CG_TestServerScriptChecksum_hook;
@@ -1595,6 +1791,13 @@ struct component final : generic_component {
     db_find_x_asset_header_hook.create(DB_FindXAssetHeader,
                                        DB_FindXAssetHeader_TryOverride);
 
+    command::add("scripthashes", print_script_hashes);
+    command::add("scriptusage", print_script_usage);
+    utils::hook::jump(game::sv::SV_ScriptUsage_f.get(), print_script_usage);
+    if (is_server()) {
+      game_event::on_g_init_game([] { *var::max_script_variables = 0; });
+    }
+
     // Free our scripts when the game ends
     game_event::on_g_shutdown_game(clear_script_memory);
 
@@ -1608,6 +1811,13 @@ struct component final : generic_component {
         CG_TestServerScriptChecksum_AlwaysMatch);
 
     Scr_Error_hook.create(Scr_Error, Scr_Error_LogAll);
+    GScr_CodeGetWorldClientField_hook.create(gscr::GScr_CodeGetWorldClientField,
+                                             GScr_CodeGetWorldClientField_Stub);
+    GScr_CodeSetWorldClientField_hook.create(gscr::GScr_CodeSetWorldClientField,
+                                             GScr_CodeSetWorldClientField_Stub);
+    GScr_CodeIncrementWorldClientField_hook.create(
+        gscr::GScr_CodeIncrementWorldClientField,
+        GScr_CodeIncrementWorldClientField_Stub);
 
     LoadScriptGDB_hook.create(LoadScriptGDB, LoadScriptGDB_Impl);
     LoadScriptGDB2_hook.create(LoadScriptGDB2, LoadScriptGDB2_Impl);

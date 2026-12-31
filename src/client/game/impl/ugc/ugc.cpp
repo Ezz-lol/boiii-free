@@ -1,12 +1,10 @@
 #include <std_include.hpp>
 
-#include <rapidjson/document.h>
-
-#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <rapidjson/document.h>
 
 #include <hash.hpp>
 
@@ -15,6 +13,7 @@
 #include <steam/steam.hpp>
 
 #include <component/asset_limits.hpp>
+#include <component/mod_stack.hpp>
 #include <component/workshop/workshop.hpp>
 
 #include <str.hpp>
@@ -160,7 +159,7 @@ void UGC_LoadPool_Impl(ExtendedUGCPool *pool, ZoneType zoneType) {
   fs::FS_FreeFileList(fileList);
   if (game::is_client()) {
     for (ControllerIndex_t controllerIndex = game::CONTROLLER_INDEX_0;
-         controllerIndex <= game::CONTROLLER_INDEX_COUNT; ++controllerIndex) {
+         controllerIndex < game::CONTROLLER_INDEX_COUNT; ++controllerIndex) {
 
       ui::UI_Model_ForceNotify(pool->listModels[controllerIndex]);
     }
@@ -322,6 +321,13 @@ void UGC_LoadModByPublisherId_Impl(LocalClientNum_t localClientNum,
   }
   // PATCH: load asset pool configuration from zone tree
   UGC_LoadItem_PrepareAssetPool(mod->absolutePathZoneFiles);
+  for (const std::string &id : mod_stack::get(mod->publisherId)) {
+    if (const UGCItem *extra =
+            UGC_UnwrapOptionalUGCItem(UGC_GetModByPublisherId(id.c_str()))) {
+      UGC_LoadItem_PrepareAssetPool(extra->absolutePathZoneFiles);
+    }
+  }
+  mod_stack::begin_load();
 
   UGC_LoadMod(localClientNum, mod, reloadFS);
 

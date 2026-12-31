@@ -45,6 +45,7 @@ bool same_adapter(const DXGI_ADAPTER_DESC &a, const DXGI_ADAPTER_DESC1 &b) {
 }
 
 bool on_main_menu() {
+  const ui_scripting::state_lock lock{};
   game::lua::hks::lua_State *state = *game::lua::hks::primary_luaVM;
   if (!state || game::com::Com_IsInGame()) {
     return false;
@@ -160,7 +161,7 @@ void check_device(ID3D11Device *device) {
 
   message += "[GPU] Fix: Settings > Graphics > Graphics Card > High "
              "Performance. Still slow? Update your graphics drivers.\n";
-  printf("%s", message.c_str());
+  game::print("{}", message);
   warning_pending = true;
 }
 

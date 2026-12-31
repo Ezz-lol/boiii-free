@@ -33,6 +33,8 @@ public:
   bool load_html(const std::string &html);
 
   int get_callback_id(const std::string &name) const;
+  std::function<html_argument(const std::vector<html_argument> &)>
+  get_callback(int id) const;
   html_argument invoke_callback(int id,
                                 const std::vector<html_argument> &params) const;
   void register_callback(

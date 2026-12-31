@@ -440,7 +440,7 @@ void apply_asset_limits() {
       pool::reallocate_asset_pool(cfg.type, size);
     }
   } else {
-    printf("Asset pool expansion disabled by user settings\n");
+    game::println("Asset pool expansion disabled by user settings");
   }
 }
 
@@ -450,11 +450,19 @@ void DB_AssetPoolInit_stub() {
   apply_asset_limits();
   pool::DB_InitBSPGlobals_Impl();
 
-  script::load_rawfiles();
+  script::load_assets();
 }
 
 utils::hook::detour DB_AssetPoolAlloc_hook;
 } // namespace
+
+uint32_t get_configured_size(const char *setting_key,
+                             const uint32_t default_size) {
+  const rapidjson::Document doc = load_settings_doc();
+  return is_enabled(doc) ? get_pool_size(doc, {.setting_key = setting_key,
+                                               .default_size = default_size})
+                         : default_size;
+}
 
 class component final : public generic_component {
   DEFINE_COMPONENT_NAME("asset_limits");

@@ -5,6 +5,7 @@
 #include <loader/component_loader.hpp>
 
 #include <updater/updater.hpp>
+#include <utils/concurrency.hpp>
 #include <utils/flags.hpp>
 #include <utils/progress_ui.hpp>
 #include <utils/properties.hpp>
@@ -28,14 +29,27 @@ bool show_updater_errors() {
   return !game::is_headless() && !utils::flags::has_flag("dedicated");
 }
 
-void report_updater_error(const char *message) {
+utils::concurrency::container<std::string> last_error{};
+
+void set_last_error(const std::string &message) {
+  last_error.access([&](std::string &value) { value = message; });
+}
+
+void report_updater_error(const char *message, const bool force) {
   OutputDebugStringA(message);
   OutputDebugStringA("\n");
-  if (show_updater_errors()) {
-    utils::progress_ui::show_error("Updater Error", message);
+  set_last_error(message);
+  if (!force && show_updater_errors()) {
+    utils::progress_ui::show_error("Updater Error", message,
+                                   "The update couldn't finish");
   }
 }
 } // namespace
+
+std::string get_last_error() {
+  return last_error.access<std::string>(
+      [](const std::string &value) { return value; });
+}
 
 void update(bool force) {
   if (force ||
@@ -43,14 +57,18 @@ void update(bool force) {
        (utils::flags::has_flag("update") || utils::flags::has_flag("beta") ||
         automatic_updates_enabled()))) {
 
+    set_last_error({});
     try {
       run(game::get_appdata_path());
     } catch (update_cancelled &) {
       TerminateProcess(GetCurrentProcess(), 0);
+    } catch (const manifest_unavailable &e) {
+      OutputDebugStringA(e.what());
+      set_last_error(e.what());
     } catch (const std::exception &e) {
-      report_updater_error(e.what());
+      report_updater_error(e.what(), force);
     } catch (...) {
-      report_updater_error("Unknown error occurred during update.");
+      report_updater_error("Unknown error occurred during update.", force);
     }
   }
 }

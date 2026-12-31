@@ -1,10 +1,11 @@
 #pragma once
 
 // Re-export common structs
+#include "lua/lua.hpp" // IWYU pragma: export
+
 #include <structs/structs.hpp> // IWYU pragma: export
 
 #include "level/level.hpp" // IWYU pragma: export
-#include "lua/lua.hpp"     // IWYU pragma: export
 
 #include "ai.hpp"            // IWYU pragma: export
 #include "asm.hpp"           // IWYU pragma: export
@@ -18,6 +19,7 @@
 #include "core.hpp"          // IWYU pragma: export
 #include "db/db.hpp"         // IWYU pragma: export
 #include "ddl.hpp"           // IWYU pragma: export
+#include "demo.hpp"          // IWYU pragma: export
 #include "dvar.hpp"          // IWYU pragma: export
 #include "dw/dw.hpp"         // IWYU pragma: export
 #include "dyn/dyn.hpp"       // IWYU pragma: export

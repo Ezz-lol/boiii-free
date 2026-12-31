@@ -191,6 +191,8 @@ local function queueStatusText(item)
     return "FAILED"
   elseif state == "cancelled" then
     return "CANCELLED"
+  elseif state == "unfinished" then
+    return "UNFINISHED"
   end
   return string.upper(state)
 end
@@ -348,6 +350,9 @@ local function selectionAction(menu)
     end
     return "delete"
   end
+  if queueHistoryState(sel.id) == "unfinished" then
+    return "resume"
+  end
   if isAnyDownloadActive() or queueHasWork() then
     return "queue"
   end
@@ -362,6 +367,7 @@ local ACTION_LABELS = {
   delete = "DELETE",
   queue = "ADD TO QUEUE",
   download = "DOWNLOAD",
+  resume = "RESUME DOWNLOAD",
 }
 
 refreshActionButton = function(menu)
@@ -435,7 +441,7 @@ local function runSelectionAction(menu)
     flashInfo(menu, sel.id, result and "Removed from queue." or "Could not remove.", "")
   elseif action == "delete" or action == "confirm" then
     result = deleteSelected(menu)
-  elseif action == "download" or action == "queue" then
+  elseif action == "download" or action == "queue" or action == "resume" then
     result = queueSelected(menu)
   end
   refreshActionButton(menu)

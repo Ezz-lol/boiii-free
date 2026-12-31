@@ -23,6 +23,7 @@ namespace chat {
 namespace {
 game::EngineDependentDvar g_deadChat;
 game::EngineDependentDvar sv_sayname;
+game::EngineDependentDvar sv_disableChat;
 game::lobby::AtomicLobbyClientPool<bool> muted_clients{};
 
 std::optional<game::ClientNum_t> parse_client_num(const char *value) {
@@ -39,6 +40,9 @@ std::optional<game::ClientNum_t> parse_client_num(const char *value) {
 }
 
 bool is_muted(const game::level::gentity_s *ent) {
+  if (sv_disableChat.get_bool()) {
+    return true;
+  }
   if (ent == nullptr) {
     return false;
   }
@@ -53,35 +57,35 @@ template <const bool Toggle> void toggle_mute(const command::params &params) {
   constexpr const char *COMMAND_NAME = Toggle ? "muteclient" : "unmuteclient";
   constexpr const char *STATUS_STR = Toggle ? "muted" : "unmuted";
   if (params.size() != 2) {
-    printf("Usage: %s <client number>\n", COMMAND_NAME);
+    game::println("Usage: {} <client number>", COMMAND_NAME);
     return;
   }
 
   const std::optional<game::ClientNum_t> client_num =
       parse_client_num(params[1]);
   if (!client_num.has_value() || !game::validate(client_num.value())) {
-    printf("Invalid client number. Expected a value from 0 to %d.\n",
-           game::CLIENT_INDEX_COUNT - 1);
+    game::println("Invalid client number. Expected a value from 0 to {}.",
+                  game::CLIENT_INDEX_COUNT - 1);
     return;
   }
 
   if constexpr (Toggle) {
     if (!game::access_connected_client(*client_num,
                                        [](game::sv::client_s &) {})) {
-      printf("Client %d is not connected.\n", *client_num);
+      game::println("Client {} is not connected.", +*client_num);
       return;
     }
   }
 
   muted_clients[*client_num].store(Toggle, std::memory_order_relaxed);
-  printf("Client %d is now %s.\n", *client_num, STATUS_STR);
+  game::println("Client {} is now {}.", +*client_num, STATUS_STR);
 }
 
 void notify_chat(game::level::gentity_s *ent, const char *text) {
   if (static_cast<unsigned char>(text[0]) < 0x20 && text[0] != '\0') {
     ++text;
   }
-  game::scr::Scr_AddString(game::scr::SCRIPTINSTANCE_SERVER, text);
+  game::scr::Scr_AddString(game::scr::scriptInstance_t::SERVER, text);
   game::scr::Scr_Notify_Canon(ent, game::CanonHash("chat"), 1);
 }
 
@@ -110,7 +114,9 @@ void g_say_stub(game::level::gentity_s *ent, game::level::gentity_s *target,
   if (ent && text) {
     notify_chat(ent, text);
   }
-  g_say_hook.invoke(ent, target, mode, text);
+  if (!sv_disableChat.get_bool()) {
+    g_say_hook.invoke(ent, target, mode, text);
+  }
 }
 
 utils::hook::detour g_chat_hook;
@@ -118,7 +124,9 @@ void g_chat_stub(game::level::gentity_s *ent, const char *text) {
   if (ent && text && text[0] && text[1] == ' ') {
     notify_chat(ent, text + 2);
   }
-  g_chat_hook.invoke(ent, text);
+  if (!sv_disableChat.get_bool()) {
+    g_chat_hook.invoke(ent, text);
+  }
 }
 
 void cmd_chat_f(game::level::gentity_s *ent, const command::params_sv &params) {
@@ -126,7 +134,7 @@ void cmd_chat_f(game::level::gentity_s *ent, const command::params_sv &params) {
 
   // Not a mistake! + 2 is necessary for the GSC script to receive only the
   // actual chat text
-  game::scr::Scr_AddString(game::scr::SCRIPTINSTANCE_SERVER, p.data() + 2);
+  game::scr::Scr_AddString(game::scr::scriptInstance_t::SERVER, p.data() + 2);
   game::scr::Scr_Notify_Canon(ent, game::CanonHash(params[0]), 1);
 
   if (!is_muted(ent)) {
@@ -175,7 +183,7 @@ void g_say_to_stub(utils::hook::assembler &a) {
 
 void cl_handle_chat(char *dest, size_t dest_size, const char *src) {
   game::I_strcpy(dest, dest_size, src);
-  printf("%s\n", dest);
+  game::println("{}", dest);
 }
 
 inline const char *sv_sayname_val() {
@@ -212,6 +220,10 @@ public:
     utils::hook::call(game::select(0x141974B24, 0x14029908A),
                       divert_xuid_to_client_num_stub);
 
+    sv_disableChat = game::register_dvar_bool(
+        "sv_disableChat", false, game::dvarFlags_e::NONE,
+        "Hide player chat; scripts still receive it");
+
     client_command::register_handler("say", cmd_say_f);
     client_command::register_handler("say_team", cmd_say_f);
     client_command::register_handler("chat", cmd_chat_f);
@@ -221,7 +233,7 @@ public:
       utils::hook::jump(
           0x14052A6C0_g, +[] {
             if (!game::server_running()) {
-              printf("Server is not running\n");
+              game::println("Server is not running");
               return;
             }
 
@@ -232,14 +244,14 @@ public:
 
             const char *val = sv_sayname_val();
             const char *say_prefix = val ?: "Server";
-            printf("%s: %s\n", say_prefix, text.data());
+            game::println("{}: {}", say_prefix, text);
           });
 
       // Overwrite tell command
       utils::hook::jump(
           0x14052A7E0_g, +[] {
             if (!game::server_running()) {
-              printf("Server is not running\n");
+              game::println("Server is not running");
               return;
             }
 
@@ -253,7 +265,7 @@ public:
             const std::string text = params.join(2);
 
             send_chat_message(client, text);
-            printf("Server -> %i: %s\n", client, text.data());
+            game::println("Server -> {}: {}", +client, text);
           });
 
       // Kill say fallback

@@ -12,7 +12,7 @@
 #endif
 
 #include <component/console.hpp>
-#include <component/getinfo.hpp>
+#include <component/nat.hpp>
 #include <component/scheduler.hpp>
 
 #include <string>
@@ -28,8 +28,10 @@ void set_server_info_in_console_title() {
   const char *clean_server_name = game::I_CleanStr(server_name.data());
 
   if (!sv_running) {
-    console::set_title(utils::string::va("%s - BOIII V%s - not running",
-                                         clean_server_name, SHORTVERSION));
+    const char *state =
+        nat::joinable_lobby() == "game" ? "Waiting room" : "not running";
+    console::set_title(utils::string::va(
+        "%s - BOIII V%s - %s", clean_server_name, SHORTVERSION, state));
     return;
   }
 

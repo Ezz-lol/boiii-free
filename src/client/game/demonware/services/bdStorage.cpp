@@ -11,6 +11,24 @@
 #include <resource.hpp>
 
 namespace demonware {
+namespace {
+bool write_user_file(const std::filesystem::path &path,
+                     const std::string &data) {
+  std::filesystem::path temp = path;
+  temp += ".tmp";
+  std::error_code ec;
+  if (utils::io::write_file(temp, data)) {
+    std::filesystem::rename(temp, path, ec);
+    if (!ec || utils::io::write_file(path, data)) {
+      return true;
+    }
+  }
+  game::println("[DW][bdStorage] Failed to save user file '{}'",
+                path.generic_string());
+  return false;
+}
+} // namespace
+
 bdStorage::bdStorage() : service(10, "bdStorage") {
   this->register_task(20, &bdStorage::list_publisher_files);
   this->register_task(21, &bdStorage::get_publisher_file);
@@ -27,6 +45,21 @@ bdStorage::bdStorage() : service(10, "bdStorage") {
   this->map_publisher_resource(".*ffotd.*\\.ff", DW_FASTFILE);
   this->map_publisher_resource("keys\\.txt", DW_KEYS);
   this->map_publisher_resource("qosconfig4\\.csv", DW_QOSCONFIG);
+}
+
+std::filesystem::path
+bdStorage::get_user_file_path(const std::filesystem::path &name) {
+  const std::filesystem::path path =
+      (game::alias() ? BOIII_ALIAS_DIRECTORY : BOIII_USER_DIRECTORY) / name;
+  if (name != "loadouts_zm") {
+    return path;
+  }
+  const std::filesystem::path kits = path.parent_path() / "loadouts_zm_kits";
+  std::error_code ec;
+  if (!std::filesystem::exists(kits, ec)) {
+    std::filesystem::copy_file(path, kits, ec);
+  }
+  return kits;
 }
 
 void bdStorage::map_publisher_resource(const std::string &expression,
@@ -65,7 +98,7 @@ bool bdStorage::load_publisher_resource(const std::string &name,
   }
 
 #ifndef NDEBUG
-  printf("[DW][bdStorage]: missing publisher file: %s\n", name.data());
+  game::println("[DW][bdStorage]: missing publisher file: {}", name);
 #endif
 
   return false;
@@ -84,7 +117,7 @@ void bdStorage::list_publisher_files(service_server *server,
   buffer->read_string(&filename);
 
 #ifndef NDEBUG
-  printf("[DW][bdStorage]: list publisher files: %s\n", filename.data());
+  game::println("[DW][bdStorage]: list publisher files: {}", filename);
 #endif
 
   service_reply reply = server->create_reply(this->task_id());
@@ -109,20 +142,21 @@ void bdStorage::list_publisher_files(service_server *server,
 
 void bdStorage::get_publisher_file(service_server *server,
                                    byte_buffer *buffer) {
-  std::string unk, filename;
+  std::string unk;
+  std::string filename;
   buffer->read_string(&unk);
   buffer->read_string(&filename);
 
 #ifndef NDEBUG
-  printf("[DW][bdStorage]: loading publisher file: %s\n", filename.data());
+  game::println("[DW][bdStorage]: loading publisher file: {}", filename);
 #endif
 
   std::string data;
 
   if (this->load_publisher_resource(filename, data)) {
 #ifndef NDEBUG
-    printf("[DW][bdStorage]: sending publisher file: %s, size: %lld\n",
-           filename.data(), data.size());
+    game::println("[DW][bdStorage]: sending publisher file: {}, size: {}",
+                  filename, data.size());
 #endif
 
     service_reply reply = server->create_reply(this->task_id());
@@ -148,7 +182,14 @@ void bdStorage::set_user_file(service_server *server,
   buffer->read_uint64(&owner);
 
   const std::filesystem::path path = get_user_file_path(filename);
-  utils::io::write_file(path, data);
+  if (!write_user_file(path, data)) {
+    server
+        ->create_reply(
+            this->task_id(),
+            game::dw::bdLobbyErrorCode::EXTERNAL_STORAGE_SERVICE_ERROR)
+        .send();
+    return;
+  }
 
   std::unique_ptr<bdFileInfo> info = std::make_unique<bdFileInfo>();
 
@@ -190,7 +231,14 @@ void bdStorage::upload_files(service_server *server,
     buffer->read_bool(&priv);
 
     const std::filesystem::path path = get_user_file_path(filename);
-    utils::io::write_file(path, data);
+    if (!write_user_file(path, data)) {
+      server
+          ->create_reply(
+              this->task_id(),
+              game::dw::bdLobbyErrorCode::EXTERNAL_STORAGE_SERVICE_ERROR)
+          .send();
+      return;
+    }
 
     std::unique_ptr<bdFile2> info = std::make_unique<bdFile2>();
 
@@ -204,7 +252,7 @@ void bdStorage::upload_files(service_server *server,
     info->data = data;
 
 #ifndef NDEBUG
-    printf("[DW][bdStorage]: set user file: %s\n", filename.data());
+    game::println("[DW][bdStorage]: set user file: {}", filename);
 #endif
 
     reply.add(info);
@@ -237,7 +285,14 @@ void bdStorage::upload_files_new(service_server *server,
     buffer->read_bool(&priv);
 
     const std::filesystem::path path = get_user_file_path(filename);
-    utils::io::write_file(path, data);
+    if (!write_user_file(path, data)) {
+      server
+          ->create_reply(
+              this->task_id(),
+              game::dw::bdLobbyErrorCode::EXTERNAL_STORAGE_SERVICE_ERROR)
+          .send();
+      return;
+    }
 
     std::unique_ptr<bdContextUserStorageFileInfo> info =
         std::make_unique<bdContextUserStorageFileInfo>();
@@ -250,7 +305,7 @@ void bdStorage::upload_files_new(service_server *server,
     info->filename = filename;
 
 #ifndef NDEBUG
-    printf("[DW][bdStorage]: set user file: %s\n", filename.data());
+    game::println("[DW][bdStorage]: set user file: {}", filename);
 #endif
 
     reply.add(info);
@@ -301,12 +356,12 @@ void bdStorage::get_files(service_server *server, byte_buffer *buffer) const {
     if (utils::io::read_file(get_user_file_path(name), &filedata)) {
       entry->filedata = filedata;
 #ifndef NDEBUG
-      printf("[DW][bdStorage]: get user file: %s\n", name.data());
+      game::println("[DW][bdStorage]: get user file: {}", name);
 #endif
     } else {
       entry->errorcode = game::dw::bdLobbyErrorCode::NO_FILE;
 #ifndef NDEBUG
-      printf("[DW][bdStorage]: missing user file: %s\n", name.data());
+      game::println("[DW][bdStorage]: missing user file: {}", name);
 #endif
     }
 

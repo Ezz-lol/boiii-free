@@ -40,7 +40,7 @@ VS_VERSION_INFO VERSIONINFO
 #endif
 #endif
  FILEOS 0x40004L
- FILETYPE VFT_DLL
+ FILETYPE VFT_APP
  FILESUBTYPE 0x0L
 BEGIN
     BLOCK "StringFileInfo"
@@ -50,7 +50,7 @@ BEGIN
             VALUE "CompanyName", "Ezz"
             VALUE "FileDescription", "BOIII"
             VALUE "FileVersion", VERSION_FILE
-            VALUE "InternalName", "something"
+            VALUE "InternalName", "boiii"
             VALUE "LegalCopyright", "Copyright (C) 2026 Ezz. All rights reserved."
             VALUE "OriginalFilename", "boiii.exe"
             VALUE "ProductName", "BOIII"

@@ -3,13 +3,19 @@
 #include <loader/component_loader.hpp>
 
 #include "discord.hpp"
+#include "join_links.hpp"
 #include "party.hpp"
 #include "scheduler.hpp"
 #include <component/lua/lua_state.hpp>
 
 #include <game/utils.hpp>
 
+#include <discord_register.h>
 #include <discord_rpc.h>
+
+#include <utils/cryptography.hpp>
+#include <utils/nt.hpp>
+#include <utils/string.hpp>
 
 #include <ctime>
 #include <unordered_map>
@@ -174,27 +180,33 @@ static const std::unordered_map<std::string_view, const char *> gametype_names =
 };
 
 const char *get_mode_name(bool is_mp, bool is_zm, bool is_cp) {
-  if (is_mp)
+  if (is_mp) {
     return "Multiplayer";
-  if (is_zm)
+  }
+  if (is_zm) {
     return "Zombies";
-  if (is_cp)
+  }
+  if (is_cp) {
     return "Campaign";
+  }
   return "Playing";
 }
 
 std::string get_display_map(const std::string_view &raw, bool is_mp, bool is_zm,
                             bool is_cp) {
-  if (map_names.contains(raw))
+  if (map_names.contains(raw)) {
     return map_names.at(raw);
-  if (raw.empty())
+  }
+  if (raw.empty()) {
     return get_mode_name(is_mp, is_zm, is_cp);
+  }
   return std::string(raw);
 }
 
 std::string get_display_gametype(const std::string_view &raw) {
-  if (gametype_names.contains(raw))
+  if (gametype_names.contains(raw)) {
     return gametype_names.at(raw);
+  }
   return raw.empty() ? "" : std::string(raw);
 }
 
@@ -215,15 +227,39 @@ std::string strip_colors(const std::string &src) {
 }
 
 std::string truncate(const std::string &s, size_t max_len) {
-  if (s.size() <= max_len)
+  if (s.size() <= max_len) {
     return s;
+  }
   return s.substr(0, max_len - 3) + "...";
 }
 
 std::string safe_dvar_string(const char *name) {
-  char buf[128] = {};
+  str128_t buf = {};
   seh_dvar_string(name, buf, sizeof(buf));
   return buf;
+}
+
+std::string join_secret;
+std::string party_id;
+
+void apply_join_party(DiscordRichPresence &dp, int party_size, int party_max) {
+  join_secret = join_links::get_secret();
+  if (join_secret.empty())
+    return;
+
+  const auto address_end = join_secret.rfind(':');
+  party_id = utils::string::va(
+      "ezz-%08X", utils::cryptography::jenkins_one_at_a_time::compute(
+                      join_secret.substr(0, address_end)));
+  dp.partyId = party_id.c_str();
+  dp.joinSecret = join_secret.c_str();
+  dp.button1_label = nullptr;
+  dp.button1_url = nullptr;
+  dp.button2_label = nullptr;
+  dp.button2_url = nullptr;
+  dp.partyPrivacy = DISCORD_PARTY_PUBLIC;
+  dp.partySize = std::max(party_size, 1);
+  dp.partyMax = std::max(party_max, dp.partySize);
 }
 
 void update_discord() {
@@ -257,6 +293,8 @@ void update_discord() {
       dp.largeImageKey = "logo";
       dp.largeImageText = "Playing BO3 via Ezz!";
       dp.smallImageKey = "sexy";
+      if (ui_level)
+        apply_join_party(dp, join_links::get_party_size(), 18);
       Discord_UpdatePresence(&dp);
       return;
     }
@@ -271,20 +309,24 @@ void update_discord() {
 
     dp.startTimestamp = match_time;
 
-    bool is_mp = false, is_zm = false, is_cp = false;
+    bool is_mp = false;
+    bool is_zm = false;
+    bool is_cp = false;
     seh_SessionMode_IsMode(game::eModes::MULTIPLAYER, &is_mp);
     seh_SessionMode_IsMode(game::eModes::ZOMBIES, &is_zm);
     seh_SessionMode_IsMode(game::eModes::CAMPAIGN, &is_cp);
 
     std::string mapname = safe_dvar_string("mapname");
-    if (mapname == "core_frontend")
+    if (mapname == "core_frontend") {
       mapname.clear();
+    }
     const std::string display_map =
         get_display_map(mapname, is_mp, is_zm, is_cp);
 
     std::string gametype = safe_dvar_string("g_gametype");
-    if (gametype.empty() || gametype == "frontend")
+    if (gametype.empty() || gametype == "frontend") {
       gametype = safe_dvar_string("ui_gametype");
+    }
     const std::string display_type = get_display_gametype(gametype);
 
     std::string server_name;
@@ -292,8 +334,9 @@ void update_discord() {
       server_name = party::get_server_hostname();
     } catch (...) {
     }
-    if (!server_name.empty())
+    if (!server_name.empty()) {
       server_name = truncate(strip_colors(server_name), 32);
+    }
 
     const bool is_private = server_name.empty();
 
@@ -351,20 +394,22 @@ void update_discord() {
       max_clients = party::get_server_max_clients();
     } catch (...) {
     }
-    if (max_clients <= 0)
+    if (max_clients <= 0) {
       seh_dvar_int("com_maxclients", &max_clients);
+    }
 
     int party_size = 1;
-    if (max_clients > 0)
+    if (max_clients > 0) {
       seh_get_client_count(max_clients, &party_size);
-    if (party_size < 1)
-      party_size = 1;
+    }
+    party_size = std::max(party_size, 1);
 
     if (max_clients > 0) {
       dp.partySize = party_size;
       dp.partyMax = max_clients;
     }
 
+    apply_join_party(dp, party_size, max_clients > 0 ? max_clients : 18);
     Discord_UpdatePresence(&dp);
   } catch (...) {
   }
@@ -372,11 +417,26 @@ void update_discord() {
 
 void ready(const DiscordUser *request) {
   SetEnvironmentVariableA("discord_user", request->userId);
-  printf("Discord: Ready: %s - %s\n", request->userId, request->username);
+  game::println("Discord: Ready: {} - {}", request->userId, request->username);
 }
 
 void errored(const int error_code, const char *message) {
-  printf("Discord: Error (%i): %s\n", error_code, message);
+  game::println("Discord: Error ({}): {}", error_code, message);
+}
+
+void join_game(const char *secret) {
+  if (secret && *secret)
+    join_links::queue(secret);
+}
+
+void register_launch_command() {
+  const utils::nt::library self =
+      utils::nt::library::get_by_address(register_launch_command);
+  if (!self)
+    return;
+  const std::string command =
+      utils::string::va("\"%s\" -launch", self.get_path().string().c_str());
+  Discord_Register(DISCORD_APP_ID, command.c_str());
 }
 } // namespace
 
@@ -400,7 +460,7 @@ luaReturnCount_e lua_return_empty_string(lua_State *s) {
 }
 void register_lua_libs() {
   // All functions stubbed - lua discord RPC control by mods is disabled.
-  static constexpr const luaL_Reg DiscordRPC_Library[] = {
+  static constexpr const luaL_Reg DISCORD_RPC_LIBRARY[] = {
       lua_state::luaL_LoggedReg<"DiscordRPC", "ClearPresence",
                                 lua_returntrue>(),
       lua_state::luaL_LoggedReg<"DiscordRPC", "Enable", lua_returntrue>(),
@@ -412,7 +472,7 @@ void register_lua_libs() {
       lua_state::luaL_LoggedReg<"DiscordRPC", "Shutdown", lua_returntrue>(),
       {nullptr, nullptr},
   };
-  lua_state::register_library("DiscordRPC", DiscordRPC_Library);
+  lua_state::register_library("DiscordRPC", DISCORD_RPC_LIBRARY);
 }
 } // namespace lua
 
@@ -429,10 +489,17 @@ public:
       handlers.ready = ready;
       handlers.errored = errored;
       handlers.disconnected = errored;
+      handlers.joinGame = join_game;
 
-      Discord_Initialize(DISCORD_APP_ID, &handlers, 1, nullptr);
+      register_launch_command();
+      Discord_Initialize(DISCORD_APP_ID, &handlers, 0, nullptr);
 
-      scheduler::loop(Discord_RunCallbacks, scheduler::pipeline::async, 1s);
+      scheduler::once(
+          [] {
+            scheduler::loop(Discord_RunCallbacks, scheduler::pipeline::async,
+                            1s);
+          },
+          scheduler::pipeline::main);
       scheduler::loop(update_discord, scheduler::pipeline::main, 5s);
     }
   }

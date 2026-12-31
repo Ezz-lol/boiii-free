@@ -1,7 +1,6 @@
 #include <std_include.hpp>
 
 #include "emitter.hpp"
-#include <algorithm>
 #include <cstring>
 
 #include "component/gsc/func/func.hpp"
@@ -66,11 +65,10 @@ inline OP_TYPE map_opcode(Opcode op) {
     return OPCODE_BYTECODE_MAP.at(op)[0];
   }
 
-  fprintf(stderr,
-          "Warning: could not find valid bytecode value for opcode: "
-          "0x%02X. Emitting a no-op opcode.\n",
-          static_cast<uint8_t>(op));
-  fflush(stderr);
+  game::println(game::PrintOutput::STDERR,
+                "Warning: could not find valid bytecode value for opcode: "
+                "0x{:02X}. Emitting a no-op opcode.",
+                static_cast<uint8_t>(op));
   return OPCODE_BYTECODE_MAP.at(Opcode::UnknownOrInvalid)[0];
 }
 
@@ -180,7 +178,7 @@ struct emitter_state {
 
   struct {
     std::vector<LineStartAddress> start_addresses;
-    uint64_t current = 0;
+    uint64_t current = 1;
   } line;
 
   void record_hash(const std::string &name, int32_t line = 0,
@@ -263,7 +261,8 @@ struct emitter_state {
   void emit_string_ref(Opcode op, const std::string &str, uint64_t line) {
     const size_t idx = add_string(str);
     emit<Opcode>(op, line);
-    size_t aligned_ofs = emit_aligned<uint32_t>(0xFFFFFFFF, line);
+    size_t aligned_ofs =
+        emit_aligned<uint32_t>(std::numeric_limits<uint32_t>::max(), line);
     strings[idx].references.emplace_back(current_export_index,
                                          static_cast<uint32_t>(aligned_ofs));
   }
@@ -939,6 +938,7 @@ void emit_expression(emitter_state &s, const ast_ptr &node,
       emit_expression(s, node->children[1]); // true value
       s.emit_jump(Opcode::Jump, end_label, node->line);
       s.set_label(false_label);
+      s.emit<Opcode>(Opcode::DecTop, node->line);
       emit_expression(s, node->children[2]); // false value
       s.set_label(end_label);
       break;
@@ -1386,12 +1386,7 @@ void emit_statement(emitter_state &s, const ast_ptr &node) {
         break;
       }
       emit_expression(s, expr);
-      if (expr->type == node_type::n_call ||
-          expr->type == node_type::n_method_call ||
-          expr->type == node_type::n_call_ptr ||
-          expr->type == node_type::n_thread_call) {
-        s.emit<Opcode>(Opcode::DecTop, node->line);
-      }
+      s.emit<Opcode>(Opcode::DecTop, node->line);
       break;
     }
 
@@ -1803,16 +1798,9 @@ void emit_statement(emitter_state &s, const ast_ptr &node) {
       break;
     }
 
-    case node_type::n_call:
-    case node_type::n_method_call:
-    case node_type::n_call_ptr:
-    case node_type::n_thread_call:
-      emit_expression(s, node);
-      s.emit<Opcode>(Opcode::DecTop, node->line);
-      break;
-
     default:
       emit_expression(s, node);
+      s.emit<Opcode>(Opcode::DecTop, node->line);
       break;
     }
   }
@@ -1839,10 +1827,10 @@ void emit_function(emitter_state &s, const ast_ptr &node) {
   exp.num_params = static_cast<uint8_t>(params_node->children.size());
   exp.flags = GSC_EXPORT_FLAGS::NONE;
   const std::string &flags_str = flags_node->value;
-  if (flags_str.find("autoexec") != std::string::npos) {
+  if (flags_str.contains("autoexec")) {
     exp.flags |= GSC_EXPORT_FLAGS::AUTOEXEC;
   }
-  if (flags_str.find("private") != std::string::npos) {
+  if (flags_str.contains("private")) {
     exp.flags |= GSC_EXPORT_FLAGS::PRIVATE;
   }
 
@@ -1965,7 +1953,7 @@ void emit_function(emitter_state &s, const ast_ptr &node) {
 }
 
 uint32_t crc32_calc(const uint8_t *data, size_t len) {
-  uint32_t crc = 0xFFFFFFFF;
+  uint32_t crc = std::numeric_limits<uint32_t>::max();
   for (size_t i = 0; i < len; i++) {
     crc ^= data[i];
     for (int j = 0; j < 8; j++) {

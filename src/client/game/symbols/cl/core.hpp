@@ -14,6 +14,8 @@ WEAK symbol<void(game::ControllerIndex_t controllerIndex,
 WEAK symbol<bool(game::LocalClientNum_t localClientNum, int index, char *buf,
                  int size, bool addClanName)>
     CL_GetClientName{0x1413E3160, 0x0};
+WEAK symbol<void(LocalClientNum_t localClientNum, const char *cmd)>
+    CL_AddReliableCommand{0x14135D4E0, 0x0};
 WEAK symbol<bool(game::LocalClientNum_t localClientNum)>
     CL_LocalClient_IsActive{0x1427C18E0, 0x0};
 WEAK symbol<float(void *key)> CL_KeyState{0x1412FF880, 0x0};
@@ -67,7 +69,7 @@ WEAK symbol<void(LocalClientNum_t maxLocalClients, ClientNum_t maxClients,
 WEAK symbol<bool(const char *mapname, clientAllocFlags_t flags)>
     CL_AllocatePerLocalClientMemory{0x14135D670, 0x0};
 WEAK symbol<void(bool restartUI)> CL_FreePerLocalClientMemory{0x14135DC20, 0x0};
-WEAK symbol<void(const LocalClientNum_t localClientNum, unsigned __int8 c,
+WEAK symbol<void(const LocalClientNum_t localClientNum, uint8_t c,
                  vec4_t *color)>
     CL_LookupColor{0x141321F40, 0x0};
 

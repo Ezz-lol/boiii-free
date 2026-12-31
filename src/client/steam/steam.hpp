@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <vector>
@@ -71,6 +72,8 @@ private:
   static std::vector<result> results_;
   static std::vector<base *> callback_list_;
 };
+
+std::filesystem::path get_steam_install_path();
 
 STEAM_EXPORT bool SteamAPI_RestartAppIfNecessary();
 STEAM_EXPORT bool SteamAPI_Init();

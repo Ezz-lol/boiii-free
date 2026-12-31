@@ -1,9 +1,11 @@
 #include <std_include.hpp>
 
+#include "component/command.hpp"
 #include "component/error_help.hpp"
 #include "component/exception.hpp"
 #include "component/game_event.hpp"
 #include "component/path.hpp"
+#include "component/scheduler.hpp"
 
 #include <loader/component_loader.hpp>
 
@@ -36,14 +38,14 @@ void Sys_Error_LogCaller(const char *fmt, ...) {
   if (msg == nullptr || msg[0] == '\0') {
     msg = "No message provided!";
   }
-  fprintf(stderr, "[Sys_Error] Called from 0x%p with message: \"%s\"",
-          game::derelocate(callerAddr), msg);
-  fflush(stderr);
+  game::println(game::PrintOutput::STDERR,
+                "[Sys_Error] Called from 0x{:p} with message: \"{}\"",
+                game::derelocate(callerAddr), msg);
   game::trace("[Sys_Error] Called from {:p} with message: \"{}\"",
               game::derelocate(callerAddr), msg);
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
                         game::consoleLabel_e::DEFAULT,
-                        "[Sys_Error] Called from 0x%p with message: \"%s\"",
+                        "[Sys_Error] Called from 0x%p with message: \"%s\"\n",
                         game::derelocate(callerAddr), msg);
   if (!game::is_server()) {
     exception::show_fatal_error(msg);
@@ -55,6 +57,28 @@ void Sys_Error_LogCaller(const char *fmt, ...) {
 #define SECOND 1000 * MS
 #define MINUTE 60 * SECOND
 #define HOUR 60 * MINUTE
+
+void vertex_type_error_stub(const char *, int32_t, int32_t, const char *fmt,
+                            ...) {
+  static std::atomic_bool reported;
+  if (reported.exchange(true)) {
+    return;
+  }
+  char buffer[0x400];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf_s(buffer, _TRUNCATE, fmt, ap);
+  va_end(ap);
+  game::println("Skipped surface: {}", buffer);
+}
+
+void *character_item_stub(const uint32_t character, const uint32_t type,
+                          const uint32_t index, const game::eModes mode) {
+  static uint8_t empty[0xA8]{};
+  void *item =
+      game::bg::BG_GetCharacterCustomizationItem(character, type, index, mode);
+  return item ? item : empty;
+}
 
 void com_error_stub(const char *file, int32_t line, game::errorParm code,
                     const char *fmt, ...) {
@@ -76,13 +100,9 @@ void com_error_stub(const char *file, int32_t line, game::errorParm code,
     const char *log = utils::string::va(
         "[Com][Error] Called from 0x%p with message: \"%s\", code: %d\n",
         game::derelocate(callerAddr),
-        buffer[0] ? buffer : "No message provided!",
+        buffer[0] != NULL ? buffer : "No message provided!",
         static_cast<int32_t>(code));
-    fprintf(stderr, "%s\n", log);
-    fflush(stderr);
-    game::trace("{}", log);
-    game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
-                          game::consoleLabel_e::DEFAULT, "%s\n", log);
+    game::println(game::PrintOutput::STDERR, "{}\n", log);
 
     if (!game::is_server() && code == game::errorParm::FATAL) {
       exception::show_fatal_error(buffer);
@@ -104,12 +124,23 @@ void scr_get_num_expected_players() {
   if ((mode == game::eModes::ZOMBIES || mode == game::eModes::CAMPAIGN)) {
     const int32_t min_players = lobby_min_players.get_int();
     if (min_players > 0) {
-      expected_players = min_players;
+      int32_t playing = 0;
+      game::foreach_client([&](const game::sv::client_s &client) {
+        const game::level::gentity_t *ent = client.get_gentity();
+        if (client.state == game::net::clientState_t::ACTIVE && ent &&
+            ent->client &&
+            ent->client->sess.sessionState ==
+                game::level::sessionState_t::PLAYING) {
+          ++playing;
+        }
+      });
+      expected_players = std::max(min_players, playing);
     }
   }
 
   const int32_t num_expected_players = std::max(1, expected_players);
-  game::scr::Scr_AddInt(game::scr::SCRIPTINSTANCE_SERVER, num_expected_players);
+  game::scr::Scr_AddInt(game::scr::scriptInstance_t::SERVER,
+                        num_expected_players);
 }
 
 void sv_execute_client_messages_stub(game::sv::client_s *client,
@@ -189,7 +220,7 @@ bool is_repeated_configstring(const game::sv::client_s *client,
     return false;
   }
 
-  std::lock_guard lock(sent_configstrings_mutex);
+  std::scoped_lock lock(sent_configstrings_mutex);
   sent_configstrings &sent = sent_configstrings_by_client[client];
   if (client->reliableSequence < sent.reliable_sequence) {
     sent.values.clear();
@@ -216,7 +247,7 @@ void add_server_command_stub(game::sv::client_s *client,
 }
 
 void clear_sent_configstrings() {
-  std::lock_guard lock(sent_configstrings_mutex);
+  std::scoped_lock lock(sent_configstrings_mutex);
   sent_configstrings_by_client.clear();
 }
 
@@ -268,10 +299,8 @@ void PhysPrint_AllOutputs(const char *fmt, ...) {
 
   const char *formatted_msg =
       utils::string::va("[Phys][Print(0x%p)]%s%s", game::derelocate(callerAddr),
-                        msg[0] ? " " : "", msg);
-  fprintf(stdout, "%s\n", formatted_msg);
-  fflush(stdout);
-
+                        msg[0] != NULL ? " " : "", msg);
+  game::println(game::PrintOutput::STDOUT, "{}", formatted_msg);
   game::com::Com_Printf(game::consoleChannel_e::CHANNEL_DONT_FILTER,
                         game::consoleLabel_e::DEFAULT, "%s\n", formatted_msg);
   game::trace("{}", formatted_msg);
@@ -280,7 +309,7 @@ void PhysPrint_AllOutputs(const char *fmt, ...) {
 utils::hook::detour AddRow_hook;
 void AddRow_Trace(game::lobby::debug::DebugSystem system, const char *str) {
   const void *returnAddr = _ReturnAddress();
-  if (str && str[0]) {
+  if (str != nullptr && str[0] != NULL) {
     game::trace("[Lobby][Debug][{}][@{:p}] {}",
                 game::lobby::debug::serialize(system), returnAddr, str);
   }
@@ -385,10 +414,59 @@ inline void patch_fs_functions() {
   patch_sys_path_builders();
 }
 
+utils::hook::detour Phys_SolverPrioritySort_hook;
+void Phys_SolverPrioritySort_stub(void *system, void *allocator) {
+  constexpr int32_t BLOCK_ENTRIES = (0x6000 - 0x18) / sizeof(void *);
+  const int32_t count =
+      *reinterpret_cast<int32_t *>(static_cast<uint8_t *>(system) + 0x218);
+  if (count <= BLOCK_ENTRIES) {
+    Phys_SolverPrioritySort_hook.invoke<void>(system, allocator);
+    return;
+  }
+
+  std::vector<void *> entries(count);
+  struct {
+    void *blocks = nullptr;
+    void **current;
+    void **end;
+    uint64_t total = 0;
+    uint64_t lock = 0;
+    void *pool = nullptr;
+  } large_allocator{.current = entries.data(), .end = entries.data() + count};
+  Phys_SolverPrioritySort_hook.invoke<void>(system, &large_allocator);
+}
+
 struct component final : generic_component {
   DEFINE_COMPONENT_NAME("patches");
 
   void post_unpack() override {
+    Phys_SolverPrioritySort_hook.create(
+        game::phys::Phys_SolverPrioritySort.get(),
+        Phys_SolverPrioritySort_stub);
+
+    command::add("uptime", [started = GetTickCount64()] {
+      const uint64_t seconds = (GetTickCount64() - started) / 1000;
+      game::println("Running for {}d {}h {}m {}s", seconds / 86400,
+                    seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+    });
+
+    command::add("defer", [](const command::params &params) {
+      if (params.size() < 2) {
+        game::println("Usage: defer <command>");
+        return;
+      }
+      scheduler::schedule(
+          [cmd = params.join(1) + "\n"] {
+            if (!game::com::Com_IsInGame() &&
+                !game::com::Com_IsRunningUILevel()) {
+              return scheduler::COND_CONTINUE;
+            }
+            game::cbuf::Cbuf_AddText(game::LOCAL_CLIENT_0, cmd.c_str());
+            return scheduler::COND_END;
+          },
+          scheduler::pipeline::main, 1s);
+    });
+
     G_RegisterSoundWait_hook.create(game::G_RegisterSoundWait.get(),
                                     game::G_RegisterSoundWait_Impl);
 #ifndef NDEBUG
@@ -397,6 +475,13 @@ struct component final : generic_component {
 #endif
     // Clientfield Mismatch -> recoverable ERR_DROP
     com_error_hook.create(game::com::Com_Error_, com_error_stub);
+    if (game::is_client()) {
+      utils::hook::call(game::gfx::draw::RB_CheckVertexType.offset(0xB9),
+                        vertex_type_error_stub);
+      utils::hook::call(
+          game::live::stats::LiveStats_ValidateCharacterItems.offset(0x32A),
+          character_item_stub);
+    }
     utils::hook::nop(game::com::Com_Error_PrintErrorCall.get(), 5);
     utils::hook::nop(game::com::Com_ErrorCleanup_PrintErrorCall.get(), 5);
     utils::hook::nop(game::com::Com_ErrorCleanup_PrintDisconnectCall.get(), 5);

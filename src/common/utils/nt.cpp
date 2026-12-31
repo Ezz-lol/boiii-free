@@ -3,6 +3,9 @@
 #include <lmcons.h>
 #include <shellapi.h>
 
+#include <frozen/string.h>
+#include <frozen/unordered_set.h>
+
 #include "string.hpp"
 
 namespace utils::nt {
@@ -13,7 +16,8 @@ library library::load(const std::string_view &name) {
 }
 
 library library::load(const std::filesystem::path &path) {
-  return load(std::string_view(path.generic_string()));
+  return library(
+      LoadLibraryW(std::filesystem::path(path).make_preferred().c_str()));
 }
 
 library library::get_by_address(const void *address) {
@@ -215,28 +219,13 @@ void *library::get_iat_entry(const std::string_view &module_name,
 
 registry_key open_or_create_registry_key(const HKEY base,
                                          const std::string_view &input) {
-  const std::vector<std::string_view> parts = string::split(input, '\\');
-
-  registry_key current_key = base;
-
-  for (const std::string_view &part : parts) {
-    registry_key new_key{};
-    if (RegOpenKeyExA(current_key, part.data(), 0, KEY_ALL_ACCESS, &new_key) ==
-        ERROR_SUCCESS) {
-      current_key = std::move(new_key);
-      continue;
-    }
-
-    if (RegCreateKeyExA(current_key, part.data(), 0, nullptr,
-                        REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr,
-                        &new_key, nullptr) != ERROR_SUCCESS) {
-      return {};
-    }
-
-    current_key = std::move(new_key);
+  registry_key key{};
+  if (RegCreateKeyExA(base, std::string(input).c_str(), 0, nullptr,
+                      REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr, &key,
+                      nullptr) != ERROR_SUCCESS) {
+    return {};
   }
-
-  return current_key;
+  return key;
 }
 
 const library &ntdll() {
@@ -282,6 +271,10 @@ std::string load_resource(const int id) {
 
 void relaunch_self() {
   const library self = library::get_by_address(relaunch_self);
+  constexpr frozen::string FILTERED_ARGS_ARRAY[] = {"norelaunch", "update"};
+  constexpr frozen::unordered_set<frozen::string,
+                                  std::size(FILTERED_ARGS_ARRAY)>
+      FILTERED_ARGS = frozen::make_unordered_set(FILTERED_ARGS_ARRAY);
 
   STARTUPINFOA startup_info;
   PROCESS_INFORMATION process_info;
@@ -303,7 +296,7 @@ void relaunch_self() {
     std::wstring wide_arg(argv[i]);
     std::string arg = string::convert(wide_arg);
 
-    if (arg != "norelaunch" && arg != "update") {
+    if (!FILTERED_ARGS.contains(std::string_view(arg))) {
       // The engine doesn't run +set or +exec when they're quoted, so only
       // quote what needs it
       const bool needs_quotes =

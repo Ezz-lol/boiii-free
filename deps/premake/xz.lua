@@ -46,6 +46,7 @@ function xz.project()
   })
 
   files({
+    path.join(xz.source, "src/common/tuklib_cgroup.c"),
     path.join(xz.source, "src/common/tuklib_physmem.c"),
     path.join(xz.source, "src/liblzma/check/check.c"),
     path.join(xz.source, "src/liblzma/check/crc32_fast.c"),

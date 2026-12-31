@@ -11,6 +11,10 @@
 
 #include <rapidjson/document.h>
 
+#include <RestartManager.h>
+
+#pragma comment(lib, "rstrtmgr.lib")
+
 namespace workshop {
 namespace {
 constexpr std::chrono::seconds CACHE_TTL = 3s;
@@ -148,7 +152,7 @@ void recover_misplaced() {
 }
 
 void invalidate_cache() {
-  std::lock_guard lock(cache_mutex);
+  std::scoped_lock lock(cache_mutex);
   cache_valid = false;
 }
 
@@ -184,7 +188,7 @@ std::optional<game::ZoneType> normalize_kind(const std::string_view &kind) {
 }
 
 std::vector<installed_item> list_installed() {
-  std::lock_guard lock(cache_mutex);
+  std::scoped_lock lock(cache_mutex);
   if (!cache_valid ||
       std::chrono::steady_clock::now() - cache_time > CACHE_TTL) {
     cache.clear();
@@ -212,7 +216,12 @@ std::filesystem::path find_installed(const std::string_view &id) {
   const auto has_content = [](const std::filesystem::path &folder) {
     std::error_code ec;
     std::uintmax_t total = 0;
-    for (std::filesystem::recursive_directory_iterator it(folder, ec), end;
+    for (std::filesystem::recursive_directory_iterator it(
+             folder,
+             std::filesystem::directory_options::skip_permission_denied |
+                 std::filesystem::directory_options::follow_directory_symlink,
+             ec),
+         end;
          !ec && it != end; it.increment(ec)) {
       std::error_code file_ec;
       if (!it->is_regular_file(file_ec))
@@ -232,6 +241,60 @@ std::filesystem::path find_installed(const std::string_view &id) {
   return {};
 }
 
+namespace {
+std::string processes_using(const std::filesystem::path &folder) {
+  std::vector<std::wstring> files;
+  std::error_code ec;
+  for (std::filesystem::recursive_directory_iterator
+           it(folder,
+              std::filesystem::directory_options::skip_permission_denied, ec),
+       end;
+       !ec && it != end && files.size() < 1000; it.increment(ec)) {
+    std::error_code file_ec;
+    if (it->is_regular_file(file_ec))
+      files.push_back(it->path().wstring());
+  }
+  if (files.empty())
+    return {};
+
+  DWORD session = 0;
+  wchar_t key[CCH_RM_SESSION_KEY + 1]{};
+  if (RmStartSession(&session, 0, key) != ERROR_SUCCESS)
+    return {};
+
+  std::vector<LPCWSTR> names;
+  names.reserve(files.size());
+  for (const std::wstring &file : files)
+    names.push_back(file.c_str());
+
+  std::string result;
+  UINT needed = 0;
+  UINT count = 0;
+  DWORD reasons = 0;
+  if (RmRegisterResources(session, static_cast<UINT>(names.size()),
+                          names.data(), 0, nullptr, 0,
+                          nullptr) == ERROR_SUCCESS &&
+      RmGetList(session, &needed, &count, nullptr, &reasons) ==
+          ERROR_MORE_DATA &&
+      needed) {
+    std::vector<RM_PROCESS_INFO> processes(needed);
+    count = needed;
+    if (RmGetList(session, &needed, &count, processes.data(), &reasons) ==
+        ERROR_SUCCESS) {
+      for (UINT i = 0; i < count; ++i) {
+        if (!result.empty())
+          result += ", ";
+        result += std::format("{} (PID {})",
+                              utils::string::convert(processes[i].strAppName),
+                              processes[i].Process.dwProcessId);
+      }
+    }
+  }
+  RmEndSession(session);
+  return result;
+}
+} // namespace
+
 std::filesystem::path install_folder(const std::filesystem::path &download,
                                      const std::string_view &id,
                                      game::ZoneType type) {
@@ -242,15 +305,17 @@ std::filesystem::path install_folder(const std::filesystem::path &download,
       replaces_map || existing.parent_path() == root_for(game::ZoneType::MOD);
 
   std::optional<game::ZoneType> kind;
-  if (type == game::ZoneType::MOD || type == game::ZoneType::USERMAP)
+  if (type == game::ZoneType::MOD || type == game::ZoneType::USERMAP) {
     kind = type;
-  else if (const std::optional<game::ZoneType> detected = detect_kind(download))
+  } else if (const std::optional<game::ZoneType> detected =
+                 detect_kind(download)) {
     kind = detected;
-  else if (replaces)
+  } else if (replaces) {
     kind = replaces_map ? game::ZoneType::USERMAP : game::ZoneType::MOD;
+  }
   if (!kind) {
-    printf("[ Workshop ] Could not tell whether %s is a mod or a map\n",
-           id.data());
+    game::println("[ Workshop ] Could not tell whether {} is a mod or a map",
+                  id.data());
     return {};
   }
 
@@ -263,10 +328,26 @@ std::filesystem::path install_folder(const std::filesystem::path &download,
 
   std::error_code ec;
   std::filesystem::remove_all(backup, ec);
-  std::filesystem::rename(previous, backup, ec);
-  const bool backed_up = !ec;
+  bool backed_up = false;
+  for (int attempt = 0; attempt < 5 && !backed_up; ++attempt) {
+    if (attempt)
+      std::this_thread::sleep_for(1s);
+    ec.clear();
+    std::filesystem::rename(previous, backup, ec);
+    backed_up = !ec;
+    if (!backed_up && !std::filesystem::exists(previous))
+      break;
+  }
   if (!backed_up && std::filesystem::exists(previous, ec)) {
-    printf("[ Workshop ] Could not replace %s: files are in use\n", id.data());
+    const std::string users = processes_using(previous);
+    if (users.empty())
+      game::println("[ Workshop ] Could not replace {}: a file or folder in "
+                    "{} is open in another program",
+                    id.data(), previous.string());
+    else
+      game::println("[ Workshop ] Could not replace {}: its files are in use "
+                    "by {}. Close it and try again.",
+                    id.data(), users);
     return {};
   }
 
@@ -278,8 +359,8 @@ std::filesystem::path install_folder(const std::filesystem::path &download,
     std::filesystem::copy(download, target,
                           std::filesystem::copy_options::recursive, ec);
     if (ec) {
-      printf("[ Workshop ] Could not install %s: %s\n", id.data(),
-             ec.message().c_str());
+      game::println("[ Workshop ] Could not install {}: {}", id.data(),
+                    ec.message());
       std::error_code restore_ec;
       std::filesystem::remove_all(target, restore_ec);
       if (backed_up)
@@ -345,7 +426,7 @@ void request_content_reload(const std::string_view &finished_title) {
           reload_now();
           return;
         }
-        std::lock_guard lock(reload_mutex);
+        std::scoped_lock lock(reload_mutex);
         finished_in_match.push_back(std::string(finished_title));
       },
       scheduler::pipeline::main);
@@ -362,7 +443,7 @@ public:
             return;
           std::vector<std::string> titles;
           {
-            std::lock_guard lock(reload_mutex);
+            std::scoped_lock lock(reload_mutex);
             titles.swap(finished_in_match);
           }
           if (titles.empty())
