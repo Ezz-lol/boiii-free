@@ -67,7 +67,7 @@ enum class CriticalSection : int32_t {
   VIRTUALALLOC = 0x3B,
   RB_TRANSFER = 0x3C,
   UI = 0x3D,
-  STREAM_FIXEDIMAGE_UPDATE = 0x3E,
+  LOBBY_VM = 0x3E,
   STREAM_MODELHINT_UPDATE = 0x3F,
   DWLSG = 0x40,
   DWNET = 0x41,

@@ -760,12 +760,16 @@ void ui_cod_init_stub(const bool frontend) {
 }
 
 void ui_cod_lobbyui_init_stub() {
-  ui_cod_lobbyui_init_hook.invoke();
-
   if (game::is_server()) {
+    const game::sys::ScopedCriticalSection lock(
+        game::sys::CriticalSection::LOBBY_VM,
+        game::sys::ScopedCriticalSection::ScopedCriticalSectionType::NORMAL);
+    ui_cod_lobbyui_init_hook.invoke();
     try_start();
     return;
   }
+
+  ui_cod_lobbyui_init_hook.invoke();
 
   const uint32_t generation =
       frontend_scripts_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -2577,6 +2581,14 @@ constexpr frozen::unordered_map<frozen::string, LobbyVM_CallFunc_Handler,
                                    std::size(LOBBYVM_CALLFUNC_HANDLER_ARRAY)>(
             LOBBYVM_CALLFUNC_HANDLER_ARRAY);
 
+utils::hook::detour LobbyVM_Reload_hook;
+void LobbyVM_Reload_Locked() {
+  const game::sys::ScopedCriticalSection lock(
+      game::sys::CriticalSection::LOBBY_VM,
+      game::sys::ScopedCriticalSection::ScopedCriticalSectionType::NORMAL);
+  LobbyVM_Reload_hook.invoke();
+}
+
 utils::hook::detour LobbyVM_CallFunc_hook;
 luaReturnCount_e LobbyVM_CallFunc_Redirect(lua_State *luaVM) {
   if (lua_gettop(luaVM) > 0 && lua_isstring(luaVM, 1)) {
@@ -2744,6 +2756,8 @@ public:
                                    hksi_lua_getinfo_stub);
 
     if (game::is_client()) {
+      LobbyVM_Reload_hook.create(game::lua::lobby::vm::LobbyVM_Reload,
+                                 LobbyVM_Reload_Locked);
       apply_ui_model_patches();
       hks_traceback_hook.create(hksi_hks_traceback.get(), hks_traceback_stub);
       hks_where_hook.create(hksi_luaL_where.get(), hks_where_stub);
