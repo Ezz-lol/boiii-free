@@ -22,6 +22,7 @@
 #include "component/updater.hpp"
 #include "launcher/html/html_window.hpp"
 #include "launcher/launcher.hpp"
+#include "updater/updater.hpp"
 
 #include <shlobj.h>
 #include <tlhelp32.h>
@@ -1053,7 +1054,7 @@ bool launch_beta_server_if_needed() {
       const bool target_exists = utils::io::file_exists(target);
       const std::optional<std::string> data =
           !utils::flags::has_flag("noupdate") || !target_exists
-              ? utils::http::get_data("https://r2.ezz.lol/boiii/beta/boiii.exe")
+              ? updater::download("https://r2.ezz.lol/boiii/beta/boiii.exe")
               : std::nullopt;
       if (data.has_value()) {
         utils::io::create_directory(target.parent_path());

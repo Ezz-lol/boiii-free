@@ -1,9 +1,6 @@
 (function () {
   var REPO = "Ezz-lol/boiii-free";
-  var CACHE_KEY = "recentContributorsCacheV2";
-  var CACHE_MS = 6 * 60 * 60 * 1000;
-  var MAX_SHOWN = 6;
-  var MAX_PAGES = 3;
+  var RECENT_MS = 122 * 24 * 60 * 60 * 1000;
   var MAINTAINERS = {
     skwll: true,
     frozedy: true,
@@ -11,36 +8,14 @@
     amkillam: true,
     "level-checker": true,
   };
-  var MONTHS = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
 
   var list = document.getElementById("contribList");
   var githubBtn = document.getElementById("contribGithubBtn");
   var creditsBtn = document.getElementById("creditsBtn");
   if (!list) return;
 
-  var loaded = false;
+  var stats = [];
   var loading = false;
-
-  function escapeHtml(text) {
-    return String(text)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
 
   function openUrl(url) {
     try {
@@ -48,151 +23,84 @@
     } catch (e) {}
   }
 
-  function formatDate(iso) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
-    if (!m) return "";
-    return (
-      MONTHS[parseInt(m[2], 10) - 1] + " " + parseInt(m[3], 10) + ", " + m[1]
-    );
+  function addContributor(people, name, count) {
+    var key = name.toLowerCase();
+    if (MAINTAINERS[key] || /\[bot\]$/.test(key)) return;
+    if (!people[key]) people[key] = { name: name, count: 0 };
+    people[key].count += count;
   }
 
-  function recentFromCommits(commits) {
-    var seen = {};
-    var result = [];
-    for (var i = 0; i < commits.length && result.length < MAX_SHOWN; i++) {
-      var commit = commits[i] || {};
-      var author = commit.author || null;
-      var info = (commit.commit && commit.commit.author) || {};
-      var login = author && author.login ? author.login : "";
-      var name = login || info.name || "";
-      var key = name.toLowerCase();
-      if (!name || seen[key] || MAINTAINERS[key]) continue;
-      if (/\[bot\]$/.test(name) || (author && author.type === "Bot")) continue;
-      seen[key] = true;
-      result.push({
-        name: name,
-        avatar: author && author.avatar_url ? author.avatar_url : "",
-        url: author && author.html_url ? author.html_url : "",
-        date: info.date || "",
-      });
+  function render() {
+    var since = new Date().getTime() - RECENT_MS;
+    var people = {};
+    for (var i = 0; i < stats.length; i++) {
+      var commits = 0;
+      for (var w = 0; w < stats[i].weeks.length; w++) {
+        if (stats[i].weeks[w].w * 1000 > since) commits += stats[i].weeks[w].c;
+      }
+      if (commits && stats[i].author)
+        addContributor(people, stats[i].author.login, commits);
     }
-    return result;
-  }
-
-  function render(people) {
-    if (!people.length) {
+    var releases = window.launcherReleases || [];
+    for (var r = 0; r < releases.length; r++) {
+      if (Date.parse(releases[r].published_at) < since) continue;
+      var mentions =
+        String(releases[r].body || "").match(/@[A-Za-z0-9][A-Za-z0-9-]*/g) ||
+        [];
+      for (var m = 0; m < mentions.length; m++) {
+        addContributor(people, mentions[m].substring(1), 0);
+      }
+    }
+    var names = [];
+    for (var key in people) names.push(people[key]);
+    names.sort(function (a, b) {
+      return b.count - a.count;
+    });
+    if (!names.length) {
       list.innerHTML =
-        '<div class="contrib-empty">No recent outside contributors.</div>';
+        '<div class="contrib-empty">Couldn&rsquo;t load contributors right now.</div>';
       return;
     }
     var html = "";
-    for (var i = 0; i < people.length; i++) {
-      var p = people[i];
-      var avatar = p.avatar
-        ? '<img class="contrib-avatar" src="' +
-          escapeHtml(p.avatar) +
-          (p.avatar.indexOf("?") === -1 ? "?" : "&") +
-          's=64" alt="" />'
-        : '<span class="contrib-avatar contrib-avatar-text"><svg viewBox="0 0 32 32"><circle cx="16" cy="12" r="5.5" /><path d="M5.5 29c1.3-6 5.4-9.2 10.5-9.2S25.2 23 26.5 29z" /></svg></span>';
+    for (var j = 0; j < names.length; j++) {
       html +=
-        '<div class="contrib-item' +
-        (p.url ? "" : " no-link") +
-        '" data-url="' +
-        escapeHtml(p.url) +
-        '">' +
-        avatar +
-        '<div class="contrib-info"><div class="contrib-name">' +
-        escapeHtml(p.name) +
-        '</div><div class="contrib-date">Last commit ' +
-        escapeHtml(formatDate(p.date)) +
+        '<div class="contrib-item" data-url="https://github.com/' +
+        names[j].name +
+        '"><img class="contrib-avatar" src="https://github.com/' +
+        names[j].name +
+        '.png?size=64" alt="" /><div class="contrib-info"><div class="contrib-name">' +
+        names[j].name +
         "</div></div></div>";
     }
     list.innerHTML = html;
     var items = list.querySelectorAll(".contrib-item");
-    for (var j = 0; j < items.length; j++) {
-      items[j].onclick = function () {
-        var url = this.getAttribute("data-url");
-        if (url) openUrl(url);
+    for (var k = 0; k < items.length; k++) {
+      items[k].onclick = function () {
+        openUrl(this.getAttribute("data-url"));
       };
     }
-  }
-
-  function readCache() {
-    try {
-      var cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
-      if (cached && cached.time && cached.people) return cached;
-    } catch (e) {}
-    return null;
   }
 
   function load() {
-    if (loading || loaded) return;
-    var cached = readCache();
-    if (cached) {
-      render(cached.people);
-      if (new Date().getTime() - cached.time < CACHE_MS) {
-        loaded = true;
-        return;
-      }
-    }
+    if (loading || stats.length) return;
     loading = true;
-    var commits = [];
-
-    function finish(ok) {
+    var xhr = new XMLHttpRequest();
+    xhr.open(
+      "GET",
+      "https://api.github.com/repos/" + REPO + "/stats/contributors",
+      true
+    );
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
       loading = false;
-      if (ok) {
-        var people = recentFromCommits(commits);
+      if (xhr.status === 200) {
         try {
-          localStorage.setItem(
-            CACHE_KEY,
-            JSON.stringify({ time: new Date().getTime(), people: people })
-          );
+          stats = JSON.parse(xhr.responseText);
         } catch (e) {}
-        loaded = true;
-        render(people);
-      } else if (!cached) {
-        list.innerHTML =
-          '<div class="contrib-empty">Couldn&rsquo;t load contributors right now.</div>';
       }
-    }
-
-    function fetchPage(page) {
-      var xhr = new XMLHttpRequest();
-      xhr.open(
-        "GET",
-        "https://api.github.com/repos/" +
-          REPO +
-          "/commits?per_page=100&page=" +
-          page,
-        true
-      );
-      xhr.onreadystatechange = function () {
-        if (xhr.readyState !== 4) return;
-        var batch = null;
-        if (xhr.status === 200) {
-          try {
-            batch = JSON.parse(xhr.responseText);
-          } catch (e) {}
-        }
-        if (!Array.isArray(batch)) {
-          finish(commits.length > 0);
-          return;
-        }
-        commits = commits.concat(batch);
-        if (
-          batch.length === 100 &&
-          page < MAX_PAGES &&
-          recentFromCommits(commits).length < MAX_SHOWN
-        ) {
-          fetchPage(page + 1);
-        } else {
-          finish(true);
-        }
-      };
-      xhr.send();
-    }
-
-    fetchPage(1);
+      render();
+    };
+    xhr.send();
   }
 
   if (githubBtn) {

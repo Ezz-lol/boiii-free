@@ -19,6 +19,7 @@
 #include <utils/string.hpp>
 
 #define UPDATE_SERVER "https://r2.ezz.lol/"
+#define UPDATE_SERVER_BACKUP "https://bo3.ezz.lol/"
 
 #define UPDATE_FILE_MAIN UPDATE_SERVER "boiii.json"
 #define UPDATE_FOLDER_MAIN UPDATE_SERVER "boiii/"
@@ -157,7 +158,7 @@ std::string describe_manifest_failure(const std::string &url) {
 
 std::vector<file_info> get_file_infos() {
   const std::string url = get_update_file() + get_cache_buster();
-  const auto json = utils::http::get_data(url);
+  const auto json = download(url);
   std::vector<file_info> files =
       json ? parse_file_infos(*json) : std::vector<file_info>{};
   if (files.empty()) {
@@ -247,6 +248,25 @@ bool is_dedicated_server() {
           utils::io::file_exists("BlackOps3_UnrankedDedicatedServer.exe"));
 }
 } // namespace
+
+std::optional<std::string>
+download(std::string url, const std::function<void(size_t)> &callback) {
+  static std::atomic_bool use_backup{false};
+  const bool has_backup = url.starts_with(UPDATE_SERVER);
+  if (!has_backup || !use_backup) {
+    std::optional<std::string> data = utils::http::get_data(url, {}, callback);
+    if (data || !has_backup) {
+      return data;
+    }
+  }
+
+  url.replace(0, std::string_view(UPDATE_SERVER).size(), UPDATE_SERVER_BACKUP);
+  std::optional<std::string> data = utils::http::get_data(url, {}, callback);
+  if (data) {
+    use_backup = true;
+  }
+  return data;
+}
 
 file_updater::file_updater(progress_listener &listener,
                            std::filesystem::path base,
@@ -363,7 +383,7 @@ void file_updater::update_file(const file_info &file) const {
   const auto url = get_update_folder() + file.name + "?" + file.hash;
   OutputDebugStringA(("Downloading: " + file.name + "\n").c_str());
 
-  const auto data = utils::http::get_data(url, {}, [&](const size_t progress) {
+  const auto data = download(url, [&](const size_t progress) {
     this->listener_.file_progress(file, progress);
   });
 

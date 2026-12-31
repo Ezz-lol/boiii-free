@@ -14,6 +14,7 @@
 #include "html/html_window.hpp"
 #include "launcher.hpp"
 #include "launcher_workshop.hpp"
+#include "updater/updater.hpp"
 
 // In case of clangd compilation
 #if __has_include(<version.h>)
@@ -1642,7 +1643,7 @@ bool handle_version_launch(const std::string &exe_name,
   }
 
   if (refresh_beta || !utils::io::file_exists(executable_path)) {
-    const std::optional<std::string> data = utils::http::get_data(exe_url);
+    const std::optional<std::string> data = updater::download(exe_url);
     if (data) {
       utils::io::write_file(executable_path, *data);
     } else if (!utils::io::file_exists(executable_path)) {
