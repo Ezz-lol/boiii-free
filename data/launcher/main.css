@@ -1221,6 +1221,15 @@ input::placeholder {
   color: var(--text);
 }
 
+.news-release-title {
+  margin: 14px 0 8px;
+  padding-top: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-text);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
 .news-empty {
   color: var(--text-3);
 }

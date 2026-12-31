@@ -101,10 +101,12 @@
 
   var newsSelect = document.getElementById("newsVersionSelect");
   var newsReleases = [];
+  var newsIndex = 0;
 
-  function renderRelease(index) {
+  function showReleaseMeta(index) {
     var release = newsReleases[index];
-    if (!release) return;
+    newsIndex = index;
+    if (newsSelect) newsSelect.value = String(index);
     releaseUrl =
       release.html_url || "https://github.com/Ezz-lol/boiii-free/releases";
     if (newsMeta) {
@@ -119,10 +121,52 @@
         escapeHtml(formatDate(release.published_at)) +
         tag;
     }
-    var html = renderMarkdown(release.body);
-    newsBody.innerHTML =
-      html || '<div class="news-empty">No notes for this release.</div>';
+  }
+
+  function appendRelease(index) {
+    var release = newsReleases[index];
+    var section = document.createElement("div");
+    section.className = "news-release";
+    section.setAttribute("data-index", index);
+    section.innerHTML =
+      (newsBody.children.length
+        ? '<div class="news-release-title">' +
+          escapeHtml(release.name || release.tag_name || "") +
+          "</div>"
+        : "") +
+      (renderMarkdown(release.body) ||
+        '<div class="news-empty">No notes for this release.</div>');
+    newsBody.appendChild(section);
+  }
+
+  function onNewsScroll() {
+    if (betaWanted) return;
+    var last = newsBody.lastElementChild;
+    var next = last ? parseInt(last.getAttribute("data-index"), 10) + 1 : NaN;
+    while (
+      next < newsReleases.length &&
+      newsBody.scrollTop + newsBody.clientHeight >= newsBody.scrollHeight - 40
+    ) {
+      appendRelease(next++);
+    }
+    var top = newsBody.getBoundingClientRect().top + 40;
+    var current = newsIndex;
+    for (var i = 0; i < newsBody.children.length; i++) {
+      var section = newsBody.children[i];
+      if (i && section.getBoundingClientRect().top > top) break;
+      current = parseInt(section.getAttribute("data-index"), 10);
+    }
+    if (current !== newsIndex) showReleaseMeta(current);
+  }
+
+  function renderRelease(index) {
+    if (!newsReleases[index]) return;
+    newsBody.innerHTML = "";
+    appendRelease(index);
     newsBody.scrollTop = 0;
+    showReleaseMeta(index);
+    newsBody.onscroll = onNewsScroll;
+    onNewsScroll();
   }
 
   var betaChanges = null;
