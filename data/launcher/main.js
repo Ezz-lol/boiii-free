@@ -624,6 +624,21 @@
   var navBtns = document.querySelectorAll(".nav-btn");
   var pages = document.querySelectorAll(".page");
   var activePage = "main";
+
+  var navItems = document.querySelector(".nav-items");
+  var navIndicator = document.createElement("span");
+  navIndicator.className = "nav-indicator";
+  navItems.appendChild(navIndicator);
+  function moveNavIndicator() {
+    var btn = navItems.querySelector(".nav-btn.active");
+    if (!btn) return;
+    var y = btn.offsetTop + (btn.offsetHeight - navIndicator.offsetHeight) / 2;
+    navIndicator.style.transform = "translateY(" + y + "px)";
+  }
+  window.addEventListener("resize", moveNavIndicator);
+  window.addEventListener("load", moveNavIndicator);
+  moveNavIndicator();
+
   function setPage(targetPage) {
     activePage = targetPage;
     document.body.setAttribute("data-page", targetPage);
@@ -633,6 +648,7 @@
       if (navBtns[j].getAttribute("data-page") === targetPage)
         navBtns[j].classList.add("active");
     }
+    moveNavIndicator();
     for (var k = 0; k < pages.length; k++) {
       pages[k].classList.remove("active");
     }

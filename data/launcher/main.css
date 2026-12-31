@@ -5126,13 +5126,13 @@ body.reduced-motion *::after {
 
 .btn-steam {
   color: #fff;
-  background: linear-gradient(145deg, #2a475e, #1b2838);
-  border-color: rgba(102, 192, 244, 0.5);
+  background: linear-gradient(145deg, #1a9fff, #1565b8);
+  border-color: rgba(120, 196, 255, 0.6);
 }
 
 .btn-steam:hover {
-  border-color: rgba(102, 192, 244, 0.95);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 18px rgba(102, 192, 244, 0.4),
+  border-color: rgba(160, 214, 255, 0.95);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 0 18px rgba(26, 159, 255, 0.55),
     0 5px 14px rgba(0, 0, 0, 0.4);
 }
 
@@ -5153,12 +5153,11 @@ body.reduced-motion *::after {
 }
 
 .btn-steam.is-connected {
-  color: #c7d5e0;
-  background: linear-gradient(145deg, rgba(42, 71, 94, 0.75), rgba(23, 26, 33, 0.85));
+  color: #fff;
 }
 
 .btn-steam.is-connected .steam-logo {
-  color: #66c0f4;
+  color: #fff;
 }
 
 
@@ -5483,4 +5482,29 @@ body.reduced-motion *::after {
   opacity: 0.75;
   margin-top: 6px;
   line-height: 1.45;
+}
+
+.settings-links-row .btn .steam-logo {
+  margin-right: 8px;
+}
+
+/* Sliding marker for the active menu button */
+.nav-items {
+  position: relative;
+}
+
+.nav-btn::before {
+  display: none;
+}
+
+.nav-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 24px;
+  background: var(--accent);
+  border-radius: 0 3px 3px 0;
+  pointer-events: none;
+  transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1);
 }
