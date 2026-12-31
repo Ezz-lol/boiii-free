@@ -133,6 +133,7 @@ struct component final : generic_component {
     get_name_hook.create(BG_Cache_GetClientFxNameForIndex.get(), get_name_stub);
 
     if (game::is_client()) {
+      utils::hook::set<int32_t>(game::relocate(0x14036945D), INT32_MAX - 1);
       utils::hook::set<int32_t>(game::relocate(0x1403B8C59), INT32_MAX - 1);
     }
   }
