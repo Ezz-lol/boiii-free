@@ -17,6 +17,8 @@
 #include <utils/string.hpp>
 #include <utils/thread.hpp>
 
+#include <tlhelp32.h>
+
 #include <regex>
 
 #include <exception/minidump.hpp>
@@ -819,47 +821,66 @@ constexpr std::chrono::seconds FREEZE_TIME = 30s;
 std::atomic<uint32_t> frame_count{0};
 std::atomic<DWORD> frame_thread_id{0};
 
-void report_freeze() {
-  const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT,
-                                   FALSE, frame_thread_id);
-  if (thread != nullptr) {
-    std::array<DWORD64, 16> frames{};
-    size_t count = 0;
-    CONTEXT context{};
-    context.ContextFlags = CONTEXT_FULL;
-    if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
-      if (GetThreadContext(thread, &context) != 0) {
-        while (count < frames.size() && context.Rip != 0) {
-          frames[count++] = context.Rip;
-          DWORD64 image_base = 0;
-          const PRUNTIME_FUNCTION function =
-              RtlLookupFunctionEntry(context.Rip, &image_base, nullptr);
-          if (function == nullptr) {
-            break;
-          }
-          PVOID handler_data = nullptr;
-          DWORD64 establisher_frame = 0;
-          RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, context.Rip, function,
-                           &context, &handler_data, &establisher_frame,
-                           nullptr);
+std::string describe_stack(const HANDLE thread) {
+  std::array<DWORD64, 16> frames{};
+  size_t count = 0;
+  CONTEXT context{};
+  context.ContextFlags = CONTEXT_FULL;
+  if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
+    if (GetThreadContext(thread, &context) != 0) {
+      while (count < frames.size() && context.Rip != 0) {
+        frames[count++] = context.Rip;
+        DWORD64 image_base = 0;
+        const PRUNTIME_FUNCTION function =
+            RtlLookupFunctionEntry(context.Rip, &image_base, nullptr);
+        if (function == nullptr) {
+          break;
         }
+        PVOID handler_data = nullptr;
+        DWORD64 establisher_frame = 0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, context.Rip, function,
+                         &context, &handler_data, &establisher_frame, nullptr);
       }
-      ResumeThread(thread);
     }
-    CloseHandle(thread);
+    ResumeThread(thread);
+  }
 
+  std::string text;
+  for (size_t i = 0; i < count; ++i) {
+    text += "\n" + format_frame(
+                       resolve_address(reinterpret_cast<void *>(frames[i])), i);
+  }
+  return text;
+}
+
+void report_freeze() {
+  constexpr DWORD ACCESS = THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT |
+                           THREAD_QUERY_LIMITED_INFORMATION;
+  const utils::thread::handle main_thread(frame_thread_id, ACCESS);
+  if (main_thread) {
     std::string text = std::format(
         "The game has not finished a frame for {} seconds, so it is frozen. "
-        "Main thread stack:",
-        FREEZE_TIME.count());
-    for (size_t i = 0; i < count; ++i) {
-      text +=
-          "\n" +
-          format_frame(resolve_address(reinterpret_cast<void *>(frames[i])), i);
-    }
+        "Main thread stack:{}",
+        FREEZE_TIME.count(), describe_stack(main_thread));
 
     game::println(game::PrintOutput::STDERR, "[Freeze] {}", text.c_str());
     console::print(utils::string::va("^1[Freeze] %s\n", text.c_str()));
+
+    const utils::nt::handle<-1> snapshot =
+        CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 entry{.dwSize = sizeof(entry)};
+    for (BOOL more = Thread32First(snapshot, &entry); more;
+         more = Thread32Next(snapshot, &entry)) {
+      const DWORD id = entry.th32ThreadID;
+      if (entry.th32OwnerProcessID != GetCurrentProcessId() ||
+          id == frame_thread_id || id == GetCurrentThreadId()) {
+        continue;
+      }
+      const utils::thread::handle thread(id, ACCESS);
+      if (thread) {
+        text += std::format("\n\nThread {}:{}", id, describe_stack(thread));
+      }
+    }
     utils::io::write_file((game::get_appdata_path() / "minidumps" /
                            ("freeze-" + get_timestamp() + ".txt"))
                               .string(),
