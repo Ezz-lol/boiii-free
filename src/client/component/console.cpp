@@ -1241,7 +1241,9 @@ LRESULT con_wnd_proc(const HWND hwnd, const UINT msg, const WPARAM wparam,
     if (!close_requested.exchange(true)) {
       ShowWindow(hwnd, SW_HIDE);
       force_exit_after(3000);
-      game::cbuf::Cbuf_AddText(game::LOCAL_CLIENT_0, "quit\n");
+      scheduler::once(
+          [] { game::cbuf::Cbuf_AddText(game::LOCAL_CLIENT_0, "quit\n"); },
+          scheduler::pipeline::main);
     }
     [[fallthrough]];
   default:
