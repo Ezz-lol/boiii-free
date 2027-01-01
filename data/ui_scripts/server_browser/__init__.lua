@@ -121,8 +121,12 @@ end
 
 local function passesCustomFilters(info)
   local humans = math.max(0, (info.playerCount or 0) - (info.botCount or 0))
-  if hideEmpty and humans == 0 then return false end
-  if hideFull and (info.maxPlayers or 0) > 0 and (info.playerCount or 0) >= info.maxPlayers then return false end
+  if hideEmpty and humans == 0 then
+    return false
+  end
+  if hideFull and (info.maxPlayers or 0) > 0 and (info.playerCount or 0) >= info.maxPlayers then
+    return false
+  end
   -- Attribute filters
   local attr = Enum.SteamServerAttributeFilter
   if attr then
@@ -1106,10 +1110,18 @@ local function addClientBrowserButtons(menu, controller)
       update()
       return true
     end
-    menu:AddButtonCallbackFunction(button, controller, Enum.LUIButton.LUI_KEY_XBA_PSCROSS, "ENTER", activate, function(_, currentMenu)
-      CoD.Menu.SetButtonLabel(currentMenu, Enum.LUIButton.LUI_KEY_XBA_PSCROSS, "MENU_SELECT")
-      return true
-    end, false)
+    menu:AddButtonCallbackFunction(
+      button,
+      controller,
+      Enum.LUIButton.LUI_KEY_XBA_PSCROSS,
+      "ENTER",
+      activate,
+      function(_, currentMenu)
+        CoD.Menu.SetButtonLabel(currentMenu, Enum.LUIButton.LUI_KEY_XBA_PSCROSS, "MENU_SELECT")
+        return true
+      end,
+      false
+    )
     menu:addElement(button)
     menu[id] = button
     button.id = id

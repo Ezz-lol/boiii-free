@@ -17,7 +17,6 @@ local COLORS = {
   { option = "Blue", value = 9 },
   { option = "Lime", value = 10 },
   { option = "Grey", value = 11 },
-
 }
 
 local SWITCH = {

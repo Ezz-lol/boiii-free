@@ -63,7 +63,7 @@ local function useNativeColour(element, namedHighlight)
   local function apply()
     local r, g, b, hex = accent()
     local baked = style.applyImage and style.applyImage(hex)
-    
+
     local originalOrange = red > 0.45 and green > 0.10 and green < red * 0.80 and blue < green * 0.85
     local level = math.max(red, green, blue)
     if r and (style.highlight or originalOrange) then
@@ -102,13 +102,19 @@ end
 
 local glowAssets = {}
 local function isTabHighlight(name)
-  return type(name) == "string" and name:match("^uie_t7_menu_")
+  return type(name) == "string"
+    and name:match("^uie_t7_menu_")
     and name:find("tab", 1, true)
     and not name:find("inactive", 1, true)
     and not name:find("unselected", 1, true)
-    and (name:find("focus", 1, true) or name:find("active", 1, true)
-      or name:find("selected", 1, true) or name:find("highlight", 1, true)
-      or name:find("glow", 1, true) or name:find("rollover", 1, true))
+    and (
+      name:find("focus", 1, true)
+      or name:find("active", 1, true)
+      or name:find("selected", 1, true)
+      or name:find("highlight", 1, true)
+      or name:find("glow", 1, true)
+      or name:find("rollover", 1, true)
+    )
 end
 
 local function captureImages(callback, ...)
@@ -166,7 +172,9 @@ local function nativeWidget(new, ...)
             style.applyImage = function(hex)
               if hex and attempted ~= hex then
                 attempted = hex
-                local replacement = BoiiiMenuAccent and BoiiiMenuAccent.NeutralImage and BoiiiMenuAccent.NeutralImage(name, hex)
+                local replacement = BoiiiMenuAccent
+                  and BoiiiMenuAccent.NeutralImage
+                  and BoiiiMenuAccent.NeutralImage(name, hex)
                 tintedImage = replacement and RegisterImage(replacement)
               end
               if hex and not tintedImage then
@@ -214,14 +222,19 @@ local function tintWidget(widget)
     end
     seen[element] = true
     local tag = type(element.id) == "string" and element.id:lower() or ""
-    local excluded = tag:find("text", 1, true) or tag:find("label", 1, true)
-      or tag:find("title", 1, true) or tag:find("icon", 1, true)
-      or tag:find("warning", 1, true) or tag:find("stroke", 1, true)
-    local highlight = inheritedHighlight or tag:find("focus", 1, true) or tag:find("glow", 1, true)
-      or tag:find("highlight", 1, true) or tag:find("rollover", 1, true)
+    local excluded = tag:find("text", 1, true)
+      or tag:find("label", 1, true)
+      or tag:find("title", 1, true)
+      or tag:find("icon", 1, true)
+      or tag:find("warning", 1, true)
+      or tag:find("stroke", 1, true)
+    local highlight = inheritedHighlight
+      or tag:find("focus", 1, true)
+      or tag:find("glow", 1, true)
+      or tag:find("highlight", 1, true)
+      or tag:find("rollover", 1, true)
       or (tag:find("selected", 1, true) and not tag:find("unselected", 1, true))
-    local background = tag:find("back", 1, true) or tag:find("frame", 1, true)
-      or tag:find("gradient", 1, true)
+    local background = tag:find("back", 1, true) or tag:find("frame", 1, true) or tag:find("gradient", 1, true)
     if not excluded and (highlight or background or tracked[element]) then
       local refresh = useNativeColour(element, highlight)
       if refresh then

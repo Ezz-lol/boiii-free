@@ -350,8 +350,9 @@ LUI.createMenu.BoiiiScreenshotGallery = function(controller)
   update = function()
     if preview then
       local image = setImage(previewImage, preview, 13)
-      previewTitle:setText(preview.map .. "  /  " .. preview.date ..
-        (image == false and "  /  IMAGE UNAVAILABLE" or ""))
+      previewTitle:setText(
+        preview.map .. "  /  " .. preview.date .. (image == false and "  /  IMAGE UNAVAILABLE" or "")
+      )
       return
     end
     local all = BoiiiScreenshots.List()
@@ -376,18 +377,24 @@ LUI.createMenu.BoiiiScreenshotGallery = function(controller)
       filterButtons[i]:setLabel(string.upper(field) .. ": " .. (selection[field] ~= "" and selection[field] or "ALL"))
     end
     for _, capture in ipairs(all) do
-      if (selection.mode == "" or capture.mode == selection.mode)
+      if
+        (selection.mode == "" or capture.mode == selection.mode)
         and (selection.map == "" or capture.map == selection.map)
-        and (selection.date == "" or capture.date == selection.date) then
+        and (selection.date == "" or capture.date == selection.date)
+      then
         filtered[#filtered + 1] = capture
       end
     end
     pages = math.max(1, math.ceil(#filtered / #cards))
     page = math.min(page, pages)
     local count = math.min(#cards, math.max(0, #filtered - (page - 1) * #cards))
-    status:setText(#all == 0 and "No screenshots yet." or
-      (#filtered == 0 and "No screenshots match these filters." or
-        (#filtered .. " SCREENSHOTS   /   PAGE " .. page .. " OF " .. pages)))
+    status:setText(
+      #all == 0 and "No screenshots yet."
+        or (
+          #filtered == 0 and "No screenshots match these filters."
+          or (#filtered .. " SCREENSHOTS   /   PAGE " .. page .. " OF " .. pages)
+        )
+    )
     for i, card in ipairs(cards) do
       local capture = filtered[(page - 1) * #cards + i]
       local image = setImage(card.image, capture, i)
@@ -395,8 +402,7 @@ LUI.createMenu.BoiiiScreenshotGallery = function(controller)
       card.button:setAlpha(capture and 1 or 0)
       card.frame:setAlpha(capture and 1 or 0)
       if capture then
-        card.button:setLabel(capture.map .. "  /  " .. capture.date ..
-          (image == false and "  /  UNAVAILABLE" or ""))
+        card.button:setLabel(capture.map .. "  /  " .. capture.date .. (image == false and "  /  UNAVAILABLE" or ""))
       end
       local navigation = card.button.navigation
       navigation.left = i % 3 ~= 1 and cards[i - 1].button or nil
@@ -441,9 +447,13 @@ local function getSettingsIndex(menu, controller)
   local sources = {}
   for name, source in pairs(DataSources) do
     local lower = type(name) == "string" and name:lower() or ""
-    if (lower:match("^option") or lower:match("settings") or lower:match("keybind"))
-      and type(source) == "table" and type(source.prepare) == "function"
-      and type(source.getItem) == "function" and type(source.getWidgetTypeForItem) == "function" then
+    if
+      (lower:match("^option") or lower:match("settings") or lower:match("keybind"))
+      and type(source) == "table"
+      and type(source.prepare) == "function"
+      and type(source.getItem) == "function"
+      and type(source.getWidgetTypeForItem) == "function"
+    then
       sources[#sources + 1] = name
     end
   end
@@ -458,8 +468,12 @@ local function getSettingsIndex(menu, controller)
           or modelValue(item.model, "displayText")
           or modelValue(item.model, "name")
         local kind = modelValue(item.model, "widgetType")
-        if type(label) == "string" and label ~= "" and kind ~= "spacer"
-          and source.getWidgetTypeForItem(probe, item.model, index) then
+        if
+          type(label) == "string"
+          and label ~= ""
+          and kind ~= "spacer"
+          and source.getWidgetTypeForItem(probe, item.model, index)
+        then
           settings[#settings + 1] = {
             label = Engine.Localize(label),
             description = Engine.Localize(modelValue(item.model, "description") or ""),
@@ -487,8 +501,10 @@ end
 local selectedSettings = {}
 
 local function settingKey(model)
-  return modelValue(model, "profileVarName") or modelValue(model, "label")
-    or modelValue(model, "displayText") or modelValue(model, "name")
+  return modelValue(model, "profileVarName")
+    or modelValue(model, "label")
+    or modelValue(model, "displayText")
+    or modelValue(model, "name")
 end
 
 local function focusSetting(list, menu, controller, setting)
@@ -517,8 +533,7 @@ local function openNativeCategory(controller, setting)
       break
     end
   end
-  group = group or (name:find("sound", 1, true) and "audio")
-    or (name:find("keybind", 1, true) and "controls")
+  group = group or (name:find("sound", 1, true) and "audio") or (name:find("keybind", 1, true) and "controls")
   if not group then
     return false
   end
@@ -535,8 +550,11 @@ local function openNativeCategory(controller, setting)
     end
     local key = label:lower():gsub("[^%w]", "")
     local translated = Engine.Localize(label):lower():gsub("[^%w]", "")
-    if key:find(group, 1, true) or translated:find(group, 1, true)
-      or (group == "audio" and key:find("sound", 1, true)) then
+    if
+      key:find(group, 1, true)
+      or translated:find(group, 1, true)
+      or (group == "audio" and key:find("sound", 1, true))
+    then
       category, action = element, handler
     end
   end)
@@ -683,8 +701,9 @@ LUI.createMenu.BoiiiSettingsSearch = function(controller)
     pages = math.max(1, math.ceil(#matches / #rows))
     page = math.min(page, pages)
     searchBar:setLabel(query == "" and "SEARCH FOR A SETTING" or query)
-    status:setText(#matches > 0 and (#matches .. " SETTINGS   /   PAGE " .. page .. " OF " .. pages)
-      or "No matching settings.")
+    status:setText(
+      #matches > 0 and (#matches .. " SETTINGS   /   PAGE " .. page .. " OF " .. pages) or "No matching settings."
+    )
     local count = math.min(#rows, math.max(0, #matches - (page - 1) * #rows))
     for i, row in ipairs(rows) do
       local item = matches[(page - 1) * #rows + i]
