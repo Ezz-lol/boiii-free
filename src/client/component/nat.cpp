@@ -526,16 +526,44 @@ void lobby_join_complete(int32_t, game::lobby::join::JoinResult result) {
   case JoinResult::JOIN_ALREADY_IN_PROGRESS:
     message = "Already joining a lobby. Please wait.";
     break;
+  case JoinResult::CHUNK_MP_REQUIRED:
+  case JoinResult::CHUNK_ZM_REQUIRED:
+  case JoinResult::CHUNK_CP_REQUIRED:
+    message = "Your game is missing files for the mode your friend is "
+              "playing. Install that mode in Steam (Black Ops III > "
+              "Properties > DLC), then verify the game files.";
+    break;
+  case JoinResult::CHUNK_MP_REQUIRED_HOST:
+  case JoinResult::CHUNK_ZM_REQUIRED_HOST:
+  case JoinResult::CHUNK_CP_REQUIRED_HOST:
+    message = "Your friend's game is missing files for one of the game modes. "
+              "They need to update BOIII, or install that mode in Steam "
+              "(Black Ops III > Properties > DLC).";
+    break;
   case JoinResult::INVALID:
     message = "Your friend's lobby refused the join. Try again in a few "
               "seconds.";
     break;
-  default:
+  case JoinResult::NO_JOIN_IN_PROGRESS:
+  case JoinResult::NOT_JOINABLE_SOLO_MODE:
+    message = "Your friend is in a match that can't be joined right now. Try "
+              "again when it ends.";
+    break;
+  case JoinResult::CONNECT_TO_HOST_FAILURE:
+  case JoinResult::PROBE_SEND_FAILURE:
+  case JoinResult::PROBE_TIMEOUT:
+  case JoinResult::SEND_AGREEMENT_REQUEST_FAILED:
+  case JoinResult::HANDSHAKE_WINDOW_EXPIRED:
+  case JoinResult::AGREEMENT_WINDOW_EXPIRED:
     message = std::format(
         "Your friend's lobby stopped responding while joining (code {}). Try "
         "again. If it keeps failing, a firewall is blocking UDP traffic: "
         "allow BOIII through Windows Firewall on both PCs.",
         static_cast<uint32_t>(result));
+    break;
+  default:
+    message = std::format("Your friend's lobby refused the join (code {}).",
+                          static_cast<uint32_t>(result));
     break;
   }
   show_error(message);

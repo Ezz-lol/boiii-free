@@ -2677,29 +2677,7 @@ LobbyVM.JoinableCheck = function(joinData)
       end
     end
     local mainMode = Engine.GetLobbyMainMode()
-    if Engine.GetLobbyNetworkMode() == Enum.LobbyNetworkMode.LOBBY_NETWORKMODE_LIVE then
-      if not joinData.isLocalRequest then
-        if joinResponse.lobbyType == Enum.LobbyType.LOBBY_TYPE_GAME then
-          local chunkJoinResult = LobbyVM.DoChunksAllowJoin(joinRequest, mainMode)
-          if chunkJoinResult ~= Enum.JoinResult.JOIN_RESULT_SUCCESS then
-            return chunkJoinResult
-          end
-        elseif joinResponse.lobbyType == Enum.LobbyType.LOBBY_TYPE_PRIVATE then
-          if LuaUtils.isPC then
-            local chunkJoinResult = LobbyVM.DoChunksAllowJoin(joinRequest, mainMode)
-            if chunkJoinResult ~= Enum.JoinResult.JOIN_RESULT_SUCCESS then
-              return chunkJoinResult
-            end
-          end
-          for mainModeIndex = 0, Enum.LobbyMainMode.LOBBY_MAINMODE_COUNT - 1, 1 do
-            local mainModeChunkJoinResult = LobbyVM.DoChunksAllowJoin(joinRequest, mainModeIndex)
-            if mainModeChunkJoinResult ~= Enum.JoinResult.JOIN_RESULT_SUCCESS then
-              return mainModeChunkJoinResult
-            end
-          end
-        end
-      end
-    elseif not joinData.isLocalRequest then
+    if not joinData.isLocalRequest then
       local chunkJoinResult = LobbyVM.DoChunksAllowJoin(joinRequest, mainMode)
       if chunkJoinResult ~= Enum.JoinResult.JOIN_RESULT_SUCCESS then
         return chunkJoinResult
