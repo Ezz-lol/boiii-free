@@ -2,6 +2,14 @@
 
 #include "winres.h"
 #include "version.h"
+#undef VERSION_FILE_RC
+#undef VERSION_PRODUCT_RC
+#undef VERSION_FILE
+#undef VERSION_PRODUCT
+#define VERSION_FILE_RC 3,2,2,0
+#define VERSION_PRODUCT_RC 3,2,2,0
+#define VERSION_FILE "3.2.2"
+#define VERSION_PRODUCT "3.2.2"
 #include "resource.hpp"
 
 // English (United States) resources

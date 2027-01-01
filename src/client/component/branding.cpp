@@ -13,6 +13,7 @@
 #define SHORTVERSION "0"
 #endif
 #endif
+#include "../release_version.hpp"
 
 #include "scheduler.hpp"
 

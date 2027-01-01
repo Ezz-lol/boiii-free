@@ -26,6 +26,7 @@
 #if __has_include("version.hpp")
 #include "version.hpp"
 #endif
+#include "../release_version.hpp"
 
 // Declared in imgui_impl_win32.cpp but guarded by #if 0 in the header
 extern LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg,

@@ -33,6 +33,9 @@ const std::filesystem::path &get_properties_file() {
     const std::filesystem::path legacy_path =
         get_properties_folder() / "properties.json";
 
+    std::error_code directory_error;
+    std::filesystem::create_directories(path.parent_path(), directory_error);
+
     if (io::file_exists(legacy_path) && !io::file_exists(path)) {
       std::error_code e;
       std::filesystem::copy(legacy_path, path,
@@ -83,7 +86,10 @@ void store_properties(const rapidjson::Document &doc) {
   char write_buffer[256]{0}; // Raw buffer for writing
 
   const std::wstring &props = get_properties_file();
-  io::create_directory(get_properties_folder());
+  std::error_code directory_error;
+  std::filesystem::create_directories(get_properties_file().parent_path(), directory_error);
+  if (directory_error)
+    return;
 
   FILE *fp;
   const errno_t err = _wfopen_s(&fp, props.data(), L"wb");

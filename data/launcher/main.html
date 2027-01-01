@@ -3916,12 +3916,14 @@
     <div class="popup-backdrop" id="creditsPopup">
       <div class="popup credits-popup">
         <div class="popup-header">
-          <h3>Credits</h3>
+          <h3>Project credits</h3>
           <button type="button" class="popup-close" data-close="creditsPopup">
             &times;
           </button>
         </div>
         <div class="popup-content">
+          <div id="contribOverview">
+          <div id="contribSummary" class="credits-summary" style="border-top: 0; padding-top: 0; margin-bottom: 16px;">Loading repository activity...</div>
           <div class="credits-section">
             <div class="credits-label">Maintainers</div>
             <div class="maintainers-list">
@@ -3983,7 +3985,8 @@
           </div>
           <div class="credits-divider"></div>
           <div class="credits-section">
-            <div class="credits-label">Recent contributors</div>
+            <div class="credits-section-head"><div><div class="credits-label">Contributors</div><div class="contrib-date">Repository activity</div></div><span id="contribCount" class="credits-count"></span></div>
+            <div class="credits-controls"><input id="contribSearch" type="search" placeholder="Search contributors" aria-label="Search contributors"><select id="contribPeriod" aria-label="Activity period"><option value="recent">Recent activity</option><option value="total">All time</option></select><select id="contribSort" aria-label="Sort contributors"><option value="commits">Most commits</option><option value="additions">Most additions</option><option value="deletions">Most deletions</option><option value="name">Name A–Z</option></select></div>
             <div class="contrib-list" id="contribList">
               <div class="contrib-empty">Loading contributors&hellip;</div>
             </div>
@@ -3992,6 +3995,17 @@
                 All contributors on GitHub
               </button>
             </div>
+          </div>
+          </div>
+          <div id="contribProfile" style="display: none">
+            <button type="button" class="news-more" id="contribProfileBack">&larr; Back to credits</button>
+            <div class="contrib-profile-header">
+              <img id="contribProfileAvatar" alt="" />
+              <div><div id="contribProfileName"></div><div id="contribProfileRole" class="contrib-date"></div></div>
+            </div>
+            <div id="contribProfileStats"></div>
+            <div class="contrib-profile-note">Statistics from GitHub for the repository's default branch. Unavailable data is not counted as zero.</div>
+            <button type="button" class="news-more" id="contribProfileGithub">View GitHub Profile</button>
           </div>
         </div>
       </div>

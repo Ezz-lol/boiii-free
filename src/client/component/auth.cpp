@@ -28,6 +28,7 @@
 #include <game/fragment_handler.hpp>
 
 #include <version.hpp>
+#include "../release_version.hpp"
 
 namespace auth {
 game::EngineDependentDvar password;

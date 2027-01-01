@@ -762,7 +762,7 @@
   }
   window.showToast = showToast;
 
-  function initAccent(prefix, readMethod, saveMethod, defaultValue, label) {
+  function initAccent(prefix, defaultValue, label) {
     var preset = document.getElementById(prefix + "Preset");
     var hex = document.getElementById(prefix + "Hex");
     var swatch = document.getElementById(prefix + "Swatch");
@@ -791,8 +791,8 @@
     var saved = defaultValue;
     try {
       var bridge = getExternal();
-      if (bridge && bridge[readMethod])
-        saved = normalize(bridge[readMethod]()) || saved;
+      if (bridge)
+        saved = normalize(prefix === "consoleAccent" ? bridge.readConsoleAccent() : bridge.readMenuAccent()) || saved;
     } catch (e) {}
     display(saved);
 
@@ -804,7 +804,7 @@
       }
       try {
         var ex = getExternal();
-        if (ex && ex[saveMethod] && String(ex[saveMethod](color)) === "ok") {
+        if (ex && String(prefix === "consoleAccent" ? ex.saveConsoleAccent(color) : ex.saveMenuAccent(color)) === "ok") {
           saved = color;
           display(color);
           showToast(label + " saved");
@@ -834,8 +834,8 @@
     });
   }
 
-  initAccent("consoleAccent", "readConsoleAccent", "saveConsoleAccent", "#FF6E1F", "Console accent");
-  initAccent("menuAccent", "readMenuAccent", "saveMenuAccent", "default", "Menu highlight");
+  initAccent("consoleAccent", "#FF6E1F", "Console accent");
+  initAccent("menuAccent", "default", "Menu highlight");
 
   (function initScoreboardColors() {
     var keys = ["Accent", "Background", "Row", "Text", "Stats"], resetters = [];

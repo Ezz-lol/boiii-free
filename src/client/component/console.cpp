@@ -17,6 +17,7 @@
 #define SHORTVERSION "0"
 #endif
 #endif
+#include "../release_version.hpp"
 
 #include <utils/concurrency.hpp>
 #include <utils/flags.hpp>

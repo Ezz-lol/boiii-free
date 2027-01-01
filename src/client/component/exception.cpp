@@ -34,6 +34,7 @@
 #define SHORTVERSION "0"
 #endif
 #endif
+#include "../release_version.hpp"
 
 #include <CommCtrl.h>
 #include <dbghelp.h>
