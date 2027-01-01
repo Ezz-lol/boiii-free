@@ -1,4 +1,5 @@
 #include <std_include.hpp>
+#include <launcher/scoreboard_settings.hpp>
 
 #include <game/impl/db/db.hpp>
 #include <game/ui_scripting/execution.hpp>
@@ -685,6 +686,23 @@ luaReturnCount_e getclientoverridetag(lua_State *luaVM) {
   });
 }
 
+static std::array<game::EngineDependentDvarMut, 5> scoreboard_color_dvars;
+static constexpr const char* scoreboard_color_keys[] = {"Accent", "Background", "Row", "Text", "Stats"};
+static constexpr const char* scoreboard_color_names[] = {"boiii_scoreboardAccent", "boiii_scoreboardBackground", "boiii_scoreboardRow", "boiii_scoreboardText", "boiii_scoreboardStats"};
+
+luaReturnCount_e getscoreboardcolor(lua_State *luaVM) {
+  return call(luaVM, [](const std::string &key) -> std::string {
+    for (size_t i = 0; i < 5; ++i) {
+      if (key == scoreboard_color_keys[i] && scoreboard_color_dvars[i]) {
+        const auto value = scoreboard_color_dvars[i].get_string().value_or("");
+        const auto rgb = console_settings::parse_accent(value);
+        return rgb ? std::format("#{:06X}", *rgb) : std::string{};
+      }
+    }
+    return scoreboard_settings::read(key);
+  });
+}
+
 luaReturnCount_e getscoreboardbotname(lua_State *luaVM) {
   return call(luaVM, [](const game::ClientNum_t client_num) -> std::string {
     return bots::get_scoreboard_name(client_num);
@@ -882,6 +900,7 @@ public:
                                   getclientoverridename>(),
         lua_state::luaL_LoggedReg<"game", "getclientoverridetag",
                                   getclientoverridetag>(),
+        lua_state::luaL_LoggedReg<"game", "getscoreboardcolor", getscoreboardcolor>(),
         lua_state::luaL_LoggedReg<"game", "getscoreboardbotname",
                                   getscoreboardbotname>(),
         lua_state::luaL_LoggedReg<"game", "getscoreboardbottag",
@@ -907,6 +926,10 @@ public:
     if (game::is_client()) {
       scheduler::once(
           [] {
+            for (size_t i = 0; i < 5; ++i) {
+              const auto saved = scoreboard_settings::read(scoreboard_color_keys[i]);
+              scoreboard_color_dvars[i] = game::register_dvar_string(scoreboard_color_names[i], saved.c_str(), game::dvarFlags_e::NONE, "Scoreboard HEX colour (empty for stock)");
+            }
             game::register_dvar_string("voice_input_device", "",
                                        game::dvarFlags_e::ARCHIVE,
                                        "Microphone used for voice chat");

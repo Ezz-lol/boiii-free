@@ -762,6 +762,113 @@
   }
   window.showToast = showToast;
 
+  function initAccent(prefix, readMethod, saveMethod, defaultValue, label) {
+    var preset = document.getElementById(prefix + "Preset");
+    var hex = document.getElementById(prefix + "Hex");
+    var swatch = document.getElementById(prefix + "Swatch");
+    var apply = document.getElementById(prefix + "Apply");
+    if (!preset || !hex || !swatch || !apply) return;
+
+    function normalize(value) {
+      if (value === "default" && defaultValue === "default") return value;
+      var match = /^#?([0-9a-f]{6})$/i.exec(String(value).replace(/^\s+|\s+$/g, ""));
+      return match ? "#" + match[1].toUpperCase() : null;
+    }
+
+    function display(value) {
+      preset.value = "custom";
+      for (var i = 0; i < preset.options.length; i++) {
+        if (preset.options[i].value === value) {
+          preset.value = value;
+          break;
+        }
+      }
+      preset.style.color = value === "default" ? "" : value;
+      hex.value = value === "default" ? "" : value;
+      swatch.style.backgroundColor = value === "default" ? "" : value;
+    }
+
+    var saved = defaultValue;
+    try {
+      var bridge = getExternal();
+      if (bridge && bridge[readMethod])
+        saved = normalize(bridge[readMethod]()) || saved;
+    } catch (e) {}
+    display(saved);
+
+    function save(value) {
+      var color = normalize(value);
+      if (!color) {
+        showToast("Enter a six-digit hex colour, such as #A855F7");
+        return;
+      }
+      try {
+        var ex = getExternal();
+        if (ex && ex[saveMethod] && String(ex[saveMethod](color)) === "ok") {
+          saved = color;
+          display(color);
+          showToast(label + " saved");
+          return;
+        }
+      } catch (e) {}
+      display(saved);
+      showToast("Couldn't save " + label.toLowerCase());
+    }
+
+    preset.addEventListener("change", function () {
+      if (preset.value === "custom") {
+        hex.focus();
+        hex.select();
+      } else {
+        save(preset.value);
+      }
+    });
+    apply.addEventListener("click", function () {
+      save(hex.value);
+    });
+    hex.addEventListener("keydown", function (event) {
+      if (event.keyCode === 13) {
+        event.preventDefault();
+        save(hex.value);
+      }
+    });
+  }
+
+  initAccent("consoleAccent", "readConsoleAccent", "saveConsoleAccent", "#FF6E1F", "Console accent");
+  initAccent("menuAccent", "readMenuAccent", "saveMenuAccent", "default", "Menu highlight");
+
+  (function initScoreboardColors() {
+    var keys = ["Accent", "Background", "Row", "Text", "Stats"], resetters = [];
+    function normalize(value) {
+      var match = /^#?([0-9a-f]{6})$/i.exec(String(value).replace(/^\s+|\s+$/g, ""));
+      return match ? "#" + match[1].toUpperCase() : null;
+    }
+    keys.forEach(function(key) {
+      var preset = document.getElementById("score" + key + "Preset"), hex = document.getElementById("score" + key + "Hex"), swatch = document.getElementById("score" + key + "Swatch"), apply = document.getElementById("score" + key + "Apply");
+      if (!preset || !hex || !swatch || !apply) return;
+      var saved = "";
+      function display(value) {
+        preset.value = "custom";
+        for (var i = 0; i < preset.options.length; i++) if (preset.options[i].value === value) { preset.value = value; break; }
+        preset.style.color = value || ""; hex.value = value; swatch.style.backgroundColor = value || "transparent";
+      }
+      try { saved = normalize(getExternal().readScoreboardColor(key)) || ""; } catch(e) {}
+      display(saved);
+      function save(value, quiet) {
+        var color = value === "" ? "" : normalize(value);
+        if (color === null) { showToast("Enter a six-digit HEX colour"); return false; }
+        try { if (String(getExternal().saveScoreboardColor(key, color)) === "ok") { saved = color; display(color); if (!quiet) showToast("Scoreboard colour saved"); return true; } } catch(e) {}
+        display(saved); if (!quiet) showToast("Could not save scoreboard colour"); return false;
+      }
+      preset.addEventListener("change", function() { if (preset.value === "custom") { hex.focus(); hex.select(); } else save(preset.value); });
+      apply.addEventListener("click", function() { save(hex.value); });
+      hex.addEventListener("keydown", function(e) { if (e.keyCode === 13) { e.preventDefault(); save(hex.value); } });
+      resetters.push(function() { return save("", true); });
+    });
+    var reset = document.getElementById("scoreboardReset");
+    if (reset) reset.addEventListener("click", function() { var ok = true; resetters.forEach(function(fn) { if (!fn()) ok = false; }); showToast(ok ? "Stock scoreboard colours restored" : "Some colours could not be reset"); });
+  })();
+
   function showMessage(title, body) {
     var pop = document.getElementById("messagePopup");
     if (!pop) return;

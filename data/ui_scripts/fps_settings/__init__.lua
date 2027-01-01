@@ -12,6 +12,12 @@ local COLORS = {
   { option = "Orange", value = 4 },
   { option = "Red", value = 5 },
   { option = "Cyan", value = 6 },
+  { option = "Pink", value = 7 },
+  { option = "Purple", value = 8 },
+  { option = "Blue", value = 9 },
+  { option = "Lime", value = 10 },
+  { option = "Grey", value = 11 },
+
 }
 
 local SWITCH = {

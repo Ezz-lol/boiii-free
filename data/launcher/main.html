@@ -1167,6 +1167,77 @@
                 </div>
 
                 <div class="settings-section">
+                  <div class="settings-section-title">In-game Console</div>
+                  <div class="settings-row">
+                    <div>
+                      <label class="settings-row-label" for="consoleAccentPreset">
+                        Console accent colour
+                      </label>
+                      <div class="settings-row-desc">
+                        Applies the next time you start the game.
+                      </div>
+                    </div>
+                    <div class="console-accent-controls">
+                      <span id="consoleAccentSwatch" aria-hidden="true"></span>
+                      <select class="settings-select" id="consoleAccentPreset">
+                        <option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">BOIII Orange</option>
+                        <option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option>
+                        <option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option>
+                        <option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option>
+                        <option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option>
+                        <option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option>
+                        <option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option>
+                        <option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option>
+                        <option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option>
+                        <option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option>
+                        <option value="custom">Custom hex</option>
+                      </select>
+                      <input
+                        id="consoleAccentHex"
+                        class="settings-input"
+                        type="text"
+                        aria-label="Console accent hex colour"
+                        maxlength="7"
+                        spellcheck="false"
+                      />
+                      <button type="button" class="btn" id="consoleAccentApply">
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+<div class="settings-section" id="scoreboardColors"><div class="settings-section-title">In-game Scoreboard</div><div class="settings-row"><div><label class="settings-row-label" for="scoreAccentPreset">Selection / hover</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreAccentSwatch"></span><select class="settings-select" id="scoreAccentPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreAccentHex" maxlength="7" placeholder="#FF6E1F" aria-label="Selection / hover hex colour"><button class="btn" type="button" id="scoreAccentApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreBackgroundPreset">Background</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreBackgroundSwatch"></span><select class="settings-select" id="scoreBackgroundPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreBackgroundHex" maxlength="7" placeholder="#181818" aria-label="Background hex colour"><button class="btn" type="button" id="scoreBackgroundApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreRowPreset">Player rows</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreRowSwatch"></span><select class="settings-select" id="scoreRowPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreRowHex" maxlength="7" placeholder="#203038" aria-label="Player rows hex colour"><button class="btn" type="button" id="scoreRowApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreTextPreset">Player names</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreTextSwatch"></span><select class="settings-select" id="scoreTextPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreTextHex" maxlength="7" placeholder="#FFFFFF" aria-label="Player names hex colour"><button class="btn" type="button" id="scoreTextApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreStatsPreset">Statistics</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreStatsSwatch"></span><select class="settings-select" id="scoreStatsPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreStatsHex" maxlength="7" placeholder="#D6C64A" aria-label="Statistics hex colour"><button class="btn" type="button" id="scoreStatsApply">Apply</button></div></div><div class="settings-row"><div class="settings-row-label">Restore stock scoreboard colours</div><button class="btn" type="button" id="scoreboardReset">Reset</button></div></div>
+                <div class="settings-section">
+                  <div class="settings-section-title">In-game Menus</div>
+                  <div class="settings-row">
+                    <div>
+                      <label class="settings-row-label" for="menuAccentPreset">Menu highlight colour</label>
+                      <div class="settings-row-desc">Changes hover and focus highlights the next time you start the game.</div>
+                    </div>
+                    <div class="console-accent-controls">
+                      <span class="scoreboard-swatch" id="menuAccentSwatch" aria-hidden="true"></span>
+                      <select class="settings-select" id="menuAccentPreset">
+                        <option value="default">Stock</option>
+                        <option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option>
+                        <option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option>
+                        <option value="#39FF66" style="color: #39FF66; background-color: #18181b">Green</option>
+                        <option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option>
+                        <option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option>
+                        <option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option>
+                        <option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option>
+                        <option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option>
+                        <option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option>
+                        <option value="custom">Custom hex</option>
+                      </select>
+                      <input class="settings-input scoreboard-hex" id="menuAccentHex" type="text"
+                        maxlength="7" placeholder="#A855F7" aria-label="Menu highlight hex colour" spellcheck="false" />
+                      <button class="btn" type="button" id="menuAccentApply">Apply</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-section">
                   <div class="settings-section-title">Downloads</div>
                   <div class="settings-row">
                     <div>

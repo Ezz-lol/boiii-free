@@ -3,6 +3,7 @@
 #include <loader/component_loader.hpp>
 
 #include "command.hpp"
+#include <game/utils.hpp>
 #include <utils/hook.hpp>
 #include <utils/memory.hpp>
 #include <utils/string.hpp>
@@ -11,6 +12,8 @@
 
 namespace command {
 namespace {
+thread_local bool remote_console_active{};
+
 constexpr const char *COMPATIBILITY_COMMANDS[] = {
     "ffotdversion",     "bbdisable", "bbenable",
     "bitfieldBBPrints", "bbstart",   "setliveevent"};
@@ -82,6 +85,15 @@ void register_client_compatibility_commands() {
   }
 }
 } // namespace
+
+remote_console_scope::remote_console_scope() noexcept
+    : previous(remote_console_active) {
+  remote_console_active = true;
+}
+
+remote_console_scope::~remote_console_scope() {
+  remote_console_active = previous;
+}
 
 params::params() : nesting(get_cmd_args()->nesting) {
   assert(this->nesting < game::cmd::CMD_MAX_NESTING);
@@ -186,6 +198,17 @@ void add(const std::string &command, command_param_function function) {
       allocator.allocate<game::cmd::cmd_function_s>();
   const char *cmd_string = allocator.duplicate_string(command);
 
+  if (lower_command == "vstr") {
+    for (auto *existing = *game::cmd::cmd_functions; existing;
+         existing = existing->next) {
+      if (existing->name && _stricmp(existing->name, cmd_string) == 0) {
+        existing->function = execute_custom_command;
+        existing->autoComplete = 1;
+        return;
+      }
+    }
+  }
+
   game::cmd::Cmd_AddCommandInternal(cmd_string, execute_custom_command,
                                     cmd_function);
   cmd_function->autoComplete = 1;
@@ -259,6 +282,64 @@ void handle_missing_command_stub(const char *name,
     handle_missing_command_hook.invoke(name, fromRemoteConsole);
   }
 }
+
+void cmd_vstr_f(const params &params) {
+  if (remote_console_active) {
+    game::println("vstr is available only from the local console or config.");
+    return;
+  }
+  if (params.size() != 2 || !*params[1]) {
+    game::println("vstr <variablename> : execute a variable command");
+    return;
+  }
+
+  const char *dvar_name = params[1];
+  const game::EngineDependentDvarMut dvar = game::get_dvar(dvar_name);
+  if (!dvar) {
+    game::println("{} doesn't exist", dvar_name);
+    return;
+  }
+
+  const game::EngineDependentDvarMut resolved = dvar.resolve();
+  const game::dvarType_t type = resolved.type();
+  if (type != game::dvarType_t::STRING && type != game::dvarType_t::ENUM) {
+    game::println("{} is not a string-based dvar", dvar_name);
+    return;
+  }
+
+  const game::CmdArgs *cmd_args = get_cmd_args();
+  const int32_t nesting = cmd_args->nesting;
+
+  if (nesting < 0 || nesting >= game::cmd::CMD_MAX_NESTING - 1) {
+    game::println("vstr: {} exceeded max command nesting", dvar_name);
+    return;
+  }
+
+  std::string text = resolved.to_string();
+  if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+    game::println("vstr: '{}' is empty", dvar_name);
+    return;
+  }
+  if (text.size() > 2048) {
+    game::println("vstr: '{}' exceeds the command length limit", dvar_name);
+    return;
+  }
+  thread_local std::vector<std::string> active;
+  const auto name = utils::string::to_lower(dvar_name);
+  if (active.size() >= game::cmd::CMD_MAX_NESTING - 1 ||
+      std::find(active.begin(), active.end(), name) != active.end()) {
+    game::println("vstr: recursive expansion of '{}' blocked", dvar_name);
+    return;
+  }
+  text += '\n';
+  active.push_back(name);
+  const auto unwind = gsl_lite::finally([&] { active.pop_back(); });
+
+  game::cbuf::Cbuf_ExecuteBuffer(
+      static_cast<game::LocalClientNum_t>(cmd_args->localClientNum[nesting]),
+      static_cast<game::ControllerIndex_t>(cmd_args->controllerIndex[nesting]),
+      text.c_str());
+}
 } // namespace
 
 struct component final : generic_component {
@@ -273,6 +354,7 @@ struct component final : generic_component {
         game::cmd::Cmd_HandleMissingCommand.get(), handle_missing_command_stub);
 
     add("savegamerprofilestats", [] {});
+    add("vstr", cmd_vstr_f);
 
     if (!game::is_server()) {
       register_client_compatibility_commands();

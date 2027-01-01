@@ -4283,6 +4283,28 @@ body.reduced-motion .nav-logo-text em {
   height: 32px;
 }
 
+.console-accent-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.console-accent-controls > * {
+  margin-left: 8px;
+}
+
+#consoleAccentSwatch {
+  width: 18px;
+  height: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 4px;
+}
+
+#consoleAccentHex {
+  width: 86px;
+}
+
 .asset-pools-warning,
 .asset-pools-crash-warning {
   display: flex;
@@ -5508,3 +5530,6 @@ body.reduced-motion *::after {
   pointer-events: none;
   transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1);
 }
+
+.scoreboard-swatch { width:18px; height:18px; border:1px solid rgba(255,255,255,.24); border-radius:4px; }
+.scoreboard-hex { width:86px; }

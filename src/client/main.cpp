@@ -4,6 +4,7 @@
 
 #include <loader/component_loader.hpp>
 #include <loader/loader.hpp>
+#include <loader/startup_trace.hpp>
 
 #include <utils/com.hpp>
 #include <utils/cryptography.hpp>
@@ -31,6 +32,7 @@ namespace {
 volatile bool g_call_tls_callbacks = false;
 
 DECLSPEC_NORETURN void WINAPI exit_hook(const uint32_t code) {
+  startup_trace::write(std::format("Engine requested exit: {}", code));
   component_loader::pre_destroy();
   ExitProcess(code);
 }
@@ -50,6 +52,7 @@ std::pair<void *, void *> patch_steam_import(const std::string &func,
 }
 
 bool restart_app_if_necessary_stub() {
+  startup_trace::write("Engine reached Steam restart check");
   if (steam::get_steam_install_path().empty()) {
     game::show_error("BOIII couldn't find Steam on this PC.\n\n"
                      "If Steam is already installed, start it once and then "
@@ -69,6 +72,7 @@ bool restart_app_if_necessary_stub() {
 }
 
 BOOL set_process_dpi_aware_stub() {
+  startup_trace::write("Engine reached DPI initialization");
   component_loader::post_unpack();
   return SetProcessDPIAware();
 }
@@ -1112,7 +1116,9 @@ bool launch_beta_server_if_needed() {
 }
 
 int main(int argc, char *argv[]) {
+  startup_trace::write("BOIII entered main");
   if (handle_process_runner()) {
+    startup_trace::write("Process runner completed");
     return 0;
   }
 
@@ -1121,6 +1127,7 @@ int main(int argc, char *argv[]) {
         ~(GetTickCount() * GetCurrentProcessId()));
 
   if (utils::flags::parse_flags(argc, argv) != 0) {
+    startup_trace::write("Command-line parsing failed");
     return 1;
   }
 
@@ -1135,10 +1142,12 @@ int main(int argc, char *argv[]) {
     });
 
     try {
+      startup_trace::write("Resolving BOIII game directory");
       validate_non_network_share();
       remove_crash_file();
 
       if (!resolve_game_path()) {
+        startup_trace::write("Game directory resolution returned without a game path");
         return 0;
       }
 
@@ -1167,7 +1176,10 @@ int main(int argc, char *argv[]) {
       if (!is_server &&
           (initial_update_required() || !launcher::is_game_process_running())) {
         const bool forced = initial_update_required();
+        startup_trace::write(forced ? "Required launcher data is missing"
+                                    : "Checking update configuration");
         updater::update(forced);
+        startup_trace::write("Updater returned");
         if (forced && !initial_update_required()) {
           if (const std::string error = updater::get_last_error();
               !error.empty() && !game::is_headless()) {
@@ -1205,22 +1217,29 @@ int main(int argc, char *argv[]) {
       }
 
       if (!is_server) {
+        startup_trace::write("Applying GPU preference");
         trigger_high_performance_gpu_switch();
+        startup_trace::write("Opening Windows audio session");
         steam::voice::KeepMixerVolume();
+        startup_trace::write("Windows audio session initialization returned");
 
         const bool launch = utils::flags::has_flag("launch");
         if (!launch && !launcher::run()) {
           return 0;
         }
 
+        startup_trace::write("Checking game executable version");
         ensure_compatible_client_binary(client_binary);
+        startup_trace::write("Checking loaded DLLs");
         foreign_dlls::check();
       }
 
+      startup_trace::write("Activating components");
       if (!component_loader::activate(is_server)) {
         return 1;
       }
 
+      startup_trace::write("Loading Black Ops III executable");
       entry_point = load_process(is_server ? server_binary : client_binary);
       if (entry_point == nullptr) {
         throw std::runtime_error("Unable to load binary into memory");
@@ -1234,6 +1253,7 @@ int main(int argc, char *argv[]) {
         throw std::runtime_error(MANUAL_CLIENT_PATCH_MESSAGE);
       }
 
+      startup_trace::write("Preparing game imports");
       patch_imports();
 
       if (!component_loader::post_load()) {
@@ -1242,15 +1262,20 @@ int main(int argc, char *argv[]) {
 
       premature_shutdown = false;
     } catch (patch_install_cancelled &) {
+      startup_trace::write("Game executable patch was cancelled");
       return 0;
     } catch (std::exception &e) {
+      startup_trace::write(e.what());
       game::show_error(e.what());
       return 1;
     }
   }
 
   g_call_tls_callbacks = true;
-  return static_cast<int>(entry_point());
+  startup_trace::write("Entering Black Ops III");
+  const auto result = static_cast<int>(entry_point());
+  startup_trace::write(std::format("Black Ops III returned: {}", result));
+  return result;
 }
 
 int __stdcall WinMain(HINSTANCE /*unused*/, HINSTANCE /*unused*/,

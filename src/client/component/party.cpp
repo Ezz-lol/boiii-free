@@ -38,6 +38,7 @@ namespace {
 constexpr uint16_t DEFAULT_SERVER_PORT = 27017;
 
 std::atomic_bool is_connecting_to_dedi{false};
+std::atomic_uint64_t connect_request{0};
 game::net::netadr_t connect_host{{}, {}, game::net::netadrtype_t::BAD, {}};
 
 std::mutex hostname_mutex;
@@ -809,9 +810,12 @@ void prepare_connect(const game::net::netadr_t &target) {
 
 void connect_finish(const game::net::netadr_t &target) {
   prepare_connect(target);
-  query_server(connect_host, [](bool success, const game::net::netadr_t &host,
-                                const utils::info_string &info, uint32_t) {
-    handle_connect_query_response(success, host, info, {});
+  const auto request = ++connect_request;
+  query_server(connect_host, [request](bool success,
+                                       const game::net::netadr_t &host,
+                                       const utils::info_string &info, uint32_t) {
+    if (request == connect_request)
+      handle_connect_query_response(success, host, info, {});
   });
 }
 
@@ -991,6 +995,7 @@ bool is_direct_connect() { return direct_connect; }
 // Set the same lobby context as the leader before the first game lobby
 // update. Otherwise the member can reload the frontend to switch base mods.
 void follow_arena_host(const game::net::netadr_t &addr) {
+  ++connect_request;
   connect_host = addr;
   arena_waiting_room = addr;
   update_dedi_dvar(true);
@@ -1095,6 +1100,14 @@ struct component final : client_component {
                                       live_get_gun_xp_scale_stub);
 
     utils::hook::jump(game::select(0x141ED9670, 0x0), &connect_stub);
+
+    command::add("boiii_reconnect", [] {
+      if (connect_host.type == game::net::netadrtype_t::BAD) {
+        toast::show("Reconnect", "No previous server", "t7_icon_connect_overlays");
+        return;
+      }
+      connect_finish(connect_host);
+    });
 
     network::on("infoResponse", handle_info_response);
 

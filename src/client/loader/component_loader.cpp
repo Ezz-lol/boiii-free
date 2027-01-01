@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "component_loader.hpp"
+#include "startup_trace.hpp"
 
 #include <utils/nt.hpp>
 
@@ -73,6 +74,7 @@ bool activate(bool server) {
 
 bool post_load() {
   static const bool res = [] {
+    startup_trace::write("Running component post-load");
     try {
 #ifndef NDEBUG
       game::trace("[component_loader] Executing component_loader::post_load");
@@ -85,6 +87,8 @@ bool post_load() {
                     "with name: {}",
                     component->name());
 #endif
+        const auto &instance = *component;
+        startup_trace::write(typeid(instance).name());
         component->post_load();
 #ifndef NDEBUG
         game::trace(
@@ -116,6 +120,7 @@ bool post_load() {
 
 void post_unpack() {
   static const bool res = [] {
+    startup_trace::write("Running component post-unpack");
     try {
 #ifndef NDEBUG
       game::trace("[component_loader] Executing component_loader::post_unpack");
@@ -127,6 +132,8 @@ void post_unpack() {
                     "with name: {}",
                     component->name());
 #endif
+        const auto &instance = *component;
+        startup_trace::write(typeid(instance).name());
         component->post_unpack();
 #ifndef NDEBUG
         game::trace(
@@ -135,6 +142,7 @@ void post_unpack() {
 #endif
       }
     } catch (const std::exception &e) {
+      startup_trace::write(e.what());
       game::show_error(e.what());
 #ifndef NDEBUG
       game::trace("[component_loader] Failed to execute "
@@ -150,6 +158,8 @@ void post_unpack() {
 #endif
     return true;
   }();
+  if (res)
+    startup_trace::write("Component post-unpack completed");
 
   if (!res) {
     TerminateProcess(GetCurrentProcess(), 1);

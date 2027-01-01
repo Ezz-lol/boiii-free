@@ -12,6 +12,11 @@
 namespace steam {
 namespace voice {
 namespace {
+CComPtr<ISimpleAudioVolume> focus_audio_volume;
+std::optional<BOOL> focus_previous_mute;
+constexpr GUID focus_mute_context{
+    0x759a50e0, 0x2648, 0x492b, {0xbe, 0x12, 0x3f, 0x8e, 0x5f, 0x98, 0x4c, 0x75}};
+
 std::string selected_input_device() {
   return std::string(game::get_dvar_string("voice_input_device").value_or(""));
 }
@@ -34,7 +39,9 @@ public:
   ULONG STDMETHODCALLTYPE Release() override { return 1; }
 
   HRESULT STDMETHODCALLTYPE OnSimpleVolumeChanged(float level, BOOL,
-                                                  LPCGUID) override {
+                                                  LPCGUID context) override {
+    if (context && IsEqualGUID(*context, focus_mute_context))
+      return S_OK;
     ::utils::io::write_file(mixer_volume_file().string(),
                             std::format("{:.2f}", level));
     return S_OK;
@@ -114,6 +121,23 @@ void KeepMixerVolume() {
 
   static mixer_volume_events events;
   control->RegisterAudioSessionNotification(&events);
+  focus_audio_volume.Attach(volume);
+}
+
+void SetFocusMuted(bool muted) {
+  if (!focus_audio_volume)
+    return;
+
+  if (muted && !focus_previous_mute) {
+    BOOL previous = FALSE;
+    if (SUCCEEDED(focus_audio_volume->GetMute(&previous)) &&
+        SUCCEEDED(focus_audio_volume->SetMute(TRUE, &focus_mute_context)))
+      focus_previous_mute = previous;
+  } else if (!muted && focus_previous_mute &&
+             SUCCEEDED(focus_audio_volume->SetMute(*focus_previous_mute,
+                                                    &focus_mute_context))) {
+    focus_previous_mute.reset();
+  }
 }
 
 std::vector<std::string> InputDevices() {

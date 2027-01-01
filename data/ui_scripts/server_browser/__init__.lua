@@ -27,6 +27,8 @@ local addressToRawIndex = {}
 local isRebuildingCustom = false
 local customActiveFilters = {}
 local customActiveAttributes = {}
+local hideEmpty = false
+local hideFull = false
 
 local function isCustomTab()
   return currentCustomMode == "all"
@@ -118,6 +120,9 @@ local function rebuildAddressMap()
 end
 
 local function passesCustomFilters(info)
+  local humans = math.max(0, (info.playerCount or 0) - (info.botCount or 0))
+  if hideEmpty and humans == 0 then return false end
+  if hideFull and (info.maxPlayers or 0) > 0 and (info.playerCount or 0) >= info.maxPlayers then return false end
   -- Attribute filters
   local attr = Enum.SteamServerAttributeFilter
   if attr then
@@ -1084,6 +1089,53 @@ local function addSearch(menu, controller)
   end)
 end
 
+local function addClientBrowserButtons(menu, controller)
+  local function addButton(id, left, right, key, label, action)
+    local button = CoD.FE_List1ButtonLarge_PH.new(menu, controller)
+    button:setLeftRight(true, false, left, right)
+    button:setTopBottom(true, false, 651, 683)
+    button.FEButtonWarning:setAlpha(0)
+    local function update()
+      local text = label()
+      button.btnDisplayText:setText(text)
+      button.btnDisplayTextStroke:setText(text)
+    end
+    update()
+    local function activate()
+      action()
+      update()
+      return true
+    end
+    menu:AddButtonCallbackFunction(button, controller, Enum.LUIButton.LUI_KEY_XBA_PSCROSS, "ENTER", activate, function(_, currentMenu)
+      CoD.Menu.SetButtonLabel(currentMenu, Enum.LUIButton.LUI_KEY_XBA_PSCROSS, "MENU_SELECT")
+      return true
+    end, false)
+    menu:addElement(button)
+    menu[id] = button
+    button.id = id
+    LUI.OverrideFunction_CallOriginalSecond(menu, "close", function(element)
+      element[id]:close()
+    end)
+  end
+  addButton("HideEmptyButton", 270, 440, nil, function()
+    return hideEmpty and "EMPTY: HIDDEN" or "EMPTY: SHOWN"
+  end, function()
+    hideEmpty = not hideEmpty
+    triggerCustomRebuild()
+  end)
+  addButton("HideFullButton", 447, 617, nil, function()
+    return hideFull and "FULL: HIDDEN" or "FULL: SHOWN"
+  end, function()
+    hideFull = not hideFull
+    triggerCustomRebuild()
+  end)
+  addButton("ReconnectButton", 624, 794, nil, function()
+    return "RECONNECT"
+  end, function()
+    Engine.Exec(controller, "boiii_reconnect")
+  end)
+end
+
 if SB.CreateLobbyBrowser then
   LUI.createMenu.LobbyServerBrowserOnline = function(...)
     local ok, self = pcall(SB.CreateLobbyBrowser, ...)
@@ -1096,6 +1148,7 @@ if SB.CreateLobbyBrowser then
       end
     end)
     addSearch(self, ...)
+    addClientBrowserButtons(self, ...)
     return self
   end
 end

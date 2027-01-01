@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include <utils/compression.hpp>
+#include <utils/flags.hpp>
 #include <utils/http.hpp>
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
@@ -11,6 +12,8 @@
 #include "component/friend_requests.hpp"
 #include "component/steam_account.hpp"
 #include "component/workshop/workshop.hpp"
+#include "console_settings.hpp"
+#include "scoreboard_settings.hpp"
 #include "html/html_window.hpp"
 #include "launcher.hpp"
 #include "launcher_workshop.hpp"
@@ -2491,6 +2494,69 @@ bool run() {
         });
 
     window.get_html_frame()->register_callback(
+        "readScoreboardColor",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.empty() || !params[0].is_string()) return CComVariant("");
+          return CComVariant(scoreboard_settings::read(params[0].get_string()).c_str());
+        });
+    window.get_html_frame()->register_callback(
+        "saveScoreboardColor",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.size() != 2 || !params[0].is_string() || !params[1].is_string()) return CComVariant("invalid");
+          return CComVariant(scoreboard_settings::save(params[0].get_string(), params[1].get_string()) ? "ok" : "error");
+        });
+    window.get_html_frame()->register_callback(
+        "readConsoleAccent",
+        [](const std::vector<html_argument> &) -> CComVariant {
+          const auto saved =
+              utils::properties::load(console_settings::accent_property);
+          return CComVariant(
+              saved && console_settings::parse_accent(*saved)
+                  ? saved->c_str()
+                  : console_settings::default_accent);
+        });
+
+    window.get_html_frame()->register_callback(
+        "saveConsoleAccent",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.empty() || !params[0].is_string())
+            return CComVariant("invalid");
+          const auto rgb = console_settings::parse_accent(params[0].get_string());
+          if (!rgb)
+            return CComVariant("invalid");
+
+          const auto value = std::format("#{:06X}", *rgb);
+          utils::properties::store(console_settings::accent_property, value);
+          const auto saved =
+              utils::properties::load(console_settings::accent_property);
+          return CComVariant(saved == value ? "ok" : "error");
+        });
+
+    window.get_html_frame()->register_callback(
+        "readMenuAccent",
+        [](const std::vector<html_argument> &) -> CComVariant {
+          const auto saved =
+              utils::properties::load(console_settings::menu_accent_property);
+          return CComVariant(saved && console_settings::parse_accent(*saved)
+                                 ? saved->c_str() : "default");
+        });
+
+    window.get_html_frame()->register_callback(
+        "saveMenuAccent",
+        [](const std::vector<html_argument> &params) -> CComVariant {
+          if (params.size() != 1 || !params[0].is_string())
+            return CComVariant("invalid");
+          const auto input = params[0].get_string();
+          const auto rgb = console_settings::parse_accent(input);
+          if (!rgb && input != "default")
+            return CComVariant("invalid");
+          const auto value = rgb ? std::format("#{:06X}", *rgb) : "default";
+          utils::properties::store(console_settings::menu_accent_property, value);
+          return CComVariant(utils::properties::load(console_settings::menu_accent_property) == value
+                                 ? "ok" : "error");
+        });
+
+    window.get_html_frame()->register_callback(
         "readLauncherSettings",
         [](const std::vector<html_argument> & /*params*/) -> CComVariant {
           const std::optional<std::string> stored =
@@ -3810,7 +3876,8 @@ bool run() {
             }
           }
 
-          if (!exe_name.empty() && !exe_url.empty()) {
+          if (!utils::flags::has_flag("local-launcher") && !exe_name.empty() &&
+              !exe_url.empty()) {
             if (handle_version_launch(exe_name, exe_url, opts)) {
               return CComVariant("ok");
             }
@@ -3867,7 +3934,8 @@ bool run() {
             }
           }
 
-          if (!exe_name.empty() && !exe_url.empty()) {
+          if (!utils::flags::has_flag("local-launcher") && !exe_name.empty() &&
+              !exe_url.empty()) {
             *pending_exe_name = exe_name;
             *pending_exe_url = exe_url;
             *run_game = false;
@@ -3931,8 +3999,16 @@ bool run() {
 }
 
 const std::filesystem::path &get_launcher_ui_file() {
-  static const std::filesystem::path result =
-      game::get_data_path() / "launcher/main.html";
+  static const std::filesystem::path result = [] {
+    if (utils::flags::has_flag("local-launcher")) {
+      const auto self = utils::nt::library::get_by_address(get_launcher_ui_file);
+      const auto local = self.get_path().parent_path() / "launcher/main.html";
+      std::error_code error;
+      if (std::filesystem::is_regular_file(local, error))
+        return local;
+    }
+    return game::get_data_path() / "launcher/main.html";
+  }();
   return result;
 }
 } // namespace launcher

@@ -17,7 +17,7 @@ constexpr float BASELINE = 35.0f;
 constexpr float SIZES[] = {0.7f, 1.0f, 1.3f};
 constexpr const char COLOR_HELP[] =
     "0 = automatic, 1 = white, 2 = yellow, 3 = green, 4 = orange, "
-    "5 = red, 6 = cyan";
+    "5 = red, 6 = cyan, 7 = pink, 8 = purple, 9 = blue, 10 = lime, 11 = grey";
 
 enum class DrawColor : uint8_t {
   WHITE = 0x0,
@@ -26,7 +26,7 @@ enum class DrawColor : uint8_t {
   ORANGE = 0x3,
   RED = 0x4,
   CYAN = 0x5,
-  COUNT = 0x6
+  PINK = 6, PURPLE = 7, BLUE = 8, LIME = 9, GREY = 10, COUNT = 11
 };
 IMPL_ENUM_OPERATORS(DrawColor);
 
@@ -38,7 +38,7 @@ enum class DvarDrawColor : uint8_t {
   ORANGE = 0x4,
   RED = 0x5,
   CYAN = 0x6,
-  COUNT = 0x7
+  PINK = 7, PURPLE = 8, BLUE = 9, LIME = 10, GREY = 11, COUNT = 12
 };
 IMPL_ENUM_OPERATORS(DvarDrawColor);
 
@@ -49,7 +49,9 @@ constexpr game::vec4_t ORANGE = {.r = 1.0f, .g = 0.6f, .b = 0.1f, .a = 1.0f};
 constexpr game::vec4_t RED = {.r = 1.0f, .g = 0.25f, .b = 0.2f, .a = 1.0f};
 constexpr game::vec4_t CYAN = {.r = 0.3f, .g = 0.85f, .b = 1.0f, .a = 1.0f};
 constexpr game::vec4_t COLORS[+DrawColor::COUNT] = {WHITE,  YELLOW, GREEN,
-                                                    ORANGE, RED,    CYAN};
+                                                    ORANGE, RED, CYAN,
+ {1.0f,0.45f,0.72f,1.0f}, {0.66f,0.33f,0.97f,1.0f},
+ {0.23f,0.51f,0.96f,1.0f}, {0.65f,0.9f,0.2f,1.0f}, {0.65f,0.65f,0.7f,1.0f}};
 
 game::EngineDependentDvarMut fps_size;
 game::EngineDependentDvarMut fps_color;
@@ -163,7 +165,48 @@ void update_ping() {
   const game::level::cl::snapshot_t *snap = cg.snap;
   if (snap == &cg.activeSnapshots[0] || snap == &cg.activeSnapshots[1]) {
     current_ping = snap->ping;
+  } else {
+    current_ping = -1;
   }
+}
+
+int32_t measure_ping() {
+  using clock = std::chrono::steady_clock;
+  const auto now = clock::now();
+  static auto previous_frame = now;
+  static auto last_display_update = now;
+  static double average_ping = -1.0;
+  static int32_t displayed_ping = -1;
+  constexpr double smoothing_seconds = 0.4;
+  constexpr auto display_interval = std::chrono::milliseconds(100);
+
+  const double elapsed =
+      std::chrono::duration<double>(now - previous_frame).count();
+  previous_frame = now;
+  const int32_t ping = current_ping.load();
+
+  if (ping < 0) {
+    average_ping = -1.0;
+    displayed_ping = -1;
+    return -1;
+  }
+
+  if (average_ping < 0.0) {
+    average_ping = static_cast<double>(ping);
+    displayed_ping = ping;
+    last_display_update = now;
+    return displayed_ping;
+  }
+
+  const double weight = -std::expm1(-elapsed / smoothing_seconds);
+  average_ping = std::lerp(average_ping, static_cast<double>(ping), weight);
+
+  if (now - last_display_update >= display_interval) {
+    displayed_ping = static_cast<int32_t>(std::lround(average_ping));
+    last_display_update = now;
+  }
+
+  return displayed_ping;
 }
 
 void scan_vm(const game::scr::scriptInstance_t inst, vm_usage &usage) {
@@ -346,7 +389,7 @@ void draw_overlay() {
                          fps >= 60, fps >= 30));
   }
 
-  const int32_t ping = current_ping;
+  const int32_t ping = measure_ping();
   if (ping >= 0) {
     const float scale = screen_scale * size_of(ping_size);
     draw_text(utils::string::va("%d ms", ping), text_width(" ", scale), scale,
@@ -370,7 +413,7 @@ struct component final : client_component {
                                        game::dvarFlags_e::ARCHIVE,
                                        "FPS counter size: 0-2");
     fps_color =
-        game::register_dvar_int("boiii_fpsColor", 0, 0, +DvarDrawColor::CYAN,
+        game::register_dvar_int("boiii_fpsColor", 0, 0, +DvarDrawColor::GREY,
                                 game::dvarFlags_e::ARCHIVE, COLOR_HELP);
     draw_ping = game::register_dvar_bool("boiii_drawPing", false,
                                          game::dvarFlags_e::ARCHIVE,
@@ -379,7 +422,7 @@ struct component final : client_component {
         game::register_dvar_int("boiii_pingSize", 0, 0, 2,
                                 game::dvarFlags_e::ARCHIVE, "Ping size: 0-2");
     ping_color =
-        game::register_dvar_int("boiii_pingColor", 0, 0, +DvarDrawColor::CYAN,
+        game::register_dvar_int("boiii_pingColor", 0, 0, +DvarDrawColor::GREY,
                                 game::dvarFlags_e::ARCHIVE, COLOR_HELP);
 
     draw_script_usage = game::register_dvar_bool(
