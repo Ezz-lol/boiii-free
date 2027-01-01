@@ -87,7 +87,8 @@ void store_properties(const rapidjson::Document &doc) {
 
   const std::wstring &props = get_properties_file();
   std::error_code directory_error;
-  std::filesystem::create_directories(get_properties_file().parent_path(), directory_error);
+  std::filesystem::create_directories(get_properties_file().parent_path(),
+                                      directory_error);
   if (directory_error)
     return;
 
