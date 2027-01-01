@@ -44,11 +44,11 @@ std::filesystem::path capture_destination(std::wstring_view extension) {
   if (StringFromGUID2(id, identifier, std::size(identifier)) == 0)
     return {};
 
-  const auto date = std::format("{:04}-{:02}-{:02}", now.wYear, now.wMonth,
-                                now.wDay);
-  const auto filename = std::format(
-      L"{:02}{:02}{:02}-{}{}", now.wHour, now.wMinute, now.wSecond,
-      std::wstring_view(identifier + 1, 36), extension);
+  const auto date =
+      std::format("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay);
+  const auto filename =
+      std::format(L"{:02}{:02}{:02}-{}{}", now.wHour, now.wMinute, now.wSecond,
+                  std::wstring_view(identifier + 1, 36), extension);
   return game::get_game_path() / "Screenshots" / mode / map / date / filename;
 }
 
@@ -70,8 +70,9 @@ void save_capture_png(const std::filesystem::path &destination, int width,
   }
   auto temporary = destination;
   temporary += L".tmp";
-  const HANDLE output = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr,
-                                    CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const HANDLE output =
+      CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                  FILE_ATTRIBUTE_NORMAL, nullptr);
   if (output == INVALID_HANDLE_VALUE) {
     log_capture_error(destination);
     return;
@@ -89,7 +90,7 @@ void save_capture_png(const std::filesystem::path &destination, int width,
                written == static_cast<DWORD>(size);
   };
   const bool encoded = stbi_write_png_to_func(write, &state, width, height, 3,
-                                               pixels.data(), width * 3) != 0;
+                                              pixels.data(), width * 3) != 0;
   CloseHandle(output);
   if (!encoded || !state.ok ||
       !MoveFileW(temporary.c_str(), destination.c_str())) {
@@ -97,20 +98,19 @@ void save_capture_png(const std::filesystem::path &destination, int width,
     log_capture_error(destination);
   }
 }
-}
+} // namespace
 
 uint64_t screenshots::WriteScreenshot(void *pubRGB, uint32_t cubRGB, int nWidth,
                                       int nHeight) {
   if (!pubRGB || nWidth <= 0 || nHeight <= 0 || nWidth > 8192 ||
-      nHeight > 8192 ||
-      static_cast<uint64_t>(nWidth) * nHeight * 3 != cubRGB)
+      nHeight > 8192 || static_cast<uint64_t>(nWidth) * nHeight * 3 != cubRGB)
     return 0;
   const auto destination = capture_destination(L".png");
   if (destination.empty())
     return 0;
   const auto *first = static_cast<const unsigned char *>(pubRGB);
-  auto pixels = std::make_shared<std::vector<unsigned char>>(first,
-                                                             first + cubRGB);
+  auto pixels =
+      std::make_shared<std::vector<unsigned char>>(first, first + cubRGB);
   scheduler::once(
       [destination, nWidth, nHeight, pixels = std::move(pixels)] {
         save_capture_png(destination, nWidth, nHeight, *pixels);
@@ -125,8 +125,8 @@ uint64_t screenshots::AddScreenshotToLibrary(const char *pchFilename,
   if (!pchFilename || !*pchFilename)
     return 0;
   std::error_code error;
-  const auto source = std::filesystem::absolute(
-      std::filesystem::u8path(pchFilename), error);
+  const auto source =
+      std::filesystem::absolute(std::filesystem::u8path(pchFilename), error);
   if (error || !std::filesystem::is_regular_file(source, error))
     return 0;
   const auto extension = source.extension().wstring();

@@ -7,17 +7,17 @@
 #include "component/scheduler.hpp"
 #include "launcher/console_settings.hpp"
 
-#include <loader/component_loader.hpp>
 #include <game/ui_scripting/execution.hpp>
+#include <loader/component_loader.hpp>
 
+#include <d3dcompiler.h>
 #include <utils/http.hpp>
 #include <utils/image.hpp>
 #include <utils/io.hpp>
 #include <utils/string.hpp>
-#include <d3dcompiler.h>
 
-#include <semaphore>
 #include <deque>
+#include <semaphore>
 
 #include <game/impl/ugc/ugc.hpp>
 
@@ -85,10 +85,11 @@ bool neutralize(ID3D11ShaderResourceView *source,
     return false;
   device->GetImmediateContext(&immediate);
 
-  const std::string code = std::format(
-      "#define ACCENT float3({:.8f}, {:.8f}, {:.8f})\n",
-      ((colour >> 16) & 255) / 255.0, ((colour >> 8) & 255) / 255.0,
-      (colour & 255) / 255.0) + R"(
+  const std::string code =
+      std::format("#define ACCENT float3({:.8f}, {:.8f}, {:.8f})\n",
+                  ((colour >> 16) & 255) / 255.0, ((colour >> 8) & 255) / 255.0,
+                  (colour & 255) / 255.0) +
+      R"(
 Texture2D<float4> inputTexture : register(t0);
 RWTexture2D<float4> outputTexture : register(u0);
 [numthreads(8, 8, 1)]
@@ -158,38 +159,45 @@ luaReturnCount_e get_neutral_highlight(lua_State *vm) {
   const char *hex = lua_tostring(vm, 2);
   const auto colour = hex ? console_settings::parse_accent(hex) : std::nullopt;
   if (name && colour) {
-    auto item = std::ranges::find_if(menu_highlights, [name](const auto &entry) {
-      return std::string_view(name) == entry.source;
-    });
+    auto item =
+        std::ranges::find_if(menu_highlights, [name](const auto &entry) {
+          return std::string_view(name) == entry.source;
+        });
     const std::string_view asset(name);
     if (item == menu_highlights.end() && menu_highlights.size() < 32 &&
         asset.starts_with("uie_t7_menu_") && asset.find("tab") != asset.npos &&
-        asset.size() < 96 &&
-        std::ranges::all_of(asset, [](char c) {
+        asset.size() < 96 && std::ranges::all_of(asset, [](char c) {
           return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
         })) {
-      menu_highlights.push_back({name, std::format("boiii_neutral_tab_{}", menu_highlights.size())});
+      menu_highlights.push_back(
+          {name, std::format("boiii_neutral_tab_{}", menu_highlights.size())});
       item = std::prev(menu_highlights.end());
     }
     if (item != menu_highlights.end()) {
       if (!item->image || item->colour != *colour) {
         const auto *source = game::db::xasset::DB_FindXAssetHeader(
-            XAssetType::IMAGE, name, false, 0).image;
+                                 XAssetType::IMAGE, name, false, 0)
+                                 .image;
         if (source && source->texture.basemap &&
-            (item->image ||
-             nonnull(game::db::xasset::pool::s_assetPools->pools[+XAssetType::IMAGE].freeHead))) {
-          const auto folder = game::get_appdata_path() / "cache" / "menu_highlights";
+            (item->image || nonnull(game::db::xasset::pool::s_assetPools
+                                        ->pools[+XAssetType::IMAGE]
+                                        .freeHead))) {
+          const auto folder =
+              game::get_appdata_path() / "cache" / "menu_highlights";
           std::error_code error;
           std::filesystem::create_directories(folder, error);
-          const auto path = folder / std::format("{}-{}.png", item->name, GetCurrentProcessId());
-          if (!error && neutralize(
-                            reinterpret_cast<ID3D11ShaderResourceView *>(source->texture.basemap),
-                            path, *colour)) {
-            const auto texture = game::gfx::Gfx_LoadTextureFromPng(path.string().c_str());
+          const auto path = folder / std::format("{}-{}.png", item->name,
+                                                 GetCurrentProcessId());
+          if (!error && neutralize(reinterpret_cast<ID3D11ShaderResourceView *>(
+                                       source->texture.basemap),
+                                   path, *colour)) {
+            const auto texture =
+                game::gfx::Gfx_LoadTextureFromPng(path.string().c_str());
             if (texture.basemap) {
               if (!item->image) {
                 item->image = static_cast<game::gfx::GfxImage *>(
-                    game::db::xasset::pool::DB_AssetPoolAlloc(XAssetType::IMAGE));
+                    game::db::xasset::pool::DB_AssetPoolAlloc(
+                        XAssetType::IMAGE));
               } else {
                 game::gfx::Gfx_TexturePool_ReleaseRef(item->image->texture, 0);
                 item->image->texture.basemap->release();
@@ -263,7 +271,8 @@ void refresh_captures() {
           const auto &entry = *entries;
           const auto path = entry.path();
           if (entry.is_regular_file(error) && !entry.is_symlink(error)) {
-            const auto extension = utils::string::to_lower(path.extension().string());
+            const auto extension =
+                utils::string::to_lower(path.extension().string());
             const auto relative = path.lexically_relative(root);
             if ((extension == ".png" || extension == ".jpg" ||
                  extension == ".jpeg" || extension == ".bmp" ||
@@ -408,7 +417,8 @@ luaReturnCount_e list_captures(lua_State *) {
   int index = 1;
   for (const auto &capture : captures) {
     ui_scripting::table item;
-    item.set("id", capture.path.lexically_relative(capture_root()).generic_string());
+    item.set("id",
+             capture.path.lexically_relative(capture_root()).generic_string());
     item.set("mode", capture.mode);
     item.set("map", capture.map);
     item.set("date", capture.date);
@@ -428,9 +438,11 @@ luaReturnCount_e capture_image(lua_State *vm) {
   }
 
   std::scoped_lock lock(captures_mutex);
-  const auto found = std::ranges::find_if(captures, [id](const capture_item &item) {
-    return item.path.lexically_relative(capture_root()).generic_string() == id;
-  });
+  const auto found =
+      std::ranges::find_if(captures, [id](const capture_item &item) {
+        return item.path.lexically_relative(capture_root()).generic_string() ==
+               id;
+      });
   if (found == captures.end()) {
     lua_pushnil(vm);
     return luaReturnCount_e::ONE;
@@ -446,12 +458,13 @@ luaReturnCount_e capture_image(lua_State *vm) {
     slot.failed = false;
     const auto generation = ++slot.generation;
     const auto source = slot.source;
-    const auto cached = game::get_appdata_path() / "cache" / "screenshots" /
-                        std::format("{}-{}-{}.png", GetCurrentProcessId(),
-                                    number, generation);
+    const auto cached =
+        game::get_appdata_path() / "cache" / "screenshots" /
+        std::format("{}-{}-{}.png", GetCurrentProcessId(), number, generation);
     scheduler::once(
         [number, generation, source, cached] {
-          const bool ready = cache_preview("", source, cached, number == 13 ? 1600 : 400);
+          const bool ready =
+              cache_preview("", source, cached, number == 13 ? 1600 : 400);
           std::scoped_lock lock(captures_mutex);
           auto &slot = capture_slots[number - 1];
           if (slot.generation == generation) {
@@ -468,14 +481,14 @@ luaReturnCount_e capture_image(lua_State *vm) {
   }
 
   if (!slot.cached.empty()) {
-    const auto *base =
-        game::db::xasset::DB_FindXAssetHeader(XAssetType::IMAGE,
-                                              "img_t7_mod_preview", false, 0)
-            .image;
-    if (base && (slot.image ||
-                 nonnull(game::db::xasset::pool::s_assetPools
-                             ->pools[+XAssetType::IMAGE].freeHead))) {
-      const auto texture = game::gfx::Gfx_LoadTextureFromPng(slot.cached.string().c_str());
+    const auto *base = game::db::xasset::DB_FindXAssetHeader(
+                           XAssetType::IMAGE, "img_t7_mod_preview", false, 0)
+                           .image;
+    if (base && (slot.image || nonnull(game::db::xasset::pool::s_assetPools
+                                           ->pools[+XAssetType::IMAGE]
+                                           .freeHead))) {
+      const auto texture =
+          game::gfx::Gfx_LoadTextureFromPng(slot.cached.string().c_str());
       if (texture.basemap) {
         if (!slot.image)
           slot.image = static_cast<game::gfx::GfxImage *>(
@@ -511,9 +524,9 @@ luaReturnCount_e open_capture_folder(lua_State *vm) {
   const auto root = capture_root();
   std::error_code error;
   std::filesystem::create_directories(root, error);
-  lua_pushboolean(vm, !error &&
-      reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", root.c_str(),
-                                              nullptr, nullptr, SW_SHOWNORMAL)) > 32);
+  lua_pushboolean(vm, !error && reinterpret_cast<INT_PTR>(ShellExecuteW(
+                                    nullptr, L"open", root.c_str(), nullptr,
+                                    nullptr, SW_SHOWNORMAL)) > 32);
   return luaReturnCount_e::ONE;
 }
 
@@ -632,15 +645,17 @@ luaReturnCount_e delete_mod(lua_State *luaVM) {
 
 game::gfx::GfxImage *find_image(const char *name) {
   if (name != nullptr && std::string_view(name).starts_with("boiii_neutral_")) {
-    const auto item = std::ranges::find_if(menu_highlights, [name](const auto &entry) {
-      return std::string_view(name) == entry.name;
-    });
+    const auto item =
+        std::ranges::find_if(menu_highlights, [name](const auto &entry) {
+          return std::string_view(name) == entry.name;
+        });
     if (item != menu_highlights.end())
       return item->image;
   }
   if (name != nullptr && std::string_view(name).starts_with(CAPTURE_PREFIX)) {
     std::scoped_lock lock(captures_mutex);
-    const auto slot = std::ranges::find(capture_slots, name, &capture_slot::name);
+    const auto slot =
+        std::ranges::find(capture_slots, name, &capture_slot::name);
     return slot != capture_slots.end() ? slot->image : nullptr;
   }
   if (name != nullptr && std::string_view(name).starts_with(IMAGE_PREFIX)) {

@@ -1,8 +1,8 @@
-#include <std_include.hpp>
 #include <game/utils.hpp>
+#include <std_include.hpp>
 
-#include <loader/component_loader.hpp>
 #include <launcher/console_settings.hpp>
+#include <loader/component_loader.hpp>
 #include <resource.hpp>
 
 #include "console.hpp"
@@ -71,7 +71,10 @@ game::EngineDependentDvarMut console_accent_dvar;
 ImVec4 load_console_accent() {
   const auto saved = utils::properties::load(console_settings::accent_property);
   const auto accent = console_settings::parse_accent(
-      console_accent_dvar ? console_accent_dvar.get_string().value_or(console_settings::default_accent) : std::string_view(saved.value_or(console_settings::default_accent)));
+      console_accent_dvar
+          ? console_accent_dvar.get_string().value_or(
+                console_settings::default_accent)
+          : std::string_view(saved.value_or(console_settings::default_accent)));
   const auto rgb = accent.value_or(
       *console_settings::parse_accent(console_settings::default_accent));
   return ImVec4(static_cast<float>((rgb >> 16) & 0xff) / 255.0f,
@@ -118,8 +121,9 @@ void refresh_console_data() {
       std::ranges::sort(next.suggestions, [&](const auto &a, const auto &b) {
         const bool a_exact = _stricmp(a.name.c_str(), query.c_str()) == 0;
         const bool b_exact = _stricmp(b.name.c_str(), query.c_str()) == 0;
-        return a_exact != b_exact ? a_exact
-                                  : _stricmp(a.name.c_str(), b.name.c_str()) < 0;
+        return a_exact != b_exact
+                   ? a_exact
+                   : _stricmp(a.name.c_str(), b.name.c_str()) < 0;
       });
       if (next.suggestions.size() > 8)
         next.suggestions.resize(8);
@@ -156,9 +160,9 @@ void load_console_logo(ID3D11Device *device) {
   info.bmiHeader.biCompression = BI_RGB;
   void *pixels = nullptr;
   HDC dc = CreateCompatibleDC(nullptr);
-  HBITMAP bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels,
-                                        nullptr, 0)
-                      : nullptr;
+  HBITMAP bitmap =
+      dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0)
+         : nullptr;
   if (bitmap) {
     const HGDIOBJ previous = SelectObject(dc, bitmap);
     std::memset(pixels, 0, size * size * 4);
@@ -190,10 +194,11 @@ void load_console_logo(ID3D11Device *device) {
 int console_input_callback(ImGuiInputTextCallbackData *edit) {
   std::string replacement;
   if (edit->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
-    const auto &snapshot = *static_cast<const console_snapshot *>(edit->UserData);
+    const auto &snapshot =
+        *static_cast<const console_snapshot *>(edit->UserData);
     const std::string_view current(edit->Buf, edit->BufTextLen);
-    const bool prefixed = !current.empty() && (current.front() == '/' ||
-                                               current.front() == '\\');
+    const bool prefixed =
+        !current.empty() && (current.front() == '/' || current.front() == '\\');
     if (snapshot.query != current.substr(prefixed ? 1 : 0) ||
         snapshot.suggestions.empty())
       return 0;
@@ -212,10 +217,10 @@ int console_input_callback(ImGuiInputTextCallbackData *edit) {
     } else {
       return 0;
     }
-    replacement = console_history_offset == 0
-                      ? console_draft
-                      : console_history[console_history.size() -
-                                        console_history_offset];
+    replacement =
+        console_history_offset == 0
+            ? console_draft
+            : console_history[console_history.size() - console_history_offset];
   } else {
     return 0;
   }
@@ -231,9 +236,9 @@ void render_console(ID3D11Device *device) {
     load_console_logo(device);
 
   const ImVec4 console_accent = load_console_accent();
-  const ImVec4 accent_text(
-      0.35f + console_accent.x * 0.65f, 0.35f + console_accent.y * 0.65f,
-      0.35f + console_accent.z * 0.65f, 1.0f);
+  const ImVec4 accent_text(0.35f + console_accent.x * 0.65f,
+                           0.35f + console_accent.y * 0.65f,
+                           0.35f + console_accent.z * 0.65f, 1.0f);
   const ImVec2 display = ImGui::GetIO().DisplaySize;
   constexpr ImVec2 origin(8.0f, 8.0f);
   const float width = std::max(1.0f, display.x - origin.x * 2.0f);
@@ -243,14 +248,15 @@ void render_console(ID3D11Device *device) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 2.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8, 3));
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3, 3));
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.045f, 0.048f, 0.056f, 0.98f));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                        ImVec4(0.045f, 0.048f, 0.056f, 0.98f));
   ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.22f, 0.23f, 0.26f, 1.0f));
   ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
   ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
-  constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_AlwaysAutoResize |
-                         ImGuiWindowFlags_NoSavedSettings;
+  constexpr auto flags =
+      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
   if (console_focus.load())
     ImGui::SetNextWindowFocus();
   ImGui::Begin("Ezz BOIII Console", nullptr, flags);
@@ -291,8 +297,8 @@ void render_console(ID3D11Device *device) {
                                ImGuiInputTextFlags_CallbackCompletion |
                                ImGuiInputTextFlags_CallbackHistory;
   if (ImGui::InputText("##boiii-command", console_input.data(),
-                       console_input.size(), input_flags, console_input_callback,
-                       &snapshot)) {
+                       console_input.size(), input_flags,
+                       console_input_callback, &snapshot)) {
     std::string command(console_input.data());
     const auto first = command.find_first_not_of(" \t");
     if (first != std::string::npos) {
@@ -347,16 +353,16 @@ void render_console(ID3D11Device *device) {
             ImVec2(row.x + ImGui::GetContentRegionAvail().x + 4,
                    row.y + ImGui::GetTextLineHeight() + 2),
             ImGui::GetColorU32(ImVec4(0.10f + console_accent.x * 0.13f,
-                                     0.10f + console_accent.y * 0.13f,
-                                     0.12f + console_accent.z * 0.13f, 1.0f)),
+                                      0.10f + console_accent.y * 0.13f,
+                                      0.12f + console_accent.z * 0.13f, 1.0f)),
             2.0f);
         ImGui::GetWindowDrawList()->AddRectFilled(
             ImVec2(row.x - 4, row.y - 2),
             ImVec2(row.x - 2, row.y + ImGui::GetTextLineHeight() + 2),
             ImGui::GetColorU32(console_accent));
       }
-      const auto name_color = item.value ? ImGui::GetStyleColorVec4(ImGuiCol_Text)
-                                         : accent_text;
+      const auto name_color =
+          item.value ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : accent_text;
       ImGui::TextColored(name_color, "%s", item.name.c_str());
       if (item.value) {
         const float value_column = std::min(440.0f, panel_width * 0.58f);
@@ -378,8 +384,9 @@ void render_console(ID3D11Device *device) {
     ImGui::Begin("##boiii-scrollback", nullptr,
                  flags | ImGuiWindowFlags_NoFocusOnAppearing);
     const float log_height = std::min(270.0f, display.y * 0.30f);
-    if (ImGui::BeginChild("##boiii-log", ImVec2(0, log_height), ImGuiChildFlags_None,
-                         ImGuiWindowFlags_HorizontalScrollbar)) {
+    if (ImGui::BeginChild("##boiii-log", ImVec2(0, log_height),
+                          ImGuiChildFlags_None,
+                          ImGuiWindowFlags_HorizontalScrollbar)) {
       const bool at_bottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1;
       ImGui::TextUnformatted(snapshot.output.c_str());
       if (at_bottom && snapshot.output != last_console_output)
@@ -790,11 +797,10 @@ void render_to_back_buffer(IDXGISwapChain *swap_chain, ID3D11Device *device,
 } // namespace
 
 void render_frame(IDXGISwapChain *swap_chain) {
-  const bool visible =
-      console_open || confirmation_active() ||
-      state_.access<bool>([](const auto &state) {
-        return state.active && !state.hidden;
-      });
+  const bool visible = console_open || confirmation_active() ||
+                       state_.access<bool>([](const auto &state) {
+                         return state.active && !state.hidden;
+                       });
   if (shutting_down || (imgui_initialized && !visible)) {
     return;
   }
@@ -897,10 +903,16 @@ struct component final : client_component {
   DEFINE_COMPONENT_NAME("imgui_overlay");
 
   void post_unpack() override {
-    scheduler::once([] {
-      const auto saved = utils::properties::load(console_settings::accent_property).value_or(console_settings::default_accent);
-      console_accent_dvar = game::register_dvar_string("boiii_consoleAccent", saved.c_str(), game::dvarFlags_e::NONE, "Console accent HEX colour");
-    }, scheduler::pipeline::main);
+    scheduler::once(
+        [] {
+          const auto saved =
+              utils::properties::load(console_settings::accent_property)
+                  .value_or(console_settings::default_accent);
+          console_accent_dvar = game::register_dvar_string(
+              "boiii_consoleAccent", saved.c_str(), game::dvarFlags_e::NONE,
+              "Console accent HEX colour");
+        },
+        scheduler::pipeline::main);
     scheduler::loop(refresh_console_data, scheduler::pipeline::main, 80ms);
   }
 

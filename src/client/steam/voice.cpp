@@ -15,7 +15,10 @@ namespace {
 CComPtr<ISimpleAudioVolume> focus_audio_volume;
 std::optional<BOOL> focus_previous_mute;
 constexpr GUID focus_mute_context{
-    0x759a50e0, 0x2648, 0x492b, {0xbe, 0x12, 0x3f, 0x8e, 0x5f, 0x98, 0x4c, 0x75}};
+    0x759a50e0,
+    0x2648,
+    0x492b,
+    {0xbe, 0x12, 0x3f, 0x8e, 0x5f, 0x98, 0x4c, 0x75}};
 
 std::string selected_input_device() {
   return std::string(game::get_dvar_string("voice_input_device").value_or(""));
@@ -135,7 +138,7 @@ void SetFocusMuted(bool muted) {
       focus_previous_mute = previous;
   } else if (!muted && focus_previous_mute &&
              SUCCEEDED(focus_audio_volume->SetMute(*focus_previous_mute,
-                                                    &focus_mute_context))) {
+                                                   &focus_mute_context))) {
     focus_previous_mute.reset();
   }
 }

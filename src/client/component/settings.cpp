@@ -1,7 +1,7 @@
 #include <std_include.hpp>
 
-#include "scheduler.hpp"
 #include "command.hpp"
+#include "scheduler.hpp"
 
 #include <game/utils.hpp>
 #include <launcher/console_settings.hpp>
@@ -83,42 +83,50 @@ public:
     game::register_dvar_bool(
         "boiii_advancedBots", false, game::dvarFlags_e::ARCHIVE,
         "Multiplayer bots use the advanced AI from custom_bots.gsc");
-    scheduler::once([] {
-      startup_trace::write("Registering menu highlight after engine startup");
-      const auto saved =
-          utils::properties::load(console_settings::menu_accent_property);
-      const auto legacy = game::get_dvar_string("boiii_menuAccent");
-      const auto configured = saved.value_or(
-          legacy ? std::string(*legacy) : std::string("default"));
-      const bool valid =
-          configured == "default" || console_settings::parse_accent(configured);
-      const char *initial = valid ? configured.c_str() : "default";
-      game::register_dvar_string("boiii_menuAccent", initial,
-                                 game::dvarFlags_e::NONE,
-                                 "Native menu focus highlight hex colour");
-      if (saved && valid)
-        game::Dvar_SetFromStringByName("boiii_menuAccent", initial, false);
+    scheduler::once(
+        [] {
+          startup_trace::write(
+              "Registering menu highlight after engine startup");
+          const auto saved =
+              utils::properties::load(console_settings::menu_accent_property);
+          const auto legacy = game::get_dvar_string("boiii_menuAccent");
+          const auto configured = saved.value_or(
+              legacy ? std::string(*legacy) : std::string("default"));
+          const bool valid = configured == "default" ||
+                             console_settings::parse_accent(configured);
+          const char *initial = valid ? configured.c_str() : "default";
+          game::register_dvar_string("boiii_menuAccent", initial,
+                                     game::dvarFlags_e::NONE,
+                                     "Native menu focus highlight hex colour");
+          if (saved && valid)
+            game::Dvar_SetFromStringByName("boiii_menuAccent", initial, false);
 
-      ::command::add("boiii_menu_color", [](const ::command::params &params) {
-        if (params.size() == 1) {
-          const auto accent = game::get_dvar_string("boiii_menuAccent");
-          game::println("Menu highlight: {}. Use boiii_menu_color <RRGGBB|default>.",
-                        accent.value_or("default"));
-          return;
-        }
-        const std::string_view input = params.get(1);
-        const auto color = console_settings::parse_accent(input);
-        if (params.size() != 2 || (input != "default" && !color)) {
-          game::println("Use boiii_menu_color <RRGGBB|default>.");
-          return;
-        }
-        const auto value = color ? std::format("#{:06X}", *color) : "default";
-        utils::properties::store(console_settings::menu_accent_property, value);
-        game::Dvar_SetFromStringByName("boiii_menuAccent", value.c_str(), false);
-        game::println("Menu highlight: {}.", value);
-      });
-      startup_trace::write("Menu highlight registered");
-    }, scheduler::pipeline::main);
+          ::command::add("boiii_menu_color", [](const ::command::params
+                                                    &params) {
+            if (params.size() == 1) {
+              const auto accent = game::get_dvar_string("boiii_menuAccent");
+              game::println(
+                  "Menu highlight: {}. Use boiii_menu_color <RRGGBB|default>.",
+                  accent.value_or("default"));
+              return;
+            }
+            const std::string_view input = params.get(1);
+            const auto color = console_settings::parse_accent(input);
+            if (params.size() != 2 || (input != "default" && !color)) {
+              game::println("Use boiii_menu_color <RRGGBB|default>.");
+              return;
+            }
+            const auto value =
+                color ? std::format("#{:06X}", *color) : "default";
+            utils::properties::store(console_settings::menu_accent_property,
+                                     value);
+            game::Dvar_SetFromStringByName("boiii_menuAccent", value.c_str(),
+                                           false);
+            game::println("Menu highlight: {}.", value);
+          });
+          startup_trace::write("Menu highlight registered");
+        },
+        scheduler::pipeline::main);
     startup_trace::write("Registering focus mute setting");
     const auto mute_when_unfocused = game::register_dvar_int(
         "boiii_muteWhenUnfocused", 0, 0, 1, game::dvarFlags_e::ARCHIVE,
@@ -128,10 +136,10 @@ public:
           DWORD foreground_process = 0;
           if (const HWND foreground = GetForegroundWindow())
             GetWindowThreadProcessId(foreground, &foreground_process);
-          ::steam::voice::SetFocusMuted(
-              mute_when_unfocused.nonnull() &&
-              mute_when_unfocused.get_int() != 0 &&
-              foreground_process != GetCurrentProcessId());
+          ::steam::voice::SetFocusMuted(mute_when_unfocused.nonnull() &&
+                                        mute_when_unfocused.get_int() != 0 &&
+                                        foreground_process !=
+                                            GetCurrentProcessId());
         },
         scheduler::pipeline::main, 100ms);
 

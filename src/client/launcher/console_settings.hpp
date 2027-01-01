@@ -22,4 +22,4 @@ inline std::optional<unsigned int> parse_accent(std::string_view value) {
     return std::nullopt;
   return rgb;
 }
-}
+} // namespace console_settings

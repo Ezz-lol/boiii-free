@@ -4,8 +4,8 @@
 
 #include "name.hpp"
 
-#include <game/utils.hpp>
 #include <game/symbols/ui/core.hpp>
+#include <game/utils.hpp>
 
 #include "auth.hpp"
 
@@ -18,8 +18,8 @@ utils::hook::detour cl_get_client_name_hook;
 utils::hook::detour ui_read_char_hook;
 
 constexpr uint8_t ui_palette[10][3] = {
-    {0, 0, 0}, {255, 48, 48}, {50, 230, 50}, {255, 224, 0},
-    {66, 133, 255}, {0, 217, 255}, {255, 69, 215}, {255, 255, 255},
+    {0, 0, 0},      {255, 48, 48},  {50, 230, 50},  {255, 224, 0},
+    {66, 133, 255}, {0, 217, 255},  {255, 69, 215}, {255, 255, 255},
     {255, 128, 26}, {160, 160, 160}};
 
 bool ui_read_char_stub(const game::LocalClientNum_t local_client,
@@ -59,7 +59,6 @@ bool ui_read_char_stub(const game::LocalClientNum_t local_client,
   }
   return result;
 }
-
 
 std::string decode_backtick_colors(const std::string &text) {
   bool has_backtick = false;

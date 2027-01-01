@@ -811,12 +811,12 @@ void prepare_connect(const game::net::netadr_t &target) {
 void connect_finish(const game::net::netadr_t &target) {
   prepare_connect(target);
   const auto request = ++connect_request;
-  query_server(connect_host, [request](bool success,
-                                       const game::net::netadr_t &host,
-                                       const utils::info_string &info, uint32_t) {
-    if (request == connect_request)
-      handle_connect_query_response(success, host, info, {});
-  });
+  query_server(connect_host,
+               [request](bool success, const game::net::netadr_t &host,
+                         const utils::info_string &info, uint32_t) {
+                 if (request == connect_request)
+                   handle_connect_query_response(success, host, info, {});
+               });
 }
 
 void connect_stub(const char *address) {
@@ -1103,7 +1103,8 @@ struct component final : client_component {
 
     command::add("boiii_reconnect", [] {
       if (connect_host.type == game::net::netadrtype_t::BAD) {
-        toast::show("Reconnect", "No previous server", "t7_icon_connect_overlays");
+        toast::show("Reconnect", "No previous server",
+                    "t7_icon_connect_overlays");
         return;
       }
       connect_finish(connect_host);

@@ -26,7 +26,12 @@ enum class DrawColor : uint8_t {
   ORANGE = 0x3,
   RED = 0x4,
   CYAN = 0x5,
-  PINK = 6, PURPLE = 7, BLUE = 8, LIME = 9, GREY = 10, COUNT = 11
+  PINK = 6,
+  PURPLE = 7,
+  BLUE = 8,
+  LIME = 9,
+  GREY = 10,
+  COUNT = 11
 };
 IMPL_ENUM_OPERATORS(DrawColor);
 
@@ -38,7 +43,12 @@ enum class DvarDrawColor : uint8_t {
   ORANGE = 0x4,
   RED = 0x5,
   CYAN = 0x6,
-  PINK = 7, PURPLE = 8, BLUE = 9, LIME = 10, GREY = 11, COUNT = 12
+  PINK = 7,
+  PURPLE = 8,
+  BLUE = 9,
+  LIME = 10,
+  GREY = 11,
+  COUNT = 12
 };
 IMPL_ENUM_OPERATORS(DvarDrawColor);
 
@@ -48,10 +58,17 @@ constexpr game::vec4_t GREEN = {.r = 0.3f, .g = 0.9f, .b = 0.3f, .a = 1.0f};
 constexpr game::vec4_t ORANGE = {.r = 1.0f, .g = 0.6f, .b = 0.1f, .a = 1.0f};
 constexpr game::vec4_t RED = {.r = 1.0f, .g = 0.25f, .b = 0.2f, .a = 1.0f};
 constexpr game::vec4_t CYAN = {.r = 0.3f, .g = 0.85f, .b = 1.0f, .a = 1.0f};
-constexpr game::vec4_t COLORS[+DrawColor::COUNT] = {WHITE,  YELLOW, GREEN,
-                                                    ORANGE, RED, CYAN,
- {1.0f,0.45f,0.72f,1.0f}, {0.66f,0.33f,0.97f,1.0f},
- {0.23f,0.51f,0.96f,1.0f}, {0.65f,0.9f,0.2f,1.0f}, {0.65f,0.65f,0.7f,1.0f}};
+constexpr game::vec4_t COLORS[+DrawColor::COUNT] = {WHITE,
+                                                    YELLOW,
+                                                    GREEN,
+                                                    ORANGE,
+                                                    RED,
+                                                    CYAN,
+                                                    {1.0f, 0.45f, 0.72f, 1.0f},
+                                                    {0.66f, 0.33f, 0.97f, 1.0f},
+                                                    {0.23f, 0.51f, 0.96f, 1.0f},
+                                                    {0.65f, 0.9f, 0.2f, 1.0f},
+                                                    {0.65f, 0.65f, 0.7f, 1.0f}};
 
 game::EngineDependentDvarMut fps_size;
 game::EngineDependentDvarMut fps_color;

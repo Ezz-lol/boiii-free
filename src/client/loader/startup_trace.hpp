@@ -10,8 +10,8 @@ inline void write(std::string_view message) noexcept {
       wchar_t data[32768]{};
       bool valid{};
     } result;
-    const auto size = GetEnvironmentVariableW(
-        L"BOIII_STARTUP_TRACE", result.data, 32768);
+    const auto size =
+        GetEnvironmentVariableW(L"BOIII_STARTUP_TRACE", result.data, 32768);
     result.valid = size > 0 && size < 32768;
     return result;
   }();
@@ -19,8 +19,8 @@ inline void write(std::string_view message) noexcept {
     return;
 
   const HANDLE file = CreateFileW(path.data, FILE_APPEND_DATA,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                 OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file == INVALID_HANDLE_VALUE)
     return;
   DWORD written{};
@@ -29,4 +29,4 @@ inline void write(std::string_view message) noexcept {
   WriteFile(file, "\r\n", 2, &written, nullptr);
   CloseHandle(file);
 }
-}
+} // namespace startup_trace

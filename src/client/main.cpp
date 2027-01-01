@@ -1147,7 +1147,8 @@ int main(int argc, char *argv[]) {
       remove_crash_file();
 
       if (!resolve_game_path()) {
-        startup_trace::write("Game directory resolution returned without a game path");
+        startup_trace::write(
+            "Game directory resolution returned without a game path");
         return 0;
       }
 
