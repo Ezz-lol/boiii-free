@@ -11,3 +11,7 @@
 #define DW_QOSCONFIG 306
 
 #define TLS_DLL 307
+
+// The data files themselves are listed in the generated embedded_data.rc and
+// use the IDs from 1000 on
+#define EMBEDDED_DATA_INDEX 308

@@ -4,9 +4,12 @@
 
 #include <loader/component_loader.hpp>
 
+#include <launcher/launcher.hpp>
+#include <updater/embedded_data.hpp>
 #include <updater/updater.hpp>
 #include <utils/concurrency.hpp>
 #include <utils/flags.hpp>
+#include <utils/io.hpp>
 #include <utils/progress_ui.hpp>
 #include <utils/properties.hpp>
 
@@ -35,14 +38,54 @@ void set_last_error(const std::string &message) {
   last_error.access([&](std::string &value) { value = message; });
 }
 
-void report_updater_error(const char *message, const bool force) {
+void report_updater_error(const char *message, const bool quiet) {
   OutputDebugStringA(message);
   OutputDebugStringA("\n");
   set_last_error(message);
-  if (!force && show_updater_errors()) {
+  if (!quiet && show_updater_errors()) {
     utils::progress_ui::show_error("Updater Error", message,
                                    "The update couldn't finish");
   }
+}
+
+/// Remembers which build last set up the data folder
+std::filesystem::path get_embedded_id_file() {
+  return game::get_appdata_path() / "user" / "embedded_data.txt";
+}
+
+void store_embedded_id() {
+  // The beta has its own data folder, this build might not belong to it
+  if (!game::is_beta()) {
+    utils::io::write_file(get_embedded_id_file(), embedded_data::get_id());
+  }
+}
+
+bool needs_embedded_files() {
+  if (!utils::io::file_exists(launcher::get_launcher_ui_file())) {
+    return true;
+  }
+
+  return !game::is_beta() && utils::io::read_file(get_embedded_id_file()) !=
+                                 embedded_data::get_id();
+}
+
+bool update_from_server(const bool force) {
+  set_last_error({});
+  try {
+    run(game::get_appdata_path());
+    store_embedded_id();
+    return true;
+  } catch (update_cancelled &) {
+    TerminateProcess(GetCurrentProcess(), 0);
+  } catch (const manifest_unavailable &e) {
+    OutputDebugStringA(e.what());
+    set_last_error(e.what());
+  } catch (const std::exception &e) {
+    report_updater_error(e.what(), force);
+  } catch (...) {
+    report_updater_error("Unknown error occurred during update.", force);
+  }
+  return false;
 }
 } // namespace
 
@@ -51,25 +94,28 @@ std::string get_last_error() {
       [](const std::string &value) { return value; });
 }
 
-void update(bool force) {
-  if (force ||
-      (!utils::flags::has_flag("noupdate") &&
-       (utils::flags::has_flag("update") || utils::flags::has_flag("beta") ||
-        automatic_updates_enabled()))) {
-
-    set_last_error({});
-    try {
-      run(game::get_appdata_path());
-    } catch (update_cancelled &) {
-      TerminateProcess(GetCurrentProcess(), 0);
-    } catch (const manifest_unavailable &e) {
-      OutputDebugStringA(e.what());
-      set_last_error(e.what());
-    } catch (const std::exception &e) {
-      report_updater_error(e.what(), force);
-    } catch (...) {
-      report_updater_error("Unknown error occurred during update.", force);
+void install_embedded_files(const bool quiet) {
+  try {
+    if (needs_embedded_files()) {
+      install_embedded(game::get_appdata_path());
+      store_embedded_id();
+      set_last_error({});
     }
+  } catch (const std::exception &e) {
+    report_updater_error(e.what(), quiet);
+  }
+}
+
+void update(const bool force) {
+  const bool enabled = force || (!utils::flags::has_flag("noupdate") &&
+                                 (utils::flags::has_flag("update") ||
+                                  utils::flags::has_flag("beta") ||
+                                  automatic_updates_enabled()));
+
+  // A new boiii.exe still has to bring its own data files along when it can't
+  // or shouldn't download them
+  if (!enabled || !update_from_server(force)) {
+    install_embedded_files(force);
   }
 }
 

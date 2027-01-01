@@ -22,6 +22,7 @@
 - [Prerequisites](#prerequisites)
 - [Getting the Game](#getting-the-game)
 - [Install Instructions](#install-instructions)
+  - [Playing Offline](#playing-offline)
 - [Loading Mods & Custom Maps](#loading-mods--custom-maps)
   - [Mod Stacker](#mod-stacker)
 - [Workshop Downloader](#workshop-downloader)
@@ -109,6 +110,27 @@ help!
 >
 > The default Steam installation path is usually:
 > `C:/Program Files (x86)/Steam/steamapps/common/Call of Duty Black Ops III`
+
+### Playing Offline
+
+`boiii.exe` contains all of its own files, so it also starts on a PC without an
+internet connection, even the first time. You can download it elsewhere and copy
+it over.
+
+The PC still needs:
+
+- Black Ops III and Steam installed. Steam doesn't have to be online.
+- The `BlackOps3.exe` version BOIII supports. If Steam updated the game to a
+  newer one, BOIII offers to download the right version, and only that step
+  needs the internet. Do it once while you're online.
+- The Microsoft Edge WebView2 Runtime for the launcher. Windows 11 and
+  up-to-date Windows 10 already have it.
+
+The server browser, friends, and the Workshop need an internet connection.
+
+When it's online, BOIII replaces itself with the latest official release. Start
+it with `-noupdate` to keep the `boiii.exe` you have, for example one you built
+yourself, or turn off **Check for updates on launch** in the launcher settings.
 
 ---
 

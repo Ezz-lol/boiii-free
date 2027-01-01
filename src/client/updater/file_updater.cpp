@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 
+#include "embedded_data.hpp"
 #include "file_updater.hpp"
 #include "updater.hpp"
 #include "updater_ui.hpp"
@@ -122,6 +123,12 @@ bool is_connected_to_internet() {
 }
 
 std::string describe_manifest_failure(const std::string &url) {
+  if (!is_connected_to_internet()) {
+    return "Couldn't get the file list from the update server " UPDATE_SERVER
+           ".\nWindows reports this PC has no internet access. Connect to the "
+           "internet, then retry. BOIII only needs it to download its files.";
+  }
+
   utils::http::request_options options{};
   options.timeout_sec = 15;
   const utils::http::response response = utils::http::request(url, options);
@@ -139,12 +146,6 @@ std::string describe_manifest_failure(const std::string &url) {
       "Couldn't get the file list from the update server " UPDATE_SERVER " (" +
       reason + ").\n";
 
-  if (!is_connected_to_internet()) {
-    return failure + "Windows reports this PC has no internet access. "
-                     "Connect to the internet, then retry. BOIII only needs "
-                     "it to download its files.";
-  }
-
   if (firewall::blocks_this_game()) {
     return failure + "Windows Firewall is blocking BOIII. Allow boiii.exe "
                      "in Windows Firewall, then retry.";
@@ -158,7 +159,11 @@ std::string describe_manifest_failure(const std::string &url) {
 
 std::vector<file_info> get_file_infos() {
   const std::string url = get_update_file() + get_cache_buster();
-  const auto json = download(url);
+  // Don't make an offline start sit through every retry
+  std::optional<std::string> json = download(url, {}, 0);
+  if (!json && is_connected_to_internet()) {
+    json = download(url, {}, 1);
+  }
   std::vector<file_info> files =
       json ? parse_file_infos(*json) : std::vector<file_info>{};
   if (files.empty()) {
@@ -249,19 +254,22 @@ bool is_dedicated_server() {
 }
 } // namespace
 
-std::optional<std::string>
-download(std::string url, const std::function<void(size_t)> &callback) {
+std::optional<std::string> download(std::string url,
+                                    const std::function<void(size_t)> &callback,
+                                    const uint32_t retries) {
   static std::atomic_bool use_backup{false};
   const bool has_backup = url.starts_with(UPDATE_SERVER);
   if (!has_backup || !use_backup) {
-    std::optional<std::string> data = utils::http::get_data(url, {}, callback);
+    std::optional<std::string> data =
+        utils::http::get_data(url, {}, callback, retries);
     if (data || !has_backup) {
       return data;
     }
   }
 
   url.replace(0, std::string_view(UPDATE_SERVER).size(), UPDATE_SERVER_BACKUP);
-  std::optional<std::string> data = utils::http::get_data(url, {}, callback);
+  std::optional<std::string> data =
+      utils::http::get_data(url, {}, callback, retries);
   if (data) {
     use_backup = true;
   }
@@ -275,7 +283,9 @@ file_updater::file_updater(progress_listener &listener,
       process_file_(std::move(process_file)),
       dead_process_file_(process_file_) {
   this->dead_process_file_.replace_extension(".exe.old");
+}
 
+void file_updater::prepare_process_file() const {
   if (this->process_file_.extension() == ".old" && !is_dedicated_server() &&
       !game::is_headless()) {
     utils::progress_ui::show_error(
@@ -314,7 +324,18 @@ void file_updater::create_config_file_if_not_exists() const {
   utils::io::write_file(config_path.string(), std::string(), false);
 }
 
+void file_updater::install_embedded_files() const {
+  this->create_config_file_if_not_exists();
+
+  const std::vector<file_info> &files = embedded_data::get_files();
+  this->remove_retired_files(files);
+  for (const file_info &file : this->get_outdated_files(files)) {
+    this->write_data_file(file, embedded_data::read_file(file));
+  }
+}
+
 void file_updater::run() const {
+  this->prepare_process_file();
   this->create_config_file_if_not_exists();
 
   const std::vector<file_info> files = get_file_infos();
@@ -456,15 +477,21 @@ void file_updater::update_file(const file_info &file) const {
     OutputDebugStringA(
         ("Successfully replaced executable: " + file.name + "\n").c_str());
   } else {
-    OutputDebugStringA(("Writing to: " + out_file.string() + "\n").c_str());
-
-    if (!utils::io::write_file(out_file, *data, false)) {
-      throw std::runtime_error("Couldn't save " + out_file.string() + ": " +
-                               describe_write_failure(out_file) + ".");
-    }
-
-    OutputDebugStringA(("Successfully updated: " + file.name + "\n").c_str());
+    this->write_data_file(file, *data);
   }
+}
+
+void file_updater::write_data_file(const file_info &file,
+                                   const std::string &data) const {
+  const std::filesystem::path out_file = this->get_drive_filename(file);
+  OutputDebugStringA(("Writing to: " + out_file.string() + "\n").c_str());
+
+  if (!utils::io::write_file(out_file, data, false)) {
+    throw std::runtime_error("Couldn't save " + out_file.string() + ": " +
+                             describe_write_failure(out_file) + ".");
+  }
+
+  OutputDebugStringA(("Successfully updated: " + file.name + "\n").c_str());
 }
 
 std::vector<file_info>
@@ -804,6 +831,50 @@ void file_updater::cleanup_root_directory(
   }
 }
 
+std::filesystem::path file_updater::get_installed_list_file() const {
+  return this->base_ / "user" /
+         (get_selected_version() == "beta" ? "updater_files_beta.txt"
+                                           : "updater_files.txt");
+}
+
+std::string
+file_updater::make_installed_list(const std::vector<file_info> &files) const {
+  std::string list;
+  for (const file_info &file : files) {
+    if (file.name.starts_with("data")) {
+      const std::filesystem::path drive_name = this->get_drive_filename(file);
+      list +=
+          std::filesystem::relative(drive_name, this->base_).generic_string();
+    } else {
+      list += file.name;
+    }
+    list += "\n";
+  }
+  return list;
+}
+
+void file_updater::remove_retired_files(
+    const std::vector<file_info> &files) const {
+  const std::filesystem::path installed_list = this->get_installed_list_file();
+  const std::filesystem::path data_folder = this->base_ / get_data_folder();
+  const std::string current_list = this->make_installed_list(files);
+
+  std::unordered_set<std::string> current_files;
+  for (const std::string &name : utils::string::split(current_list, '\n')) {
+    current_files.insert(name);
+  }
+
+  for (const std::string &name :
+       utils::string::split(utils::io::read_file(installed_list), '\n')) {
+    const std::filesystem::path file = this->base_ / name;
+    if (!current_files.contains(name) && is_inside_folder(file, data_folder)) {
+      utils::io::remove_file(file);
+    }
+  }
+
+  utils::io::write_file(installed_list, current_list);
+}
+
 void file_updater::cleanup_data_directory(
     const std::vector<file_info> &files) const {
   const auto base = std::filesystem::path(this->base_);
@@ -811,10 +882,7 @@ void file_updater::cleanup_data_directory(
     return;
   }
 
-  const std::filesystem::path installed_list =
-      base / "user" /
-      (get_selected_version() == "beta" ? "updater_files_beta.txt"
-                                        : "updater_files.txt");
+  const std::filesystem::path installed_list = this->get_installed_list_file();
   std::string installed_data;
   const bool has_installed_list =
       utils::io::read_file(installed_list, &installed_data);
@@ -825,16 +893,11 @@ void file_updater::cleanup_data_directory(
 
   std::vector<std::filesystem::path> legal_files{};
   legal_files.reserve(files.size());
-  std::string current_list;
   for (const auto &file : files) {
-    if (!file.name.starts_with("data")) {
-      current_list += file.name + "\n";
-      continue;
+    if (file.name.starts_with("data")) {
+      legal_files.emplace_back(
+          std::filesystem::absolute(this->get_drive_filename(file)));
     }
-    const std::filesystem::path drive_name = this->get_drive_filename(file);
-    current_list +=
-        std::filesystem::relative(drive_name, base).generic_string() + "\n";
-    legal_files.emplace_back(std::filesystem::absolute(drive_name));
   }
 
   const auto existing_files =
@@ -870,6 +933,6 @@ void file_updater::cleanup_data_directory(
     std::filesystem::remove_all(file, code);
   }
 
-  utils::io::write_file(installed_list, current_list);
+  utils::io::write_file(installed_list, this->make_installed_list(files));
 }
 } // namespace updater

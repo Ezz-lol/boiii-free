@@ -198,6 +198,17 @@ if ninja ~= nil then
         implicitDeps = implicitDeps .. " " .. table.concat(cfg._dependsOnTargets, " ")
       end
 
+      -- llvm-windres doesn't report which files a resource script embeds
+      if rule == "rc" and filecfg and filecfg.buildinputs and #filecfg.buildinputs > 0 then
+        if implicitDeps == "" then
+          implicitDeps = " |"
+        end
+        for _, input in ipairs(filecfg.buildinputs) do
+          local relInput = path.getrelative(cfg.workspace.location, input)
+          implicitDeps = implicitDeps .. " " .. relInput:gsub("[$: ]", "$%0")
+        end
+      end
+
       local implicitOutput = ""
       if assemblyFile then
         implicitOutput = " | " .. assemblyFile

@@ -1164,6 +1164,12 @@ int main(int argc, char *argv[]) {
         return 0;
       }
 
+      // The beta's data files might not be the ones in this build, so its
+      // client tries to download them first
+      if (initial_update_required() && (is_server || !game::is_beta())) {
+        updater::install_embedded_files();
+      }
+
       if (!is_server &&
           (initial_update_required() || !launcher::is_game_process_running())) {
         const bool forced = initial_update_required();
