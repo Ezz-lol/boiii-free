@@ -12,8 +12,6 @@
 
 namespace command {
 namespace {
-thread_local bool remote_console_active{};
-
 constexpr const char *COMPATIBILITY_COMMANDS[] = {
     "ffotdversion",     "bbdisable", "bbenable",
     "bitfieldBBPrints", "bbstart",   "setliveevent"};
@@ -85,15 +83,6 @@ void register_client_compatibility_commands() {
   }
 }
 } // namespace
-
-remote_console_scope::remote_console_scope() noexcept
-    : previous(remote_console_active) {
-  remote_console_active = true;
-}
-
-remote_console_scope::~remote_console_scope() {
-  remote_console_active = previous;
-}
 
 params::params() : nesting(get_cmd_args()->nesting) {
   assert(this->nesting < game::cmd::CMD_MAX_NESTING);
@@ -198,17 +187,6 @@ void add(const std::string &command, command_param_function function) {
       allocator.allocate<game::cmd::cmd_function_s>();
   const char *cmd_string = allocator.duplicate_string(command);
 
-  if (lower_command == "vstr") {
-    for (auto *existing = *game::cmd::cmd_functions; existing;
-         existing = existing->next) {
-      if (existing->name && _stricmp(existing->name, cmd_string) == 0) {
-        existing->function = execute_custom_command;
-        existing->autoComplete = 1;
-        return;
-      }
-    }
-  }
-
   game::cmd::Cmd_AddCommandInternal(cmd_string, execute_custom_command,
                                     cmd_function);
   cmd_function->autoComplete = 1;
@@ -284,10 +262,6 @@ void handle_missing_command_stub(const char *name,
 }
 
 void cmd_vstr_f(const params &params) {
-  if (remote_console_active) {
-    game::println("vstr is available only from the local console or config.");
-    return;
-  }
   if (params.size() != 2 || !*params[1]) {
     game::println("vstr <variablename> : execute a variable command");
     return;

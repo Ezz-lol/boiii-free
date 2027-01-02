@@ -3,17 +3,6 @@
 #include <string>
 
 namespace command {
-class remote_console_scope {
-public:
-  remote_console_scope() noexcept;
-  ~remote_console_scope();
-  remote_console_scope(const remote_console_scope &) = delete;
-  remote_console_scope &operator=(const remote_console_scope &) = delete;
-
-private:
-  bool previous;
-};
-
 class params {
 public:
   params();

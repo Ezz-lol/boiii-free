@@ -226,7 +226,6 @@ int32_t verify_checksum_stub(void * /*data*/, const int32_t length) {
 void con_restricted_execute_buf_stub(game::LocalClientNum_t local_client_num,
                                      game::ControllerIndex_t controller_index,
                                      const char *buffer) {
-  const command::remote_console_scope scope;
   game::cbuf::Cbuf_ExecuteBuffer(local_client_num, controller_index, buffer);
 }
 
