@@ -27,7 +27,6 @@
 
 #include <game/fragment_handler.hpp>
 
-#include "../release_version.hpp"
 #include <version.hpp>
 
 namespace auth {
