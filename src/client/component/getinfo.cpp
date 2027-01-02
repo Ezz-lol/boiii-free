@@ -29,7 +29,6 @@
 #define SHORTVERSION "0"
 #endif
 #endif
-#include "../release_version.hpp"
 
 namespace getinfo {
 template <typename T> int get_client_count(T *client_states) {

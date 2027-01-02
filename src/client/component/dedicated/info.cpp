@@ -10,7 +10,6 @@
 #define SHORTVERSION "0"
 #endif
 #endif
-#include "../../release_version.hpp"
 
 #include <component/console.hpp>
 #include <component/nat.hpp>
