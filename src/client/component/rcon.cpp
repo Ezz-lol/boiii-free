@@ -69,7 +69,6 @@ void rcon_executer(const game::net::netadr_t &target, const std::string &data) {
           console_buffer += text;
         });
 
-    const command::remote_console_scope scope;
     game::cmd::Cmd_ExecuteSingleCommand(0, game::CONTROLLER_INDEX_FIRST,
                                         command->data(), true);
 
