@@ -14,6 +14,8 @@
 #include <knownfolders.h>
 #include <shlobj_core.h>
 
+#include <fstream>
+
 namespace utils::properties {
 namespace {
 using OutputStream = rapidjson::EncodedOutputStream<rapidjson::UTF8<>,
@@ -29,22 +31,24 @@ const std::filesystem::path &get_properties_folder() {
 const std::filesystem::path &get_properties_file() {
   static const std::filesystem::path props = [] {
     const std::filesystem::path path =
-        get_properties_folder() / "properties.json";
-    const std::filesystem::path local_path =
         std::filesystem::path("boiii_players/properties.json");
+    const std::filesystem::path fallback =
+        get_properties_folder() / "properties.json";
 
-    std::error_code directory_error;
-    std::filesystem::create_directories(path.parent_path(), directory_error);
-
-    if (!directory_error && io::file_exists(local_path) &&
-        !io::file_exists(path)) {
-      std::error_code copy_error;
-      std::filesystem::copy_file(local_path, path,
-                                 std::filesystem::copy_options::skip_existing,
-                                 copy_error);
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    std::filesystem::copy_file(
+        fallback, path, std::filesystem::copy_options::update_existing, error);
+    if (std::ofstream(path, std::ios::app)) {
+      return path;
     }
 
-    return path;
+    std::filesystem::create_directories(fallback.parent_path(), error);
+    std::filesystem::copy_file(
+        path, fallback, std::filesystem::copy_options::skip_existing, error);
+    std::filesystem::permissions(fallback, std::filesystem::perms::owner_write,
+                                 std::filesystem::perm_options::add, error);
+    return fallback;
   }();
   return props;
 }
