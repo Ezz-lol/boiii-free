@@ -339,14 +339,14 @@ local function wrapButton(name)
   end
 end
 
-for _, path in ipairs({
+local paths = {
   "ui.uieditor.menus.StartMenu.StartMenu_Main",
-  "ui.uieditor.widgets.StartMenu.StartMenu_GameOptions",
-  "ui.uieditor.widgets.StartMenu.StartMenu_GameOptions_ZM",
   "ui.uieditor.widgets.StartMenu.StartMenu_Options",
-  "ui.uieditor.widgets.Lobby.Common.FE_TabBar",
-  "ui.uieditor.widgets.Lobby.Common.FE_TabBarTab",
-}) do
+}
+if Engine.IsInGame() then
+  paths[#paths + 1] = "ui.uieditor.widgets.StartMenu.StartMenu_GameOptions" .. (CoD.isZombie and "_ZM" or "")
+end
+for _, path in ipairs(paths) do
   pcall(require, path)
 end
 
@@ -354,14 +354,9 @@ wrapListConstructor("StartMenu_GameOptions")
 wrapListConstructor("StartMenu_GameOptions_ZM")
 wrapListConstructor("StartMenu_Options")
 wrapListConstructor("FE_TabBar")
-wrapButton("FE_TabBarTab")
-wrapButton("FE_TabBarTabInternal")
 wrapButton("List1ButtonLarge_PH")
 wrapButton("FE_List1ButtonLarge_PH")
 
-if LUI.createMenu and not LUI.createMenu.StartMenu_Main then
-  pcall(require, "ui.uieditor.menus.StartMenu.StartMenu_Main")
-end
 local startMenu = LUI.createMenu and LUI.createMenu.StartMenu_Main
 if type(startMenu) == "function" and startMenu ~= BoiiiAccentStartMenu then
   BoiiiAccentStartMenu = function(...)
