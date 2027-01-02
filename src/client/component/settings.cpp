@@ -136,8 +136,7 @@ public:
           DWORD foreground_process = 0;
           if (const HWND foreground = GetForegroundWindow())
             GetWindowThreadProcessId(foreground, &foreground_process);
-          ::steam::voice::SetFocusMuted(mute_when_unfocused.nonnull() &&
-                                        mute_when_unfocused.get_int() != 0 &&
+          ::steam::voice::SetFocusMuted(mute_when_unfocused.get_int() != 0,
                                         foreground_process !=
                                             GetCurrentProcessId());
         },
@@ -164,7 +163,7 @@ public:
         },
         scheduler::pipeline::dvars_loaded);
   }
-  void pre_destroy() override { ::steam::voice::SetFocusMuted(false); }
+  void pre_destroy() override { ::steam::voice::SetFocusMuted(false, false); }
 };
 } // namespace settings
 
