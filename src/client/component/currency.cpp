@@ -179,7 +179,22 @@ struct gum {
   uint32_t id;
   uint32_t stat_index;
   std::string reference;
+  uint32_t weight{};
 };
+
+constexpr int32_t GUM_RARITY_COLUMN = 16;
+constexpr int32_t RARE_MEGA = 2, ULTRA_RARE_MEGA = 3;
+
+uint32_t gum_weight(const char *rarity) {
+  switch (rarity != nullptr ? std::atoi(rarity) : 0) {
+  case RARE_MEGA:
+    return 3;
+  case ULTRA_RARE_MEGA:
+    return 1;
+  default:
+    return 6;
+  }
+}
 
 std::atomic<uint64_t> gum_generation{1};
 
@@ -219,7 +234,11 @@ const std::vector<gum> &gum_pool() {
               if (index && *index < 256 && *ref && strlen(ref) < 256 && id &&
                   parsed.ec == std::errc{} && parsed.ptr == end) {
                 pool.push_back(
-                    {.id = id, .stat_index = *index, .reference = ref});
+                    {.id = id,
+                     .stat_index = *index,
+                     .reference = ref,
+                     .weight = gum_weight(StringTable_GetColumnValueForRow(
+                         stat_table, row, GUM_RARITY_COLUMN))});
               }
             }
           }
@@ -818,7 +837,8 @@ bool spend_vials(ControllerIndex_t controller, uint32_t count) {
   }
   data.set(*used, data.get(*used) + count);
   static std::mt19937 random(std::random_device{}());
-  std::uniform_int_distribution<size_t> roll(0, pool.size() - 1);
+  const auto weights = pool | std::views::transform(&gum::weight);
+  std::discrete_distribution<size_t> roll(weights.begin(), weights.end());
   std::uniform_int_distribution<uint32_t> percent(0, 99);
   const bool power_boost =
       count < ROLL_SELECTION_POOL_SIZE && percent(random) < POWER_BOOST_PERCENT;
