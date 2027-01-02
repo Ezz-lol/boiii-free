@@ -54,11 +54,16 @@ inline constinit flag_setting xp_bar_flag{
     .dvar_name = "boiii_xpBar",
     .flag = "xpbar",
     .description = "Show an XP progress bar in Multiplayer and Zombies"};
+inline constinit flag_setting text_colors_flag{
+    .dvar_name = "boiii_textColors",
+    .flag = "textcolors",
+    .description = "Use BOIII's text colors instead of the stock ones"};
 
 inline constexpr flag_setting *ALL_SETTINGS[] = {
-    &skip_intro_flag, &skip_cinematics_flag,   &skip_forest_cinematic_flag,
-    &full_logs_flag,  &log_script_errors_flag, &script_debug_flag,
-    &ultrawide_flag,  &allow_cheats_flag,      &xp_bar_flag,
+    &skip_intro_flag,  &skip_cinematics_flag,   &skip_forest_cinematic_flag,
+    &full_logs_flag,   &log_script_errors_flag, &script_debug_flag,
+    &ultrawide_flag,   &allow_cheats_flag,      &xp_bar_flag,
+    &text_colors_flag,
 };
 
 inline bool skip_intro() { return skip_intro_flag.enabled(); }
