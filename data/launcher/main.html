@@ -406,9 +406,15 @@
                     id="homeSteamBtn"
                     hidden
                   >
-                    <svg class="steam-logo brand-icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <path fill="currentColor" d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z" />
-                    </svg
+                    <svg
+                      class="steam-logo brand-icon"
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill="currentColor"
+                        d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"
+                      /></svg
                     ><span id="homeSteamText">Connect Steam</span>
                   </button>
                 </div>
@@ -1170,7 +1176,10 @@
                   <div class="settings-section-title">In-game Console</div>
                   <div class="settings-row">
                     <div>
-                      <label class="settings-row-label" for="consoleAccentPreset">
+                      <label
+                        class="settings-row-label"
+                        for="consoleAccentPreset"
+                      >
                         Console accent colour
                       </label>
                       <div class="settings-row-desc">
@@ -1180,16 +1189,66 @@
                     <div class="console-accent-controls">
                       <span id="consoleAccentSwatch" aria-hidden="true"></span>
                       <select class="settings-select" id="consoleAccentPreset">
-                        <option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">BOIII Orange</option>
-                        <option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option>
-                        <option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option>
-                        <option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option>
-                        <option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option>
-                        <option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option>
-                        <option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option>
-                        <option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option>
-                        <option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option>
-                        <option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option>
+                        <option
+                          value="#FF6E1F"
+                          style="color: #ff6e1f; background-color: #18181b"
+                        >
+                          BOIII Orange
+                        </option>
+                        <option
+                          value="#A855F7"
+                          style="color: #a855f7; background-color: #18181b"
+                        >
+                          Purple
+                        </option>
+                        <option
+                          value="#EF4444"
+                          style="color: #ef4444; background-color: #18181b"
+                        >
+                          Red
+                        </option>
+                        <option
+                          value="#FACC15"
+                          style="color: #facc15; background-color: #18181b"
+                        >
+                          Yellow
+                        </option>
+                        <option
+                          value="#22C55E"
+                          style="color: #22c55e; background-color: #18181b"
+                        >
+                          Green
+                        </option>
+                        <option
+                          value="#3B82F6"
+                          style="color: #3b82f6; background-color: #18181b"
+                        >
+                          Blue
+                        </option>
+                        <option
+                          value="#22D3EE"
+                          style="color: #22d3ee; background-color: #18181b"
+                        >
+                          Cyan
+                        </option>
+                        <option
+                          value="#F472B6"
+                          style="color: #f472b6; background-color: #18181b"
+                        >
+                          Pink
+                        </option>
+                        <option
+                          value="#FFFFFF"
+                          style="color: #ffffff; background-color: #18181b"
+                        >
+                          White
+                        </option>
+                        <option
+                          value="#A1A1AA"
+                          style="color: #a1a1aa; background-color: #18181b"
+                        >
+                          Grey
+                        </option>
                         <option value="custom">Custom hex</option>
                       </select>
                       <input
@@ -1207,32 +1266,581 @@
                   </div>
                 </div>
 
-<div class="settings-section" id="scoreboardColors"><div class="settings-section-title">In-game Scoreboard</div><div class="settings-row"><div><label class="settings-row-label" for="scoreAccentPreset">Selection / hover</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreAccentSwatch"></span><select class="settings-select" id="scoreAccentPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreAccentHex" maxlength="7" placeholder="#FF6E1F" aria-label="Selection / hover hex colour"><button class="btn" type="button" id="scoreAccentApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreBackgroundPreset">Background</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreBackgroundSwatch"></span><select class="settings-select" id="scoreBackgroundPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreBackgroundHex" maxlength="7" placeholder="#181818" aria-label="Background hex colour"><button class="btn" type="button" id="scoreBackgroundApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreRowPreset">Player rows</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreRowSwatch"></span><select class="settings-select" id="scoreRowPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreRowHex" maxlength="7" placeholder="#203038" aria-label="Player rows hex colour"><button class="btn" type="button" id="scoreRowApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreTextPreset">Player names</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreTextSwatch"></span><select class="settings-select" id="scoreTextPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreTextHex" maxlength="7" placeholder="#FFFFFF" aria-label="Player names hex colour"><button class="btn" type="button" id="scoreTextApply">Apply</button></div></div><div class="settings-row"><div><label class="settings-row-label" for="scoreStatsPreset">Statistics</label><div class="settings-row-desc">Applies after restarting the game.</div></div><div class="console-accent-controls"><span class="scoreboard-swatch" id="scoreStatsSwatch"></span><select class="settings-select" id="scoreStatsPreset"><option value="">Stock</option><option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option><option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option><option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option><option value="#22C55E" style="color: #22C55E; background-color: #18181b">Green</option><option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option><option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option><option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option><option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option><option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option><option value="#A1A1AA" style="color: #A1A1AA; background-color: #18181b">Grey</option><option value="#000000" style="color: #000000; background-color: #18181b">Black</option><option value="custom">Custom HEX</option></select><input class="settings-input scoreboard-hex" id="scoreStatsHex" maxlength="7" placeholder="#D6C64A" aria-label="Statistics hex colour"><button class="btn" type="button" id="scoreStatsApply">Apply</button></div></div><div class="settings-row"><div class="settings-row-label">Restore stock scoreboard colours</div><button class="btn" type="button" id="scoreboardReset">Reset</button></div></div>
+                <div class="settings-section" id="scoreboardColors">
+                  <div class="settings-section-title">In-game Scoreboard</div>
+                  <div class="settings-row">
+                    <div>
+                      <label class="settings-row-label" for="scoreAccentPreset"
+                        >Selection / hover</label
+                      >
+                      <div class="settings-row-desc">
+                        Applies after restarting the game.
+                      </div>
+                    </div>
+                    <div class="console-accent-controls">
+                      <span
+                        class="scoreboard-swatch"
+                        id="scoreAccentSwatch"
+                      ></span
+                      ><select class="settings-select" id="scoreAccentPreset">
+                        <option value="">Stock</option>
+                        <option
+                          value="#FF6E1F"
+                          style="color: #ff6e1f; background-color: #18181b"
+                        >
+                          Orange
+                        </option>
+                        <option
+                          value="#A855F7"
+                          style="color: #a855f7; background-color: #18181b"
+                        >
+                          Purple
+                        </option>
+                        <option
+                          value="#EF4444"
+                          style="color: #ef4444; background-color: #18181b"
+                        >
+                          Red
+                        </option>
+                        <option
+                          value="#22C55E"
+                          style="color: #22c55e; background-color: #18181b"
+                        >
+                          Green
+                        </option>
+                        <option
+                          value="#3B82F6"
+                          style="color: #3b82f6; background-color: #18181b"
+                        >
+                          Blue
+                        </option>
+                        <option
+                          value="#22D3EE"
+                          style="color: #22d3ee; background-color: #18181b"
+                        >
+                          Cyan
+                        </option>
+                        <option
+                          value="#F472B6"
+                          style="color: #f472b6; background-color: #18181b"
+                        >
+                          Pink
+                        </option>
+                        <option
+                          value="#FACC15"
+                          style="color: #facc15; background-color: #18181b"
+                        >
+                          Yellow
+                        </option>
+                        <option
+                          value="#FFFFFF"
+                          style="color: #ffffff; background-color: #18181b"
+                        >
+                          White
+                        </option>
+                        <option
+                          value="#A1A1AA"
+                          style="color: #a1a1aa; background-color: #18181b"
+                        >
+                          Grey
+                        </option>
+                        <option
+                          value="#000000"
+                          style="color: #000000; background-color: #18181b"
+                        >
+                          Black
+                        </option>
+                        <option value="custom">Custom HEX</option></select
+                      ><input
+                        class="settings-input scoreboard-hex"
+                        id="scoreAccentHex"
+                        maxlength="7"
+                        placeholder="#FF6E1F"
+                        aria-label="Selection / hover hex colour"
+                      /><button class="btn" type="button" id="scoreAccentApply">
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <label
+                        class="settings-row-label"
+                        for="scoreBackgroundPreset"
+                        >Background</label
+                      >
+                      <div class="settings-row-desc">
+                        Applies after restarting the game.
+                      </div>
+                    </div>
+                    <div class="console-accent-controls">
+                      <span
+                        class="scoreboard-swatch"
+                        id="scoreBackgroundSwatch"
+                      ></span
+                      ><select
+                        class="settings-select"
+                        id="scoreBackgroundPreset"
+                      >
+                        <option value="">Stock</option>
+                        <option
+                          value="#FF6E1F"
+                          style="color: #ff6e1f; background-color: #18181b"
+                        >
+                          Orange
+                        </option>
+                        <option
+                          value="#A855F7"
+                          style="color: #a855f7; background-color: #18181b"
+                        >
+                          Purple
+                        </option>
+                        <option
+                          value="#EF4444"
+                          style="color: #ef4444; background-color: #18181b"
+                        >
+                          Red
+                        </option>
+                        <option
+                          value="#22C55E"
+                          style="color: #22c55e; background-color: #18181b"
+                        >
+                          Green
+                        </option>
+                        <option
+                          value="#3B82F6"
+                          style="color: #3b82f6; background-color: #18181b"
+                        >
+                          Blue
+                        </option>
+                        <option
+                          value="#22D3EE"
+                          style="color: #22d3ee; background-color: #18181b"
+                        >
+                          Cyan
+                        </option>
+                        <option
+                          value="#F472B6"
+                          style="color: #f472b6; background-color: #18181b"
+                        >
+                          Pink
+                        </option>
+                        <option
+                          value="#FACC15"
+                          style="color: #facc15; background-color: #18181b"
+                        >
+                          Yellow
+                        </option>
+                        <option
+                          value="#FFFFFF"
+                          style="color: #ffffff; background-color: #18181b"
+                        >
+                          White
+                        </option>
+                        <option
+                          value="#A1A1AA"
+                          style="color: #a1a1aa; background-color: #18181b"
+                        >
+                          Grey
+                        </option>
+                        <option
+                          value="#000000"
+                          style="color: #000000; background-color: #18181b"
+                        >
+                          Black
+                        </option>
+                        <option value="custom">Custom HEX</option></select
+                      ><input
+                        class="settings-input scoreboard-hex"
+                        id="scoreBackgroundHex"
+                        maxlength="7"
+                        placeholder="#181818"
+                        aria-label="Background hex colour"
+                      /><button
+                        class="btn"
+                        type="button"
+                        id="scoreBackgroundApply"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <label class="settings-row-label" for="scoreRowPreset"
+                        >Player rows</label
+                      >
+                      <div class="settings-row-desc">
+                        Applies after restarting the game.
+                      </div>
+                    </div>
+                    <div class="console-accent-controls">
+                      <span class="scoreboard-swatch" id="scoreRowSwatch"></span
+                      ><select class="settings-select" id="scoreRowPreset">
+                        <option value="">Stock</option>
+                        <option
+                          value="#FF6E1F"
+                          style="color: #ff6e1f; background-color: #18181b"
+                        >
+                          Orange
+                        </option>
+                        <option
+                          value="#A855F7"
+                          style="color: #a855f7; background-color: #18181b"
+                        >
+                          Purple
+                        </option>
+                        <option
+                          value="#EF4444"
+                          style="color: #ef4444; background-color: #18181b"
+                        >
+                          Red
+                        </option>
+                        <option
+                          value="#22C55E"
+                          style="color: #22c55e; background-color: #18181b"
+                        >
+                          Green
+                        </option>
+                        <option
+                          value="#3B82F6"
+                          style="color: #3b82f6; background-color: #18181b"
+                        >
+                          Blue
+                        </option>
+                        <option
+                          value="#22D3EE"
+                          style="color: #22d3ee; background-color: #18181b"
+                        >
+                          Cyan
+                        </option>
+                        <option
+                          value="#F472B6"
+                          style="color: #f472b6; background-color: #18181b"
+                        >
+                          Pink
+                        </option>
+                        <option
+                          value="#FACC15"
+                          style="color: #facc15; background-color: #18181b"
+                        >
+                          Yellow
+                        </option>
+                        <option
+                          value="#FFFFFF"
+                          style="color: #ffffff; background-color: #18181b"
+                        >
+                          White
+                        </option>
+                        <option
+                          value="#A1A1AA"
+                          style="color: #a1a1aa; background-color: #18181b"
+                        >
+                          Grey
+                        </option>
+                        <option
+                          value="#000000"
+                          style="color: #000000; background-color: #18181b"
+                        >
+                          Black
+                        </option>
+                        <option value="custom">Custom HEX</option></select
+                      ><input
+                        class="settings-input scoreboard-hex"
+                        id="scoreRowHex"
+                        maxlength="7"
+                        placeholder="#203038"
+                        aria-label="Player rows hex colour"
+                      /><button class="btn" type="button" id="scoreRowApply">
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <label class="settings-row-label" for="scoreTextPreset"
+                        >Player names</label
+                      >
+                      <div class="settings-row-desc">
+                        Applies after restarting the game.
+                      </div>
+                    </div>
+                    <div class="console-accent-controls">
+                      <span
+                        class="scoreboard-swatch"
+                        id="scoreTextSwatch"
+                      ></span
+                      ><select class="settings-select" id="scoreTextPreset">
+                        <option value="">Stock</option>
+                        <option
+                          value="#FF6E1F"
+                          style="color: #ff6e1f; background-color: #18181b"
+                        >
+                          Orange
+                        </option>
+                        <option
+                          value="#A855F7"
+                          style="color: #a855f7; background-color: #18181b"
+                        >
+                          Purple
+                        </option>
+                        <option
+                          value="#EF4444"
+                          style="color: #ef4444; background-color: #18181b"
+                        >
+                          Red
+                        </option>
+                        <option
+                          value="#22C55E"
+                          style="color: #22c55e; background-color: #18181b"
+                        >
+                          Green
+                        </option>
+                        <option
+                          value="#3B82F6"
+                          style="color: #3b82f6; background-color: #18181b"
+                        >
+                          Blue
+                        </option>
+                        <option
+                          value="#22D3EE"
+                          style="color: #22d3ee; background-color: #18181b"
+                        >
+                          Cyan
+                        </option>
+                        <option
+                          value="#F472B6"
+                          style="color: #f472b6; background-color: #18181b"
+                        >
+                          Pink
+                        </option>
+                        <option
+                          value="#FACC15"
+                          style="color: #facc15; background-color: #18181b"
+                        >
+                          Yellow
+                        </option>
+                        <option
+                          value="#FFFFFF"
+                          style="color: #ffffff; background-color: #18181b"
+                        >
+                          White
+                        </option>
+                        <option
+                          value="#A1A1AA"
+                          style="color: #a1a1aa; background-color: #18181b"
+                        >
+                          Grey
+                        </option>
+                        <option
+                          value="#000000"
+                          style="color: #000000; background-color: #18181b"
+                        >
+                          Black
+                        </option>
+                        <option value="custom">Custom HEX</option></select
+                      ><input
+                        class="settings-input scoreboard-hex"
+                        id="scoreTextHex"
+                        maxlength="7"
+                        placeholder="#FFFFFF"
+                        aria-label="Player names hex colour"
+                      /><button class="btn" type="button" id="scoreTextApply">
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <label class="settings-row-label" for="scoreStatsPreset"
+                        >Statistics</label
+                      >
+                      <div class="settings-row-desc">
+                        Applies after restarting the game.
+                      </div>
+                    </div>
+                    <div class="console-accent-controls">
+                      <span
+                        class="scoreboard-swatch"
+                        id="scoreStatsSwatch"
+                      ></span
+                      ><select class="settings-select" id="scoreStatsPreset">
+                        <option value="">Stock</option>
+                        <option
+                          value="#FF6E1F"
+                          style="color: #ff6e1f; background-color: #18181b"
+                        >
+                          Orange
+                        </option>
+                        <option
+                          value="#A855F7"
+                          style="color: #a855f7; background-color: #18181b"
+                        >
+                          Purple
+                        </option>
+                        <option
+                          value="#EF4444"
+                          style="color: #ef4444; background-color: #18181b"
+                        >
+                          Red
+                        </option>
+                        <option
+                          value="#22C55E"
+                          style="color: #22c55e; background-color: #18181b"
+                        >
+                          Green
+                        </option>
+                        <option
+                          value="#3B82F6"
+                          style="color: #3b82f6; background-color: #18181b"
+                        >
+                          Blue
+                        </option>
+                        <option
+                          value="#22D3EE"
+                          style="color: #22d3ee; background-color: #18181b"
+                        >
+                          Cyan
+                        </option>
+                        <option
+                          value="#F472B6"
+                          style="color: #f472b6; background-color: #18181b"
+                        >
+                          Pink
+                        </option>
+                        <option
+                          value="#FACC15"
+                          style="color: #facc15; background-color: #18181b"
+                        >
+                          Yellow
+                        </option>
+                        <option
+                          value="#FFFFFF"
+                          style="color: #ffffff; background-color: #18181b"
+                        >
+                          White
+                        </option>
+                        <option
+                          value="#A1A1AA"
+                          style="color: #a1a1aa; background-color: #18181b"
+                        >
+                          Grey
+                        </option>
+                        <option
+                          value="#000000"
+                          style="color: #000000; background-color: #18181b"
+                        >
+                          Black
+                        </option>
+                        <option value="custom">Custom HEX</option></select
+                      ><input
+                        class="settings-input scoreboard-hex"
+                        id="scoreStatsHex"
+                        maxlength="7"
+                        placeholder="#D6C64A"
+                        aria-label="Statistics hex colour"
+                      /><button class="btn" type="button" id="scoreStatsApply">
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      Restore stock scoreboard colours
+                    </div>
+                    <button class="btn" type="button" id="scoreboardReset">
+                      Reset
+                    </button>
+                  </div>
+                </div>
                 <div class="settings-section">
                   <div class="settings-section-title">In-game Menus</div>
                   <div class="settings-row">
                     <div>
-                      <label class="settings-row-label" for="menuAccentPreset">Menu highlight colour</label>
-                      <div class="settings-row-desc">Changes hover and focus highlights the next time you start the game.</div>
+                      <label class="settings-row-label" for="menuAccentPreset"
+                        >Menu highlight colour</label
+                      >
+                      <div class="settings-row-desc">
+                        Changes hover and focus highlights the next time you
+                        start the game.
+                      </div>
                     </div>
                     <div class="console-accent-controls">
-                      <span class="scoreboard-swatch" id="menuAccentSwatch" aria-hidden="true"></span>
+                      <span
+                        class="scoreboard-swatch"
+                        id="menuAccentSwatch"
+                        aria-hidden="true"
+                      ></span>
                       <select class="settings-select" id="menuAccentPreset">
                         <option value="default">Stock</option>
-                        <option value="#FF6E1F" style="color: #FF6E1F; background-color: #18181b">Orange</option>
-                        <option value="#A855F7" style="color: #A855F7; background-color: #18181b">Purple</option>
-                        <option value="#39FF66" style="color: #39FF66; background-color: #18181b">Green</option>
-                        <option value="#3B82F6" style="color: #3B82F6; background-color: #18181b">Blue</option>
-                        <option value="#EF4444" style="color: #EF4444; background-color: #18181b">Red</option>
-                        <option value="#FACC15" style="color: #FACC15; background-color: #18181b">Yellow</option>
-                        <option value="#22D3EE" style="color: #22D3EE; background-color: #18181b">Cyan</option>
-                        <option value="#F472B6" style="color: #F472B6; background-color: #18181b">Pink</option>
-                        <option value="#FFFFFF" style="color: #FFFFFF; background-color: #18181b">White</option>
+                        <option
+                          value="#FF6E1F"
+                          style="color: #ff6e1f; background-color: #18181b"
+                        >
+                          Orange
+                        </option>
+                        <option
+                          value="#A855F7"
+                          style="color: #a855f7; background-color: #18181b"
+                        >
+                          Purple
+                        </option>
+                        <option
+                          value="#39FF66"
+                          style="color: #39ff66; background-color: #18181b"
+                        >
+                          Green
+                        </option>
+                        <option
+                          value="#3B82F6"
+                          style="color: #3b82f6; background-color: #18181b"
+                        >
+                          Blue
+                        </option>
+                        <option
+                          value="#EF4444"
+                          style="color: #ef4444; background-color: #18181b"
+                        >
+                          Red
+                        </option>
+                        <option
+                          value="#FACC15"
+                          style="color: #facc15; background-color: #18181b"
+                        >
+                          Yellow
+                        </option>
+                        <option
+                          value="#22D3EE"
+                          style="color: #22d3ee; background-color: #18181b"
+                        >
+                          Cyan
+                        </option>
+                        <option
+                          value="#F472B6"
+                          style="color: #f472b6; background-color: #18181b"
+                        >
+                          Pink
+                        </option>
+                        <option
+                          value="#FFFFFF"
+                          style="color: #ffffff; background-color: #18181b"
+                        >
+                          White
+                        </option>
                         <option value="custom">Custom hex</option>
                       </select>
-                      <input class="settings-input scoreboard-hex" id="menuAccentHex" type="text"
-                        maxlength="7" placeholder="#A855F7" aria-label="Menu highlight hex colour" spellcheck="false" />
-                      <button class="btn" type="button" id="menuAccentApply">Apply</button>
+                      <input
+                        class="settings-input scoreboard-hex"
+                        id="menuAccentHex"
+                        type="text"
+                        maxlength="7"
+                        placeholder="#A855F7"
+                        aria-label="Menu highlight hex colour"
+                        spellcheck="false"
+                      />
+                      <button class="btn" type="button" id="menuAccentApply">
+                        Apply
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1374,14 +1982,14 @@
                       "
                     >
                       <svg
-                      class="brand-icon"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"
-                      />
-                    </svg>
+                        class="brand-icon"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"
+                        />
+                      </svg>
                       <span>Discord</span>
                     </button>
                     <button
@@ -1390,11 +1998,11 @@
                       onclick="window.getExternal().openUrl('https://ezz.lol')"
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <circle cx="12" cy="12" r="8.5" />
-                      <path
-                        d="M3.5 12h17M12 3.5c2.3 2.3 3.4 5.2 3.4 8.5s-1.1 6.2-3.4 8.5c-2.3-2.3-3.4-5.2-3.4-8.5s1.1-6.2 3.4-8.5z"
-                      />
-                    </svg>
+                        <circle cx="12" cy="12" r="8.5" />
+                        <path
+                          d="M3.5 12h17M12 3.5c2.3 2.3 3.4 5.2 3.4 8.5s-1.1 6.2-3.4 8.5c-2.3-2.3-3.4-5.2-3.4-8.5s1.1-6.2 3.4-8.5z"
+                        />
+                      </svg>
                       <span>Forum</span>
                     </button>
                     <button
@@ -1409,19 +2017,29 @@
                       "
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20.5 7.6 12 3 3.5 7.6 12 12.2z" />
-                <path d="M3.5 7.6v8.8L12 21l8.5-4.6V7.6" />
-                <path d="M12 12.2V21" /></svg
-            >
+                        <path d="M20.5 7.6 12 3 3.5 7.6 12 12.2z" />
+                        <path d="M3.5 7.6v8.8L12 21l8.5-4.6V7.6" />
+                        <path d="M12 12.2V21" />
+                      </svg>
                       <span>Workshop</span>
                     </button>
                     <button
                       type="button"
                       class="btn btn-steam"
-                      onclick="window.getExternal().openUrl('https://steamcommunity.com/groups/Ezz-lol')"
+                      onclick="
+                        window
+                          .getExternal()
+                          .openUrl('https://steamcommunity.com/groups/Ezz-lol')
+                      "
                     >
-                      <svg class="steam-logo brand-icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z" />
+                      <svg
+                        class="steam-logo brand-icon"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"
+                        />
                       </svg>
                       <span>Steam Group</span>
                     </button>
@@ -3831,8 +4449,15 @@
           &times;
         </button>
         <div class="steam-popup-hero">
-          <svg class="steam-logo brand-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z" />
+          <svg
+            class="steam-logo brand-icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              fill="currentColor"
+              d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"
+            />
           </svg>
           <div>
             <h3>Connect your Steam account</h3>
@@ -3878,9 +4503,15 @@
             Not now
           </button>
           <button type="button" class="steam-btn" id="steamPopupConnect">
-            <svg class="steam-logo brand-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="currentColor" d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z" />
-            </svg
+            <svg
+              class="steam-logo brand-icon"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                fill="currentColor"
+                d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"
+              /></svg
             ><span>Connect Steam</span>
           </button>
         </div>
@@ -3923,89 +4554,126 @@
         </div>
         <div class="popup-content">
           <div id="contribOverview">
-          <div id="contribSummary" class="credits-summary" style="border-top: 0; padding-top: 0; margin-bottom: 16px;">Loading repository activity...</div>
-          <div class="credits-section">
-            <div class="credits-label">Maintainers</div>
-            <div class="maintainers-list">
-              <div
-                class="maintainer-card"
-                onclick="
-                  window.getExternal().openUrl('https://github.com/Skwll')
-                "
-              >
-                <img
-                  src="https://github.com/Skwll.png"
-                  alt="Skwll"
-                  class="maintainer-avatar"
-                />
-                <div class="maintainer-name">Skwll</div>
-              </div>
-              <div
-                class="maintainer-card"
-                onclick="
-                  window.getExternal().openUrl('https://github.com/Frozedy')
-                "
-              >
-                <img
-                  src="https://github.com/Frozedy.png"
-                  alt="Frozedy"
-                  class="maintainer-avatar"
-                />
-                <div class="maintainer-name">Frozedy</div>
-              </div>
-              <div
-                class="maintainer-card"
-                onclick="
-                  window.getExternal().openUrl('https://github.com/amkillam')
-                "
-              >
-                <img
-                  src="https://github.com/amkillam.png"
-                  alt="amkillam"
-                  class="maintainer-avatar"
-                />
-                <div class="maintainer-name">amkillam</div>
-              </div>
-              <div
-                class="maintainer-card"
-                onclick="
-                  window
-                    .getExternal()
-                    .openUrl('https://github.com/level-checker')
-                "
-              >
-                <img
-                  src="https://github.com/level-checker.png"
-                  alt="level-checker"
-                  class="maintainer-avatar"
-                />
-                <div class="maintainer-name">level-checker</div>
+            <div
+              id="contribSummary"
+              class="credits-summary"
+              style="border-top: 0; padding-top: 0; margin-bottom: 16px"
+            >
+              Loading repository activity...
+            </div>
+            <div class="credits-section">
+              <div class="credits-label">Maintainers</div>
+              <div class="maintainers-list">
+                <div
+                  class="maintainer-card"
+                  onclick="
+                    window.getExternal().openUrl('https://github.com/Skwll')
+                  "
+                >
+                  <img
+                    src="https://github.com/Skwll.png"
+                    alt="Skwll"
+                    class="maintainer-avatar"
+                  />
+                  <div class="maintainer-name">Skwll</div>
+                </div>
+                <div
+                  class="maintainer-card"
+                  onclick="
+                    window.getExternal().openUrl('https://github.com/Frozedy')
+                  "
+                >
+                  <img
+                    src="https://github.com/Frozedy.png"
+                    alt="Frozedy"
+                    class="maintainer-avatar"
+                  />
+                  <div class="maintainer-name">Frozedy</div>
+                </div>
+                <div
+                  class="maintainer-card"
+                  onclick="
+                    window.getExternal().openUrl('https://github.com/amkillam')
+                  "
+                >
+                  <img
+                    src="https://github.com/amkillam.png"
+                    alt="amkillam"
+                    class="maintainer-avatar"
+                  />
+                  <div class="maintainer-name">amkillam</div>
+                </div>
+                <div
+                  class="maintainer-card"
+                  onclick="
+                    window
+                      .getExternal()
+                      .openUrl('https://github.com/level-checker')
+                  "
+                >
+                  <img
+                    src="https://github.com/level-checker.png"
+                    alt="level-checker"
+                    class="maintainer-avatar"
+                  />
+                  <div class="maintainer-name">level-checker</div>
+                </div>
               </div>
             </div>
-          </div>
-          <div class="credits-divider"></div>
-          <div class="credits-section">
-            <div class="credits-section-head"><div><div class="credits-label">Contributors</div><div class="contrib-date">Repository activity</div></div><span id="contribCount" class="credits-count"></span></div>
-            <div class="credits-controls"><input id="contribSearch" type="search" placeholder="Search contributors" aria-label="Search contributors"><select id="contribPeriod" aria-label="Activity period"><option value="recent">Recent activity</option><option value="total">All time</option></select><select id="contribSort" aria-label="Sort contributors"><option value="commits">Most commits</option><option value="additions">Most additions</option><option value="deletions">Most deletions</option><option value="name">Name A–Z</option></select></div>
-            <div class="contrib-list" id="contribList">
-              <div class="contrib-empty">Loading contributors&hellip;</div>
+            <div class="credits-divider"></div>
+            <div class="credits-section">
+              <div class="credits-section-head">
+                <div>
+                  <div class="credits-label">Contributors</div>
+                  <div class="contrib-date">Repository activity</div>
+                </div>
+                <span id="contribCount" class="credits-count"></span>
+              </div>
+              <div class="credits-controls">
+                <input
+                  id="contribSearch"
+                  type="search"
+                  placeholder="Search contributors"
+                  aria-label="Search contributors"
+                /><select id="contribPeriod" aria-label="Activity period">
+                  <option value="recent">Recent activity</option>
+                  <option value="total">All time</option></select
+                ><select id="contribSort" aria-label="Sort contributors">
+                  <option value="commits">Most commits</option>
+                  <option value="additions">Most additions</option>
+                  <option value="deletions">Most deletions</option>
+                  <option value="name">Name A–Z</option>
+                </select>
+              </div>
+              <div class="contrib-list" id="contribList">
+                <div class="contrib-empty">Loading contributors&hellip;</div>
+              </div>
+              <div class="contrib-foot">
+                <button type="button" class="news-more" id="contribGithubBtn">
+                  All contributors on GitHub
+                </button>
+              </div>
             </div>
-            <div class="contrib-foot">
-              <button type="button" class="news-more" id="contribGithubBtn">
-                All contributors on GitHub
-              </button>
-            </div>
-          </div>
           </div>
           <div id="contribProfile" style="display: none">
-            <button type="button" class="news-more" id="contribProfileBack">&larr; Back to credits</button>
+            <button type="button" class="news-more" id="contribProfileBack">
+              &larr; Back to credits
+            </button>
             <div class="contrib-profile-header">
               <img id="contribProfileAvatar" alt="" />
-              <div><div id="contribProfileName"></div><div id="contribProfileRole" class="contrib-date"></div></div>
+              <div>
+                <div id="contribProfileName"></div>
+                <div id="contribProfileRole" class="contrib-date"></div>
+              </div>
             </div>
             <div id="contribProfileStats"></div>
-            <div class="contrib-profile-note">Statistics from GitHub for the repository's default branch. Unavailable data is not counted as zero.</div>
-            <button type="button" class="news-more" id="contribProfileGithub">View GitHub Profile</button>
+            <div class="contrib-profile-note">
+              Statistics from GitHub for the repository's default branch.
+              Unavailable data is not counted as zero.
+            </div>
+            <button type="button" class="news-more" id="contribProfileGithub">
+              View GitHub Profile
+            </button>
           </div>
         </div>
       </div>
