@@ -19,22 +19,28 @@ utils::hook::detour cl_get_client_name_hook;
 
 using palette = std::array<game::vec4<uint8_t>, 6>;
 
-constexpr palette boiii_palette{{{255, 49, 49, 255},
-                                 {134, 192, 0, 255},
-                                 {255, 173, 34, 255},
-                                 {0, 135, 193, 255},
-                                 {32, 197, 255, 255},
-                                 {151, 80, 221, 255}}};
-constexpr palette stock_palette{{{255, 51, 51, 255},
-                                 {0, 255, 0, 255},
-                                 {255, 255, 128, 255},
-                                 {0, 0, 255, 255},
-                                 {0, 255, 255, 255},
-                                 {255, 92, 255, 255}}};
+constexpr int32_t BOIII_PALETTE = 1;
+constexpr std::array<palette, 3> PALETTES{{{{{255, 51, 51, 255},
+                                             {0, 255, 0, 255},
+                                             {255, 255, 128, 255},
+                                             {0, 0, 255, 255},
+                                             {0, 255, 255, 255},
+                                             {255, 92, 255, 255}}},
+                                           {{{255, 49, 49, 255},
+                                             {134, 192, 0, 255},
+                                             {255, 173, 34, 255},
+                                             {0, 135, 193, 255},
+                                             {32, 197, 255, 255},
+                                             {151, 80, 221, 255}}},
+                                           {{{255, 48, 48, 255},
+                                             {50, 230, 50, 255},
+                                             {255, 224, 0, 255},
+                                             {66, 133, 255, 255},
+                                             {0, 217, 255, 255},
+                                             {255, 69, 215, 255}}}}};
 
-void apply_palette([[maybe_unused]] game::EngineDependentDvarMut dvar) {
-  const palette &colors =
-      game::text_colors_flag.enabled() ? boiii_palette : stock_palette;
+void apply_palette(game::EngineDependentDvarMut dvar) {
+  const palette &colors = PALETTES[dvar.get_int()];
   for (size_t i = 0; i < colors.size(); ++i) {
     const auto &color = colors[i];
     utils::hook::set(&(*game::cl::color_table_bytes)[i + 1], color);
@@ -145,11 +151,15 @@ struct component final : client_component {
   DEFINE_COMPONENT_NAME("colors");
 
   void post_unpack() override {
+    static game::EngineDependentDvarMut dvar;
+    dvar = game::register_dvar_int(
+        game::TEXT_PALETTE_DVAR, BOIII_PALETTE, 0, PALETTES.size() - 1,
+        game::dvarFlags_e::ARCHIVE,
+        "Text colors: 0 = Black Ops III, 1 = BOIII, 2 = Vivid");
     scheduler::once(
         [] {
-          apply_palette(game::text_colors_flag.dvar);
-          game::Dvar_SetModifiedCallback(game::text_colors_flag.dvar,
-                                         apply_palette);
+          apply_palette(dvar);
+          game::Dvar_SetModifiedCallback(dvar, apply_palette);
         },
         scheduler::pipeline::dvars_loaded);
     cl_get_client_name_hook.create(game::cl::CL_GetClientName,

@@ -1176,18 +1176,18 @@
                   <div class="settings-section-title">In-game Look</div>
                   <div class="settings-row">
                     <div>
-                      <div class="settings-row-label">BOIII text colors</div>
+                      <label class="settings-row-label" for="textPalette"
+                        >Text colors</label
+                      >
                       <div class="settings-row-desc">
-                        Softer name and chat colors. Off uses the original Black
-                        Ops III ones
+                        Used for names, chat and other colored text
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      class="settings-toggle"
-                      aria-label="BOIII text colors"
-                      data-setting="textColors"
-                    ></button>
+                    <select class="settings-select" id="textPalette">
+                      <option value="0">Black Ops III</option>
+                      <option value="1">BOIII</option>
+                      <option value="2">Vivid</option>
+                    </select>
                   </div>
                   <div class="settings-row">
                     <div>
@@ -4604,7 +4604,7 @@
               Used for names, chat and other colored text in game.
             </p>
             <div class="palette-cards">
-              <button type="button" class="palette-card" data-palette="stock">
+              <button type="button" class="palette-card" data-palette="0">
                 <span class="palette-shot palette-stock">
                   <span class="palette-line"
                     ><b class="c1">Dempsey</b> went down</span
@@ -4625,11 +4625,9 @@
                   >
                 </span>
                 <span class="palette-name">Black Ops III</span>
-                <span class="palette-desc"
-                  >The game's original bright colors</span
-                >
+                <span class="palette-desc">The game's original colors</span>
               </button>
-              <button type="button" class="palette-card" data-palette="boiii">
+              <button type="button" class="palette-card" data-palette="1">
                 <span class="palette-shot palette-boiii">
                   <span class="palette-line"
                     ><b class="c1">Dempsey</b> went down</span
@@ -4651,6 +4649,29 @@
                 </span>
                 <span class="palette-name">BOIII</span>
                 <span class="palette-desc">Softer and easier to read</span>
+              </button>
+              <button type="button" class="palette-card" data-palette="2">
+                <span class="palette-shot palette-vivid">
+                  <span class="palette-line"
+                    ><b class="c1">Dempsey</b> went down</span
+                  >
+                  <span class="palette-line"
+                    ><b class="c5">Takeo</b>:
+                    <span class="c2">box is at spawn</span></span
+                  >
+                  <span class="palette-line"
+                    ><b class="c3">Nikolai</b>:
+                    <span class="c6">need a revive!</span></span
+                  >
+                  <span class="palette-line"
+                    ><b class="c4">[EZZ]</b> Richtofen joined</span
+                  >
+                  <span class="palette-feed"
+                    ><b class="c2">Double XP</b> <b class="c3">weekend</b></span
+                  >
+                </span>
+                <span class="palette-name">Vivid</span>
+                <span class="palette-desc">Bright and high contrast</span>
               </button>
             </div>
           </div>

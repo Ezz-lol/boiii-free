@@ -437,7 +437,6 @@
   var SETTING_DVARS = {
     skipIntro: "boiii_skipIntro",
     skipAllIntros: "boiii_skipCinematics",
-    textColors: "boiii_textColors",
     xpBar: "boiii_xpBar",
   };
 
@@ -468,7 +467,21 @@
     applySettingsToUI();
   }
 
+  function setTextPalette(value) {
+    try {
+      var ex = getExternal();
+      if (ex && ex.setGameSetting)
+        ex.setGameSetting("boiii_textPalette", value);
+    } catch (e) {}
+    setSetting("textPalette", value);
+    applySettingsToUI();
+  }
+
   function applyGameDvars(settings) {
+    if (settings.boiii_textPalette !== undefined) {
+      setSetting("textPalette", settings.boiii_textPalette);
+      applySettingsToUI();
+    }
     for (var opt in LAUNCH_OPTION_DVARS) {
       var value = settings[LAUNCH_OPTION_DVARS[opt]];
       if (value !== undefined)
@@ -4464,7 +4477,7 @@
     reduceStutter: false,
     skipIntro: false,
     skipAllIntros: false,
-    textColors: false,
+    textPalette: "1",
     xpBar: false,
     welcomeDone: false,
     friendsOnly: false,
@@ -4643,11 +4656,11 @@
         allToggles[i].classList.remove("active");
       }
     }
+    var paletteSelect = document.getElementById("textPalette");
+    if (paletteSelect) paletteSelect.value = s.textPalette;
     var palettes = document.querySelectorAll("#welcomePopup .palette-card");
     for (var pi = 0; pi < palettes.length; pi++) {
-      var chosen =
-        (palettes[pi].getAttribute("data-palette") === "boiii") ===
-        !!s.textColors;
+      var chosen = palettes[pi].getAttribute("data-palette") === s.textPalette;
       if (chosen) palettes[pi].classList.add("active");
       else palettes[pi].classList.remove("active");
       palettes[pi].setAttribute("aria-pressed", chosen ? "true" : "false");
@@ -4775,15 +4788,18 @@
     var palettes = popup.querySelectorAll(".palette-card");
     for (var i = 0; i < palettes.length; i++) {
       palettes[i].onclick = function () {
-        setGameDvar(
-          SETTING_DVARS.textColors,
-          this.getAttribute("data-palette") === "boiii"
-        );
+        setTextPalette(this.getAttribute("data-palette"));
       };
     }
     show();
     popup.classList.add("active");
   })();
+
+  var textPaletteSelect = document.getElementById("textPalette");
+  if (textPaletteSelect)
+    textPaletteSelect.addEventListener("change", function () {
+      setTextPalette(this.value);
+    });
 
   function setupSettingsInput(inputId, configKey) {
     var input = document.getElementById(inputId);
@@ -5107,7 +5123,7 @@
                 ex.setGameSetting("workshop_timeout", "300");
                 ex.setGameSetting(SETTING_DVARS.skipIntro, "0");
                 ex.setGameSetting(SETTING_DVARS.skipAllIntros, "0");
-                ex.setGameSetting(SETTING_DVARS.textColors, "0");
+                ex.setGameSetting("boiii_textPalette", "1");
                 ex.setGameSetting(SETTING_DVARS.xpBar, "0");
                 // Reset all pool sizes to defaults
                 for (var pk in ASSET_POOL_DEFAULTS) {

@@ -5860,3 +5860,27 @@ body.reduced-motion *::after {
 .palette-boiii .c6 {
   color: #9750dd;
 }
+
+.palette-vivid .c1 {
+  color: #ff3030;
+}
+
+.palette-vivid .c2 {
+  color: #32e632;
+}
+
+.palette-vivid .c3 {
+  color: #ffe000;
+}
+
+.palette-vivid .c4 {
+  color: #4285ff;
+}
+
+.palette-vivid .c5 {
+  color: #00d9ff;
+}
+
+.palette-vivid .c6 {
+  color: #ff45d7;
+}

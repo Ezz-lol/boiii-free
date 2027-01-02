@@ -139,7 +139,8 @@ std::string launcher_binds_json() {
 }
 
 bool is_flag_dvar(const std::string_view name) {
-  return std::ranges::any_of(game::ALL_SETTINGS,
+  return name == game::TEXT_PALETTE_DVAR ||
+         std::ranges::any_of(game::ALL_SETTINGS,
                              [name](const game::flag_setting *setting) {
                                return name == setting->dvar_name;
                              });
@@ -3240,6 +3241,11 @@ bool run() {
               const std::string timeout = extract_dvar("workshop_timeout");
               w.Key("workshop_timeout");
               w.String(timeout.empty() ? "300" : timeout.c_str());
+
+              const std::string text_palette =
+                  extract_dvar(game::TEXT_PALETTE_DVAR);
+              w.Key(game::TEXT_PALETTE_DVAR);
+              w.String(text_palette.empty() ? "1" : text_palette.c_str());
 
               for (const game::flag_setting *setting : game::ALL_SETTINGS) {
                 const std::string value = extract_dvar(setting->dvar_name);

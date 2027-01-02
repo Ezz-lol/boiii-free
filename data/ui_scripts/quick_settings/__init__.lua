@@ -45,12 +45,13 @@ DataSources.BoiiiQuickSettingsCinematics = DataSourceHelpers.ListSetup(
       CoD.OptionsUtility.CreateDvarSettings(
         controller,
         "Text Colors",
-        "Colors of names, chat and colored text. Stock is how Black Ops III looks, BOIII is a softer set.",
-        "QuickSettings_boiii_textColors",
-        "boiii_textColors",
+        "Colors of names, chat and colored text. Black Ops III is the original, BOIII is softer and Vivid has higher contrast.",
+        "QuickSettings_boiii_textPalette",
+        "boiii_textPalette",
         {
-          { option = "Stock", value = 0, default = true },
-          { option = "BOIII", value = 1 },
+          { option = "Black Ops III", value = 0 },
+          { option = "BOIII", value = 1, default = true },
+          { option = "Vivid", value = 2 },
         },
         nil,
         updateDvar
