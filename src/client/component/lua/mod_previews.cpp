@@ -10,6 +10,7 @@
 #include <game/ui_scripting/execution.hpp>
 #include <loader/component_loader.hpp>
 
+#include <d3d11_4.h>
 #include <d3dcompiler.h>
 #include <utils/http.hpp>
 #include <utils/image.hpp>
@@ -84,6 +85,10 @@ bool neutralize(ID3D11ShaderResourceView *source,
   if (!device || FAILED(device->CreateDeferredContext(0, &deferred)))
     return false;
   device->GetImmediateContext(&immediate);
+  CComPtr<ID3D11Multithread> multithread;
+  if (FAILED(immediate.QueryInterface(&multithread)))
+    return false;
+  multithread->SetMultithreadProtected(TRUE);
 
   const std::string code =
       std::format("#define ACCENT float3({:.8f}, {:.8f}, {:.8f})\n",
@@ -248,6 +253,11 @@ std::array<capture_slot, 13> capture_slots;
 bool capture_scan_pending{};
 std::chrono::steady_clock::time_point capture_last_scan{};
 
+std::string to_utf8(const std::filesystem::path &path) {
+  const std::u8string text = path.generic_u8string();
+  return {text.begin(), text.end()};
+}
+
 std::filesystem::path capture_root() {
   return game::get_game_path() / "Screenshots";
 }
@@ -272,18 +282,18 @@ void refresh_captures() {
           const auto path = entry.path();
           if (entry.is_regular_file(error) && !entry.is_symlink(error)) {
             const auto extension =
-                utils::string::to_lower(path.extension().string());
+                utils::string::to_lower(to_utf8(path.extension()));
             const auto relative = path.lexically_relative(root);
             if ((extension == ".png" || extension == ".jpg" ||
                  extension == ".jpeg" || extension == ".bmp" ||
                  extension == ".tga") &&
                 std::distance(relative.begin(), relative.end()) == 4) {
               auto part = relative.begin();
-              auto mode = (part++)->string();
-              auto map = (part++)->string();
-              auto date = part->string();
+              auto mode = to_utf8(*part++);
+              auto map = to_utf8(*part++);
+              auto date = to_utf8(*part);
               found.push_back({std::move(mode), std::move(map), std::move(date),
-                               path.filename().string(), path});
+                               to_utf8(path.filename()), path});
             }
           }
           error.clear();
@@ -417,8 +427,7 @@ luaReturnCount_e list_captures(lua_State *) {
   int index = 1;
   for (const auto &capture : captures) {
     ui_scripting::table item;
-    item.set("id",
-             capture.path.lexically_relative(capture_root()).generic_string());
+    item.set("id", to_utf8(capture.path.lexically_relative(capture_root())));
     item.set("mode", capture.mode);
     item.set("map", capture.map);
     item.set("date", capture.date);
@@ -440,8 +449,7 @@ luaReturnCount_e capture_image(lua_State *vm) {
   std::scoped_lock lock(captures_mutex);
   const auto found =
       std::ranges::find_if(captures, [id](const capture_item &item) {
-        return item.path.lexically_relative(capture_root()).generic_string() ==
-               id;
+        return to_utf8(item.path.lexically_relative(capture_root())) == id;
       });
   if (found == captures.end()) {
     lua_pushnil(vm);
