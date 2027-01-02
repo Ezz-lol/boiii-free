@@ -356,6 +356,7 @@ void render_console(ID3D11Device *device) {
       }
       const auto name_color =
           item.value ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : accent_text;
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 3.0f);
       ImGui::TextColored(name_color, "%s", item.name.c_str());
       if (item.value) {
         const float value_column = std::min(440.0f, panel_width * 0.58f);
