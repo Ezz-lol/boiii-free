@@ -78,6 +78,9 @@ WEAK symbol<void()> CL_CompositeRender{0x141335BF0, 0x0};
 WEAK symbol<void(gfx::GfxImage *image)> CL_CompositeRender_ReleaseImage{
     0x141335B90, 0x0};
 // Actual name is unknown
+WEAK symbol<vec4_t[10]> color_table{0x142F36D10, 0x0};
+WEAK symbol<vec4<uint8_t>[10]> color_table_bytes{0x142F70E00, 0x0};
+
 WEAK symbol<CompositeJob[16]> compositeJobs{0x1452CA460, 0x0};
 
 WEAK symbol<ClientConnections *> clientConnections{0x145359BB8, 0x0};

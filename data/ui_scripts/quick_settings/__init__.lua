@@ -42,6 +42,19 @@ DataSources.BoiiiQuickSettingsCinematics = DataSourceHelpers.ListSetup(
         nil,
         updateDvar
       ),
+      CoD.OptionsUtility.CreateDvarSettings(
+        controller,
+        "Text Colors",
+        "Colors of names, chat and colored text. Stock is how Black Ops III looks, BOIII is a softer set.",
+        "QuickSettings_boiii_textColors",
+        "boiii_textColors",
+        {
+          { option = "Stock", value = 0, default = true },
+          { option = "BOIII", value = 1 },
+        },
+        nil,
+        updateDvar
+      ),
       toggle(controller, "boiii_skipIntro", "Skip Intro", "Skip the intro video on startup."),
       toggle(
         controller,
