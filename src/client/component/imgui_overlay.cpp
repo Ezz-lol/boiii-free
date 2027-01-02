@@ -26,7 +26,6 @@
 #if __has_include("version.hpp")
 #include "version.hpp"
 #endif
-#include "../release_version.hpp"
 
 // Declared in imgui_impl_win32.cpp but guarded by #if 0 in the header
 extern LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg,
@@ -70,12 +69,10 @@ constexpr ImVec4 console_muted{0.60f, 0.62f, 0.67f, 1.0f};
 game::EngineDependentDvarMut console_accent_dvar;
 
 ImVec4 load_console_accent() {
-  const auto saved = utils::properties::load(console_settings::accent_property);
   const auto accent = console_settings::parse_accent(
-      console_accent_dvar
-          ? console_accent_dvar.get_string().value_or(
-                console_settings::default_accent)
-          : std::string_view(saved.value_or(console_settings::default_accent)));
+      console_accent_dvar ? console_accent_dvar.get_string().value_or(
+                                console_settings::default_accent)
+                          : console_settings::default_accent);
   const auto rgb = accent.value_or(
       *console_settings::parse_accent(console_settings::default_accent));
   return ImVec4(static_cast<float>((rgb >> 16) & 0xff) / 255.0f,
@@ -93,18 +90,11 @@ void refresh_console_data() {
     next.query = query;
     next.suggestions.clear();
     if (!query.empty() && query.find_first_of(" \t;") == std::string::npos) {
+      std::vector<std::pair<const char *, game::EngineDependentDvar>> matches;
       const auto add_match = [&](const char *name,
                                  game::EngineDependentDvar dvar) {
-        if (!name || _strnicmp(name, query.c_str(), query.size()) != 0)
-          return;
-        const auto duplicate = std::ranges::find_if(
-            next.suggestions, [name](const console_suggestion &item) {
-              return _stricmp(item.name.c_str(), name) == 0;
-            });
-        if (duplicate == next.suggestions.end()) {
-          next.suggestions.push_back(
-              {name, dvar ? std::optional(dvar.to_string()) : std::nullopt});
-        }
+        if (name && _strnicmp(name, query.c_str(), query.size()) == 0)
+          matches.emplace_back(name, dvar);
       };
 
       for (const auto *cmd = *game::cmd::cmd_functions; cmd; cmd = cmd->next)
@@ -119,15 +109,17 @@ void refresh_console_data() {
           add_match(dvar.debugName(), dvar);
       }
 
-      std::ranges::sort(next.suggestions, [&](const auto &a, const auto &b) {
-        const bool a_exact = _stricmp(a.name.c_str(), query.c_str()) == 0;
-        const bool b_exact = _stricmp(b.name.c_str(), query.c_str()) == 0;
-        return a_exact != b_exact
-                   ? a_exact
-                   : _stricmp(a.name.c_str(), b.name.c_str()) < 0;
+      std::ranges::stable_sort(matches, [](const auto &a, const auto &b) {
+        return _stricmp(a.first, b.first) < 0;
       });
-      if (next.suggestions.size() > 8)
-        next.suggestions.resize(8);
+      const auto duplicates =
+          std::ranges::unique(matches, [](const auto &a, const auto &b) {
+            return _stricmp(a.first, b.first) == 0;
+          });
+      matches.erase(duplicates.begin(), duplicates.end());
+      for (const auto &[name, dvar] : matches | std::views::take(8))
+        next.suggestions.push_back(
+            {name, dvar ? std::optional(dvar.to_string()) : std::nullopt});
     }
   }
 
@@ -745,8 +737,11 @@ LRESULT CALLBACK wndproc_stub(HWND hwnd, UINT msg, WPARAM wparam,
         console_open = false;
         return 0;
       }
-      if (key_down || key_up || character ||
-          (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST && msg != WM_MOUSEMOVE))
+      const bool mouse_up = msg == WM_LBUTTONUP || msg == WM_RBUTTONUP ||
+                            msg == WM_MBUTTONUP || msg == WM_XBUTTONUP;
+      if (key_down || character ||
+          (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST && msg != WM_MOUSEMOVE &&
+           !mouse_up))
         return 0;
     }
 
