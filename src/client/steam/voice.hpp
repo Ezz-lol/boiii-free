@@ -32,7 +32,7 @@ inline constexpr auto MAX_DECODED_PLAYBACK_SIZE =
 
 std::vector<std::string> InputDevices();
 void KeepMixerVolume();
-void SetFocusMuted(bool muted);
+void SetFocusMuted(bool enabled, bool unfocused);
 
 struct VoicePacket {
   uint64_t userId{0};

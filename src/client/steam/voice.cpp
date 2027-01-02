@@ -13,7 +13,7 @@ namespace steam {
 namespace voice {
 namespace {
 CComPtr<ISimpleAudioVolume> focus_audio_volume;
-std::optional<BOOL> focus_previous_mute;
+std::optional<bool> focus_muted;
 constexpr GUID focus_mute_context{
     0x759a50e0,
     0x2648,
@@ -127,19 +127,15 @@ void KeepMixerVolume() {
   focus_audio_volume.Attach(volume);
 }
 
-void SetFocusMuted(bool muted) {
-  if (!focus_audio_volume)
+void SetFocusMuted(const bool enabled, const bool unfocused) {
+  const bool muted = enabled && unfocused;
+  if (!focus_audio_volume || focus_muted == muted ||
+      (!enabled && !focus_muted)) {
     return;
+  }
 
-  if (muted && !focus_previous_mute) {
-    BOOL previous = FALSE;
-    if (SUCCEEDED(focus_audio_volume->GetMute(&previous)) &&
-        SUCCEEDED(focus_audio_volume->SetMute(TRUE, &focus_mute_context)))
-      focus_previous_mute = previous;
-  } else if (!muted && focus_previous_mute &&
-             SUCCEEDED(focus_audio_volume->SetMute(*focus_previous_mute,
-                                                   &focus_mute_context))) {
-    focus_previous_mute.reset();
+  if (SUCCEEDED(focus_audio_volume->SetMute(muted, &focus_mute_context))) {
+    focus_muted = muted;
   }
 }
 
