@@ -171,18 +171,24 @@ int32_t measure_fps() {
 }
 
 void update_ping() {
+  using clock = std::chrono::steady_clock;
+  static clock::time_point last_valid{};
+  const auto now = clock::now();
   if (!draw_ping.get_bool() || !game::com::Com_IsInGame() ||
       game::server_running() || game::demo::Demo_IsPlaying() ||
       game::cg::clientUIActives->actives[0].connectionState !=
           game::connstate_t::ACTIVE) {
     current_ping = -1;
+    last_valid = {};
     return;
   }
   const game::level::cl::cg_t &cg = game::cg::cgArray[0];
   const game::level::cl::snapshot_t *snap = cg.snap;
-  if (snap == &cg.activeSnapshots[0] || snap == &cg.activeSnapshots[1]) {
+  if ((snap == &cg.activeSnapshots[0] || snap == &cg.activeSnapshots[1]) &&
+      snap->ping >= 0) {
     current_ping = snap->ping;
-  } else {
+    last_valid = now;
+  } else if (now - last_valid >= std::chrono::seconds(3)) {
     current_ping = -1;
   }
 }

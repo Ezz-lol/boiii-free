@@ -29,17 +29,19 @@ const std::filesystem::path &get_properties_folder() {
 const std::filesystem::path &get_properties_file() {
   static const std::filesystem::path props = [] {
     const std::filesystem::path path =
-        std::filesystem::path("boiii_players/properties.json");
-    const std::filesystem::path legacy_path =
         get_properties_folder() / "properties.json";
+    const std::filesystem::path local_path =
+        std::filesystem::path("boiii_players/properties.json");
 
     std::error_code directory_error;
     std::filesystem::create_directories(path.parent_path(), directory_error);
 
-    if (io::file_exists(legacy_path) && !io::file_exists(path)) {
-      std::error_code e;
-      std::filesystem::copy(legacy_path, path,
-                            std::filesystem::copy_options::skip_existing, e);
+    if (!directory_error && io::file_exists(local_path) &&
+        !io::file_exists(path)) {
+      std::error_code copy_error;
+      std::filesystem::copy_file(local_path, path,
+                                 std::filesystem::copy_options::skip_existing,
+                                 copy_error);
     }
 
     return path;
