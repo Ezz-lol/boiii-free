@@ -1459,7 +1459,8 @@ bool purchase_distills(ControllerIndex_t controller, std::string_view kind,
       free ? "loot_distill_free_quantity"
            : utils::string::va("loot_distill_paid_%.*s_quantity",
                                static_cast<int32_t>(kind.size()), kind.data());
-  const uint32_t amount = game::get_dvar_uint(amount_name).value_or(30);
+  const uint32_t amount = game::get_dvar_uint(amount_name)
+                              .value_or(free ? 30 : (kind.back() - '0') * 10);
   game::EngineDependentDvarMut &balance_dvar =
       free ? free_distills : paid_distills;
   const uint32_t balance = balance_dvar.get_uint();
