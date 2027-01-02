@@ -437,6 +437,8 @@
   var SETTING_DVARS = {
     skipIntro: "boiii_skipIntro",
     skipAllIntros: "boiii_skipCinematics",
+    textColors: "boiii_textColors",
+    xpBar: "boiii_xpBar",
   };
 
   function saveLaunchOptions() {
@@ -462,13 +464,8 @@
     for (var key in SETTING_DVARS) {
       if (SETTING_DVARS[key] !== dvar) continue;
       setSetting(key, enabled);
-      var toggle = document.querySelector(
-        '.settings-toggle[data-setting="' + key + '"]'
-      );
-      if (!toggle) continue;
-      if (enabled) toggle.classList.add("active");
-      else toggle.classList.remove("active");
     }
+    applySettingsToUI();
   }
 
   function applyGameDvars(settings) {
@@ -476,6 +473,10 @@
       var value = settings[LAUNCH_OPTION_DVARS[opt]];
       if (value !== undefined)
         showGameDvar(LAUNCH_OPTION_DVARS[opt], value === "1");
+    }
+    for (var key in SETTING_DVARS) {
+      if (settings[SETTING_DVARS[key]] !== undefined)
+        showGameDvar(SETTING_DVARS[key], settings[SETTING_DVARS[key]] === "1");
     }
     updateLaunchOptionCount();
     saveLaunchOptions();
@@ -4463,6 +4464,9 @@
     reduceStutter: false,
     skipIntro: false,
     skipAllIntros: false,
+    textColors: false,
+    xpBar: false,
+    welcomeDone: false,
     friendsOnly: false,
     vsync: false,
     drawFps: false,
@@ -4639,6 +4643,15 @@
         allToggles[i].classList.remove("active");
       }
     }
+    var palettes = document.querySelectorAll("#welcomePopup .palette-card");
+    for (var pi = 0; pi < palettes.length; pi++) {
+      var chosen =
+        (palettes[pi].getAttribute("data-palette") === "boiii") ===
+        !!s.textColors;
+      if (chosen) palettes[pi].classList.add("active");
+      else palettes[pi].classList.remove("active");
+      palettes[pi].setAttribute("aria-pressed", chosen ? "true" : "false");
+    }
   }
 
   var allSettingToggles = document.querySelectorAll(
@@ -4651,6 +4664,7 @@
         var key = toggle.getAttribute("data-setting");
         var isActive = toggle.classList.contains("active");
         setSetting(key, isActive);
+        applySettingsToUI();
         onSettingChanged(key, isActive);
       };
     })(allSettingToggles[ti]);
@@ -4707,6 +4721,69 @@
   }
 
   applySettingsToUI();
+
+  (function initWelcome() {
+    var popup = document.getElementById("welcomePopup");
+    if (!popup || getSetting("welcomeDone")) return;
+    var steps = popup.querySelectorAll(".welcome-step");
+    var dots = popup.querySelectorAll(".welcome-dot");
+    var accept = document.getElementById("welcomeAccept");
+    var back = document.getElementById("welcomeBack");
+    var next = document.getElementById("welcomeNext");
+    var tiles = popup.querySelectorAll(".setup-tile");
+    var step = 0;
+
+    function show() {
+      for (var t = 0; t < tiles.length; t++) {
+        var on =
+          document
+            .querySelector(tiles[t].getAttribute("data-for"))
+            .classList.contains("active") !==
+          tiles[t].hasAttribute("data-invert");
+        tiles[t].className = "setup-tile" + (on ? " active" : "");
+        tiles[t].setAttribute("aria-pressed", on ? "true" : "false");
+      }
+      for (var i = 0; i < steps.length; i++) {
+        steps[i].style.display = i === step ? "block" : "none";
+        dots[i].className = "welcome-dot" + (i === step ? " active" : "");
+      }
+      back.style.visibility = step ? "visible" : "hidden";
+      next.textContent = step === steps.length - 1 ? "Done" : "Continue";
+      next.disabled = !accept.checked;
+    }
+
+    accept.onchange = show;
+    back.onclick = function () {
+      step--;
+      show();
+    };
+    next.onclick = function () {
+      if (step < steps.length - 1) {
+        step++;
+        show();
+        return;
+      }
+      setSetting("welcomeDone", true);
+      popup.classList.remove("active");
+    };
+    for (var t = 0; t < tiles.length; t++) {
+      tiles[t].onclick = function () {
+        document.querySelector(this.getAttribute("data-for")).click();
+        show();
+      };
+    }
+    var palettes = popup.querySelectorAll(".palette-card");
+    for (var i = 0; i < palettes.length; i++) {
+      palettes[i].onclick = function () {
+        setGameDvar(
+          SETTING_DVARS.textColors,
+          this.getAttribute("data-palette") === "boiii"
+        );
+      };
+    }
+    show();
+    popup.classList.add("active");
+  })();
 
   function setupSettingsInput(inputId, configKey) {
     var input = document.getElementById(inputId);
@@ -5030,6 +5107,8 @@
                 ex.setGameSetting("workshop_timeout", "300");
                 ex.setGameSetting(SETTING_DVARS.skipIntro, "0");
                 ex.setGameSetting(SETTING_DVARS.skipAllIntros, "0");
+                ex.setGameSetting(SETTING_DVARS.textColors, "0");
+                ex.setGameSetting(SETTING_DVARS.xpBar, "0");
                 // Reset all pool sizes to defaults
                 for (var pk in ASSET_POOL_DEFAULTS) {
                   ex.setGameSetting(pk, String(ASSET_POOL_DEFAULTS[pk]));

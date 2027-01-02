@@ -1173,6 +1173,40 @@
                 </div>
 
                 <div class="settings-section">
+                  <div class="settings-section-title">In-game Look</div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-label">BOIII text colors</div>
+                      <div class="settings-row-desc">
+                        Softer name and chat colors. Off uses the original Black
+                        Ops III ones
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="settings-toggle"
+                      aria-label="BOIII text colors"
+                      data-setting="textColors"
+                    ></button>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-label">XP bar</div>
+                      <div class="settings-row-desc">
+                        Show your level progress while you play
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="settings-toggle"
+                      aria-label="XP bar"
+                      id="settingsXpBar"
+                      data-setting="xpBar"
+                    ></button>
+                  </div>
+                </div>
+
+                <div class="settings-section">
                   <div class="settings-section-title">In-game Console</div>
                   <div class="settings-row">
                     <div>
@@ -4513,6 +4547,220 @@
                 d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"
               /></svg
             ><span>Connect Steam</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="popup-backdrop" id="welcomePopup">
+      <div
+        class="popup welcome-popup"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Welcome to BOIII"
+      >
+        <div class="popup-content">
+          <div class="welcome-step">
+            <h2>Welcome to BOIII</h2>
+            <p class="welcome-lead">
+              A free, open-source community project that keeps Black Ops III
+              alive. A few things before you play:
+            </p>
+            <ul class="welcome-terms">
+              <li>
+                <strong>It's free.</strong> If someone charged you for BOIII,
+                you were scammed. Ask for your money back.
+              </li>
+              <li>
+                <strong>It's unofficial.</strong> BOIII is not made, endorsed or
+                supported by Activision, Treyarch or Valve. Call of Duty and
+                Black Ops are trademarks of Activision.
+              </li>
+              <li>
+                <strong>Use your own copy.</strong> BOIII is meant for people
+                who own Black Ops III.
+              </li>
+              <li>
+                <strong>Play fair.</strong> Don't use BOIII to cheat, harass
+                people, attack servers or break the law. You are responsible for
+                what you do with it, the servers you run and the mods you
+                install.
+              </li>
+              <li>
+                <strong>It comes as is.</strong> There is no warranty. As far as
+                the law allows, the maintainers and contributors are not liable
+                for misuse, bans, lost data or damage. BOIII is licensed under
+                the GNU GPL v3.
+              </li>
+            </ul>
+            <label class="welcome-accept">
+              <input type="checkbox" id="welcomeAccept" />
+              <span>I have read this and I agree</span>
+            </label>
+          </div>
+          <div class="welcome-step" style="display: none">
+            <h2>Pick your text colors</h2>
+            <p class="welcome-lead">
+              Used for names, chat and other colored text in game.
+            </p>
+            <div class="palette-cards">
+              <button type="button" class="palette-card" data-palette="stock">
+                <span class="palette-shot palette-stock">
+                  <span class="palette-line"
+                    ><b class="c1">Dempsey</b> went down</span
+                  >
+                  <span class="palette-line"
+                    ><b class="c5">Takeo</b>:
+                    <span class="c2">box is at spawn</span></span
+                  >
+                  <span class="palette-line"
+                    ><b class="c3">Nikolai</b>:
+                    <span class="c6">need a revive!</span></span
+                  >
+                  <span class="palette-line"
+                    ><b class="c4">[EZZ]</b> Richtofen joined</span
+                  >
+                  <span class="palette-feed"
+                    ><b class="c2">Double XP</b> <b class="c3">weekend</b></span
+                  >
+                </span>
+                <span class="palette-name">Black Ops III</span>
+                <span class="palette-desc"
+                  >The game's original bright colors</span
+                >
+              </button>
+              <button type="button" class="palette-card" data-palette="boiii">
+                <span class="palette-shot palette-boiii">
+                  <span class="palette-line"
+                    ><b class="c1">Dempsey</b> went down</span
+                  >
+                  <span class="palette-line"
+                    ><b class="c5">Takeo</b>:
+                    <span class="c2">box is at spawn</span></span
+                  >
+                  <span class="palette-line"
+                    ><b class="c3">Nikolai</b>:
+                    <span class="c6">need a revive!</span></span
+                  >
+                  <span class="palette-line"
+                    ><b class="c4">[EZZ]</b> Richtofen joined</span
+                  >
+                  <span class="palette-feed"
+                    ><b class="c2">Double XP</b> <b class="c3">weekend</b></span
+                  >
+                </span>
+                <span class="palette-name">BOIII</span>
+                <span class="palette-desc">Softer and easier to read</span>
+              </button>
+            </div>
+          </div>
+          <div class="welcome-step" style="display: none">
+            <h2>Quick setup</h2>
+            <p class="welcome-lead">
+              Tick what you want. You can change it later in Launch Options and
+              Settings.
+            </p>
+            <div class="setup-grid">
+              <button
+                type="button"
+                class="setup-tile"
+                data-for=".launch-option-card[data-option=noconsole]"
+                data-invert
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Show console</span>
+                <span class="setup-desc">Separate log window</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for=".launch-option-card[data-option=borderless]"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Borderless</span>
+                <span class="setup-desc">Fullscreen with fast alt-tab</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for=".launch-option-card[data-option=ultrawide]"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Ultrawide UI</span>
+                <span class="setup-desc">For 21:9 and wider screens</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for="#settingsSkipIntro"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Skip intro</span>
+                <span class="setup-desc">Straight to the menu</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for=".launch-option-card[data-option=noforestcinematic]"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Skip forest video</span>
+                <span class="setup-desc">Join Zombies games faster</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for="#settingsXpBar"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">XP bar</span>
+                <span class="setup-desc">Your level progress</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for="#settingsReduceStutter"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Reduce stutter</span>
+                <span class="setup-desc">Smoother shader loading</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for=".launch-option-card[data-option=keep-launcher]"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Keep launcher open</span>
+                <span class="setup-desc">Stays open while you play</span>
+              </button>
+              <button
+                type="button"
+                class="setup-tile"
+                data-for=".launch-option-card[data-option=cheats]"
+              >
+                <i class="setup-tick"></i>
+                <span class="setup-name">Allow cheats</span>
+                <span class="setup-desc">For private matches</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="popup-actions welcome-actions">
+          <button type="button" class="btn btn-ghost" id="welcomeBack">
+            Back
+          </button>
+          <span class="welcome-dots">
+            <i class="welcome-dot active"></i><i class="welcome-dot"></i
+            ><i class="welcome-dot"></i>
+          </span>
+          <button
+            type="button"
+            class="btn btn-primary"
+            id="welcomeNext"
+            disabled
+          >
+            Continue
           </button>
         </div>
       </div>
